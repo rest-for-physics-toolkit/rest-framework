@@ -4,7 +4,6 @@
 #include <TCut.h>
 #include <TDirectory.h>
 #include <TLegend.h>
-#include <TMVA/Config.h>
 #include <TMVA/DataLoader.h>
 #include <TMVA/Factory.h>
 #include <TMVA/MethodBDT.h>
@@ -209,23 +208,28 @@ std::pair<std::vector<double>, std::vector<double>> ReadScores(TTree* tree, cons
     return scores;
 }
 
-/// Temporary directory of the weight files of TMVA (TMVA::gConfig), removed with its contents and the
-/// previous directory restored at the end
+/// Temporary directory of the weight file of TMVA, removed with its contents at the end
 class WeightsDirectory {
-    TString fPrevious;
     std::string fPath;
 
    public:
-    WeightsDirectory() : fPrevious(TMVA::gConfig().GetIONames().fWeightFileDirPrefix) {
+    WeightsDirectory() {
         std::string pattern = (std::filesystem::temp_directory_path() / "restTMVA_XXXXXX").string();
         if (!mkdtemp(pattern.data())) throw std::runtime_error("TRestDataSetTMVA: no temporary directory");
         fPath = pattern;
-        TMVA::gConfig().GetIONames().fWeightFileDirPrefix = fPath.c_str();
     }
     ~WeightsDirectory() {
-        TMVA::gConfig().GetIONames().fWeightFileDirPrefix = fPrevious;
         std::error_code error;
         std::filesystem::remove_all(fPath, error);
+    }
+    const std::string& GetPath() const { return fPath; }
+};
+
+/// Sets the weight file directory of a booked method (protected in TMVA::MethodBase; the factory sets it
+/// only with model persistence). Never instantiated: a pointer to the member named through a derived class.
+struct MethodWeightFileDirectory : TMVA::MethodBase {
+    static void Set(TMVA::MethodBase& method, const std::string& directory) {
+        (method.*&MethodWeightFileDirectory::SetWeightFileDir)(directory.c_str());
     }
 };
 }  // namespace
@@ -289,7 +293,11 @@ void TRestDataSetTMVA::ComputeParameters(const TRestDataSet&, ROOT::RDF::RNode f
                                                  *MakeHistogram("b", "", backgroundValues[i], range)));
     }
 
-    // Training and evaluation, the files of TMVA in memory and in a temporary directory
+    // Training and evaluation, the files of TMVA in memory and in a temporary directory. Without model
+    // persistence: with it, the factory destroys the trained method and reads it again from its weight file
+    // before the test, and the trees read lose the importance of the observables (accumulated while they
+    // are built: MethodBDT::GetVariableImportance gave 0 / 0); the weight file is written after the
+    // training, from the method tested.
     const bool debug = fVerboseLevel >= TRestLogManager::REST_Verbose_Level::REST_Debug;
     auto signalTree = MakeTree("Signal", fObservables, signalValues);
     auto backgroundTree = MakeTree("Background", fObservables, backgroundValues);
@@ -299,19 +307,22 @@ void TRestDataSetTMVA::ComputeParameters(const TRestDataSet&, ROOT::RDF::RNode f
     TMVA::DataLoader loader(fName.c_str());
     TMVA::Factory factory(fName.c_str(), &output,
                           std::string(debug ? "!V:!Silent" : "!V:Silent") +
-                              ":!Color:!DrawProgressBar:AnalysisType=Classification");
+                              ":!Color:!DrawProgressBar:ModelPersistence=False:AnalysisType=Classification");
     for (const auto& observable : fObservables) loader.AddVariable(observable.c_str());
     loader.AddSignalTree(signalTree.get(), 1.0);
     loader.AddBackgroundTree(backgroundTree.get(), 1.0);
     loader.PrepareTrainingAndTestTree(TCut(""), TCut(""), fSplitOptions.c_str());
-    if (!factory.BookMethod(&loader, fMethod.c_str(), fMethod.c_str(), fOptions.c_str()))
-        throw std::runtime_error(context + ": the method " + fMethod + " cannot be booked");
+    TMVA::MethodBase* method =
+        factory.BookMethod(&loader, fMethod.c_str(), fMethod.c_str(), fOptions.c_str());
+    if (!method) throw std::runtime_error(context + ": the method " + fMethod + " cannot be booked");
+    MethodWeightFileDirectory::Set(*method, weightsDirectory.GetPath());
     factory.TrainAllMethods();
-    factory.TestAllMethods();
-    factory.EvaluateAllMethods();
-
-    auto* method = dynamic_cast<TMVA::MethodBase*>(factory.GetMethod(fName.c_str(), fMethod.c_str()));
-    if (!method) throw std::runtime_error(context + ": the method " + fMethod + " was not trained");
+    if (method != factory.GetMethod(fName.c_str(), fMethod.c_str())) {
+        throw std::runtime_error(context + ": the method " + fMethod + " was not trained");
+    }
+    auto* bdt = dynamic_cast<TMVA::MethodBDT*>(method);
+    fVariableImportance = bdt ? bdt->GetVariableImportance() : std::vector<double>{};
+    method->WriteStateToFile();
     std::ifstream weightFile(method->GetWeightFileName().Data());
     std::stringstream weights;
     weights << weightFile.rdbuf();
@@ -320,8 +331,8 @@ void TRestDataSetTMVA::ComputeParameters(const TRestDataSet&, ROOT::RDF::RNode f
         throw std::runtime_error(context + ": no weight file " +
                                  std::string(method->GetWeightFileName().Data()));
     }
-    auto* bdt = dynamic_cast<TMVA::MethodBDT*>(method);
-    fVariableImportance = bdt ? bdt->GetVariableImportance() : std::vector<double>{};
+    factory.TestAllMethods();
+    factory.EvaluateAllMethods();
 
     // ROC curve and score distributions
     fROCIntegral = factory.GetROCIntegral(&loader, fMethod.c_str());

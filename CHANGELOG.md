@@ -6,6 +6,9 @@ releases); the notes of the GitHub release list its pull requests.
 
 ## Unreleased
 
+- TRestDataSetTMVA: `variableImportance` of a BDT was NaN (the factory of TMVA reads the trained method
+  again from its weight file before the test, and the trees read have no importance): trained without model
+  persistence, the weight file written from the trained method.
 - TRestDetectorLightCollectionProcess, model `attenuation`: `collectionEfficiency` (1 by default), the
   fraction of the photons reaching the photosensor apart from the attenuation (losses at the walls of the
   scintillator and in the light guide); without it all the light of a veto reached its PMT.

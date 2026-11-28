@@ -489,7 +489,16 @@ options: "!H:!V:NTrees=20:MaxDepth=2"
     EXPECT_FALSE(tmva.fWeights.empty());
     ASSERT_EQ(tmva.fVariableSeparation.size(), 2u);
     for (double separation : tmva.fVariableSeparation) EXPECT_GT(separation, 0.1);
-    EXPECT_EQ(tmva.fVariableImportance.size(), 2u);
+    // The importance of each observable, of the trained trees (finite, its sum 1; it was NaN when taken from
+    // the method read again from its weight file)
+    ASSERT_EQ(tmva.fVariableImportance.size(), 2u);
+    double importanceSum = 0;
+    for (double importance : tmva.fVariableImportance) {
+        EXPECT_TRUE(std::isfinite(importance));
+        EXPECT_GT(importance, 0);
+        importanceSum += importance;
+    }
+    EXPECT_NEAR(importanceSum, 1, 1e-9);
     EXPECT_GE(tmva.fKSSignal, 0);
     EXPECT_GE(tmva.fKSBackground, 0);
 
