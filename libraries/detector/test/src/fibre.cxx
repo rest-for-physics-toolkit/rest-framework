@@ -557,6 +557,20 @@ TEST(DetectorLightCollectionProcess, AttenuationToTheReadout) {
     ASSERT_TRUE(fibres->ProcessEvent(onFibre, output));
     EXPECT_NEAR(output.GetNumberOfHits(), expected, 5 * std::sqrt(expected));
     EXPECT_NEAR(output.GetTime(0), 0.5, 1e-6);
+
+    // Losses at the walls and in the light guide: a fraction collectionEfficiency of the attenuated light
+    auto walls = MakeProcess<TRestDetectorLightCollectionProcess>(
+        detector, analysis, "lightCollection",
+        "{model: attenuation, readout: bar, collectionEfficiency: 0.1, seed: 3}");
+    TRestDetectorHitsEvent fewer;
+    ASSERT_TRUE(walls->ProcessEvent(photons, fewer));
+    EXPECT_NEAR(fewer.GetNumberOfHits(), 0.1 * expected, 5 * std::sqrt(0.1 * expected));
+
+    EXPECT_ANY_THROW(TRestDetectorLightCollectionProcess(
+        "c", YAML::Load("{model: attenuation, collectionEfficiency: 1.5}")));
+    // In localCapture the losses are part of captureProbability
+    EXPECT_ANY_THROW(TRestDetectorLightCollectionProcess(
+        "c", YAML::Load("{captureProbability: \"1\", maxDistance: 5mm, collectionEfficiency: 0.5}")));
 }
 
 TEST(DetectorLightCollectionProcess, QuantumEfficiency) {

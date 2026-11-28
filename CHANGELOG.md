@@ -6,6 +6,9 @@ releases); the notes of the GitHub release list its pull requests.
 
 ## Unreleased
 
+- TRestDetectorLightCollectionProcess, model `attenuation`: `collectionEfficiency` (1 by default), the
+  fraction of the photons reaching the photosensor apart from the attenuation (losses at the walls of the
+  scintillator and in the light guide); without it all the light of a veto reached its PMT.
 - `examples/DataSetLogOdds.yaml`: ranges of `MaxTrackSigmaZ2` ([0, 0.3] mm2, 60 bins) and
   `trackAnalysis_MaxTrackEnergyRatio` ([0, 1], 20 bins); with the legacy ranges ([0, 20] and [0, 0.1])
   their probability densities did not discriminate (all in the first bin, or out of range). References of

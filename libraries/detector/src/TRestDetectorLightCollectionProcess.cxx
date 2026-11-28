@@ -44,11 +44,14 @@
 ///   hit plus the delay in the fibre.
 /// - `attenuation`, transparent scintillator read at one end (e.g. a veto with a light guide and a PMT):
 ///   all the light goes to the channel of the hit (TRestDetectorReadout::GetChannelFromPosition), the
-///   photons reaching its readout are Binomial(N, exp(-d / attenuationLength)) and they arrive at
-///   t + d / effectiveLightSpeed, with d the distance to the readout of the channel
+///   photons reaching its readout are Binomial(N, collectionEfficiency exp(-d / attenuationLength)) and they
+///   arrive at t + d / effectiveLightSpeed, with d the distance to the readout of the channel
 ///   (TRestDetectorReadout::GetDistanceToReadout, e.g. to the readoutVolume of a TRestGDMLReadout) and the
 ///   `light` response of the medium (attenuationLength 0: no attenuation; effectiveLightSpeed 0: no delay). A
 ///   channel without distance to its readout is an error. The output hits are at the position of the hit.
+///   collectionEfficiency (1 by default) is the fraction of the photons that reach the photosensor apart
+///   from the attenuation: the losses at the walls of the scintillator (reflections, wrapping) and in the
+///   coupling to the photosensor (light guide); in localCapture they are part of captureProbability.
 ///
 /// Hits without any channel collecting their light are counted in the observable NHitsWithoutChannel
 /// (their photons are lost); NPhotoelectrons is the total of the event. Events without photoelectrons are
@@ -56,7 +59,8 @@
 ///
 /// Parameters: model (localCapture), readout (empty: the data readout of the TRestDetectorReadoutManager),
 /// medium (name of the TRestDetectorMedium with `light`; empty: the only one with `light`, needed for
-/// attenuation), captureProbability, maxDistance and wlsMedium (localCapture), quantumEfficiency (1), seed
+/// attenuation), captureProbability, maxDistance and wlsMedium (localCapture), collectionEfficiency (1,
+/// attenuation), quantumEfficiency (1), seed
 /// (0: random seed; otherwise the generator is re-seeded at each event from the seed and the event and
 /// subevent IDs).
 ///
@@ -91,6 +95,7 @@
 ///      model: "attenuation"
 ///      readout: "Veto_Readout"
 ///      medium: "BC408"
+///      collectionEfficiency: 0.05  # losses at the walls and in the light guide
 ///      quantumEfficiency: 0.25  # PMT
 ///
 /// The attenuation model replaces the legacy TRestDetectorLightAttenuationProcess (energy E exp(-d/λ) of the
@@ -171,6 +176,7 @@ static const bool TRestDetectorLightCollectionProcess_FieldsRegistered = []() {
     reg.RegisterField<P>("wlsMedium", &P::fWLSMediumName);
     reg.RegisterField<P>("captureProbability", &P::fCaptureProbability);
     reg.RegisterField<P>("maxDistance", &P::fMaxDistance);
+    reg.RegisterField<P>("collectionEfficiency", &P::fCollectionEfficiency);
     reg.RegisterField<P>("quantumEfficiency", &P::fQuantumEfficiency);
     reg.RegisterField<P>("seed", &P::fSeed);
     return true;
@@ -245,8 +251,17 @@ void TRestDetectorLightCollectionProcess::LoadConfig() {
     if (fQuantumEfficiency < 0 || fQuantumEfficiency > 1) {
         throw std::runtime_error(prefix + "quantumEfficiency must be in [0, 1]");
     }
+    if (fCollectionEfficiency < 0 || fCollectionEfficiency > 1) {
+        throw std::runtime_error(prefix + "collectionEfficiency must be in [0, 1]");
+    }
     fCapture = nullptr;
     if (fModel == "localCapture") {
+        if (fCollectionEfficiency != 1) {
+            throw std::runtime_error(
+                prefix +
+                "collectionEfficiency is for attenuation (in localCapture the losses are "
+                "part of captureProbability)");
+        }
         if (fMaxDistance <= 0) throw std::runtime_error(prefix + "localCapture needs maxDistance > 0");
         if (fCaptureProbability.empty()) {
             throw std::runtime_error(prefix + "localCapture needs captureProbability");
@@ -392,8 +407,9 @@ void TRestDetectorLightCollectionProcess::Attenuate(const XYZVector& position, i
     }
     const double attenuationLength = fLight->GetAttenuationLength();
     const double lightSpeed = fLight->GetEffectiveLightSpeed();
-    const int arriving =
-        attenuationLength > 0 ? Binomial(fRandom, photons, std::exp(-distance / attenuationLength)) : photons;
+    const double survival =
+        fCollectionEfficiency * (attenuationLength > 0 ? std::exp(-distance / attenuationLength) : 1.0);
+    const int arriving = survival < 1 ? Binomial(fRandom, photons, survival) : photons;
     AddPhotoelectrons(position, Detect(arriving), lightSpeed > 0 ? time + distance / lightSpeed : time,
                       particleID, output);
 }

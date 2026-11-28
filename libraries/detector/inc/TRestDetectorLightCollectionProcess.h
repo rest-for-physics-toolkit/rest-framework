@@ -86,6 +86,12 @@ class TRestDetectorLightCollectionProcess : public TRestEventProcess {
     /// `maxDistance` (localCapture): channels farther than this collect no light
     TRestWithUnits fMaxDistance = 0;
 
+    /// `collectionEfficiency` (attenuation): probability that a photon reaches the readout of its channel
+    /// apart from the attenuation in the medium: the losses at the walls of the scintillator (reflections,
+    /// wrapping) and in the coupling to the photosensor (e.g. a light guide). In localCapture they are part
+    /// of captureProbability.
+    double fCollectionEfficiency = 1;
+
     /// `quantumEfficiency`: probability that a photon reaching the photosensor (SiPM, PMT) of a channel gives
     /// a photoelectron
     double fQuantumEfficiency = 1;
@@ -101,9 +107,9 @@ class TRestDetectorLightCollectionProcess : public TRestEventProcess {
     /// \brief Builds the process from the section sectionName of a YAML file (LoadConfig).
     TRestDetectorLightCollectionProcess(const std::string& fileName, const std::string& sectionName);
 
-    /// \brief Reads the parameters; throws if the model is unknown, quantumEfficiency is not in [0, 1], or
-    /// for localCapture if maxDistance is not positive or captureProbability is not a valid formula or
-    /// graph.
+    /// \brief Reads the parameters; throws if the model is unknown, quantumEfficiency or
+    /// collectionEfficiency is not in [0, 1], or for localCapture if maxDistance is not positive,
+    /// captureProbability is not a valid formula or graph, or collectionEfficiency is given.
     void LoadConfig() override;
     /// \brief Gets the readout, the light response of the medium (needed for attenuation) and the wls
     /// response of wlsMedium, and registers the observables NPhotoelectrons and NHitsWithoutChannel.
