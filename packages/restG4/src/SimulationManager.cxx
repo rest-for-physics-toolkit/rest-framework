@@ -203,40 +203,38 @@ void SimulationManager::WriteEvents(bool blocking) {
         return;
     }
 
-    bool wrote = false;
+    // The queue is taken in batches: the workers keep inserting events while these are written, and the
+    // stored events are counted (and the run stopped at the requested entries) after each batch, not only
+    // when the queue is empty (with many threads it may never be)
     while (true) {
-        unique_ptr<TRestGeant4Event> event;
+        std::queue<unique_ptr<TRestGeant4Event> > events;
         {
             lock_guard<mutex> guard(fSimulationManagerMutex);
-            if (fEventContainer.empty()) {
-                break;
+            events.swap(fEventContainer);
+        }
+        if (events.empty()) {
+            break;
+        }
+
+        while (!events.empty()) {
+            fEvent.MoveFrom(std::move(*events.front()));
+            events.pop();
+
+            if (!fRestGeant4Metadata->GetStoreTracks()) {
+                fEvent.ClearTracks();
             }
-            event = std::move(fEventContainer.front());
-            fEventContainer.pop();
+
+            fRestRun->Fill();
         }
 
-        fEvent.MoveFrom(std::move(*event));
-        event.reset();
+        fNumberOfStoredEvents = fRestRun->GetSavedEntries();
 
-        if (!fRestGeant4Metadata->GetStoreTracks()) {
-            fEvent.ClearTracks();
+        const auto nRequestedEntries = GetRestMetadata()->GetNumberOfRequestedEntries();
+        if (nRequestedEntries > 0 && !fAbortFlag && fNumberOfStoredEvents >= nRequestedEntries) {
+            G4cout << "Stopping Run! We have reached the number of requested entries (" << nRequestedEntries
+                   << ")" << endl;
+            StopSimulation();
         }
-
-        fRestRun->Fill();
-        wrote = true;
-    }
-
-    if (!wrote) {
-        return;
-    }
-
-    fNumberOfStoredEvents = fRestRun->GetSavedEntries();
-
-    const auto nRequestedEntries = GetRestMetadata()->GetNumberOfRequestedEntries();
-    if (nRequestedEntries > 0 && !fAbortFlag && fNumberOfStoredEvents >= nRequestedEntries) {
-        G4cout << "Stopping Run! We have reached the number of requested entries (" << nRequestedEntries
-               << ")" << endl;
-        StopSimulation();
     }
 }
 

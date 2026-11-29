@@ -6,6 +6,10 @@ releases); the notes of the GitHub release list its pull requests.
 
 ## Unreleased
 
+- restG4: with many threads and a high rate of stored events the run did not stop at the requested
+  entries (`-e`) and kept the events in memory: the thread writing them only counted them, and checked the
+  requested entries, when the queue was empty, and the other threads kept filling it. Now the queue is
+  written in batches, counted after each one.
 - TRestDAQViewer: the pulse parameters of the configuration were not used when a section with another
   class came before them (e.g. the readouts): the search of the sections took an empty YAML node as found,
   and the defaults of TRestRawSignalAnalysisProcess were used.
