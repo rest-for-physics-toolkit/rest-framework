@@ -9,7 +9,10 @@
 # Binning of the amplitude spectra: spectrumBins, spectrumMin, spectrumMax for all the readouts (default 2048,
 # 0, 100000), and spectrumBins_<instanceName>, spectrumMin_<instanceName>, spectrumMax_<instanceName> for one
 # readout. A parameter not used (e.g. a readout misspelt) is warned.
+# drawAllPulses: the signals of the event drawn, all (true, default) or only those over threshold (false, e.g.
+# for data without zero suppression: hundreds of lines of noise per event slow the display).
 parameters:
+  drawAllPulses: true
   spectrumMax: 100000
   spectrumMax_Veto_Readout: 5000  # Veto_Readout: the instanceName of the readout below
 

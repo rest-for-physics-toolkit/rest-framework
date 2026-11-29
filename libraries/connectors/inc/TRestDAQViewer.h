@@ -59,7 +59,9 @@ class TTimer;
 /// * **parameters** (the section `parameters` of restv2, also with --set): the binning of the spectra,
 ///   `spectrumBins`, `spectrumMin` and `spectrumMax` (default 2048, 0 and 100000), and for a readout
 ///   `spectrumBins_<instanceName>`, `spectrumMin_<instanceName>` and `spectrumMax_<instanceName>` (the
-///   others by default). A parameter not used (e.g. a readout misspelt) is warned.
+///   others by default); `drawAllPulses` (default true): all the signals of the event are drawn, or with
+///   false only those with an amplitude (over threshold; with data without zero suppression, hundreds of
+///   lines of noise per event slow the display). A parameter not used (e.g. a readout misspelt) is warned.
 ///
 /// The readout files are relative to the current directory. The settings of the window (files, step)
 /// are kept in $REST_HOME/.rest/DAQViewer_settings (~/.rest without
@@ -126,6 +128,9 @@ class TRestDAQViewer : public TGMainFrame {
     /// from the parameters of the configuration
     SpectrumBinning fDefaultSpectrum;
     std::map<std::string, SpectrumBinning> fSpectrumOfReadout;
+    /// Pulses drawn: all the signals of the event (true, the default), or only those over the threshold of
+    /// the pulse parameters (parameter drawAllPulses false, faster with data without zero suppression)
+    bool fDrawAllPulses = true;
 
     /// Readouts of the configuration (owned), and the pulse parameters
     std::unique_ptr<TRestDetectorReadoutManager> fReadoutManager;

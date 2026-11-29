@@ -6,6 +6,14 @@ releases); the notes of the GitHub release list its pull requests.
 
 ## Unreleased
 
+- TRestDAQViewer: the pulse parameters of the configuration were not used when a section with another
+  class came before them (e.g. the readouts): the search of the sections took an empty YAML node as found,
+  and the defaults of TRestRawSignalAnalysisProcess were used.
+- restG4: `-n`/`-e` in scientific notation with a lower case `e` (e.g. `-n 5e7`) were read as the digits
+  before the `e` (5); now `e` or `E`, and anything else than a whole positive integer is rejected.
+- TRestDAQViewer: parameter `drawAllPulses` (true by default), false to draw only the signals over
+  threshold; with data without zero suppression all the pulses are hundreds of lines per event (e.g. 324 in
+  IAXO-D1 with the vetoes) and the display is slow.
 - TRestDataSetTMVA: `variableImportance` of a BDT was NaN (the factory of TMVA reads the trained method
   again from its weight file before the test, and the trees read have no importance): trained without model
   persistence, the weight file written from the trained method.

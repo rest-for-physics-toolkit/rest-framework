@@ -191,8 +191,9 @@ std::pair<std::string, YAML::Node> TRestDAQViewer::FindSection(const YAML::Node&
         if (!value.IsMap()) continue;
         if (value["class"] && value["class"].IsScalar() && value["class"].Scalar() == className)
             return {element.first.as<std::string>(), value};
+        // Not found: an empty (null) node, which is true as a bool in yaml-cpp, so checked as a map
         auto found = FindSection(value, className);
-        if (found.second) return found;
+        if (found.second.IsMap()) return found;
     }
     return {};
 }
@@ -230,7 +231,7 @@ void TRestDAQViewer::LoadConfigFile(const char* path) {
 
         // Pulse parameters, the defaults of the process if not given
         const auto analysis = FindSection(config, "TRestRawSignalAnalysisProcess");
-        if (analysis.second)
+        if (analysis.second.IsMap())
             fPulseParameters =
                 std::make_unique<TRestRawSignalAnalysisProcess>(analysis.first, analysis.second);
         else
@@ -238,7 +239,7 @@ void TRestDAQViewer::LoadConfigFile(const char* path) {
 
         fReadoutManager.reset();
         const auto readouts = FindSection(config, "TRestDetectorReadoutManager");
-        if (readouts.second) {
+        if (readouts.second.IsMap()) {
             fReadoutManager = std::make_unique<TRestDetectorReadoutManager>(readouts.first, readouts.second);
             fReadoutManager->LoadReadout();
             for (const auto& info : fReadoutManager->fReadoutInfo)
@@ -247,6 +248,14 @@ void TRestDAQViewer::LoadConfigFile(const char* path) {
         }
         fDefaultSpectrum = defaultSpectrum;
         fSpectrumOfReadout = spectrumOfReadout;
+
+        // Pulses drawn: all (default) or only the signals
+        fDrawAllPulses = true;
+        const auto drawAll = parameters.find("drawAllPulses");
+        if (drawAll != parameters.end()) {
+            TRestYAMLUtils::MarkParameterUsed(drawAll->first);
+            fDrawAllPulses = drawAll->second != "false";
+        }
 
         // A parameter not used, e.g. the name of a readout misspelt: warned, the configuration is used
         try {
@@ -534,7 +543,11 @@ void TRestDAQViewer::DrawCanvas() {
             }
         }
         c->cd(pad(2, n));
-        if (view.pulses) view.pulses->Draw("nostack,l");
+        // No pulse drawn: no signal in the readout in this event
+        if (view.pulses)
+            view.pulses->Draw("nostack,l");
+        else
+            gPad->Clear();
     }
 
     c->cd(pad(0, nCols - 1));
@@ -640,8 +653,11 @@ void TRestDAQViewer::NextEvent() {
             const int last = s + 1 < offsets.size() ? offsets[s + 1] : (int)samples.size();
             if (first < 0 || last > (int)samples.size() || first >= last) continue;
             pulse.assign(samples.begin() + first, samples.begin() + last);
+            const double amplitude = GetAmplitude(pulse);
 
-            if (shouldDraw) {
+            // All the pulses, or only the signals (drawAllPulses false: data without zero suppression, a few
+            // signals among hundreds of channels of noise, each drawn line slows the display)
+            if (shouldDraw && (fDrawAllPulses || amplitude > 0)) {
                 auto& stack = fViews[view].pulses;
                 if (!stack)
                     stack = new THStack(Form("hs%d", view),
@@ -655,7 +671,6 @@ void TRestDAQViewer::NextEvent() {
                 stack->Add(h);
             }
 
-            const double amplitude = GetAmplitude(pulse);
             if (amplitude <= 0) continue;
             auto& sum = sums[view];
             sum.total += amplitude;
