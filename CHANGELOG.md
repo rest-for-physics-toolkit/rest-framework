@@ -6,6 +6,12 @@ releases); the notes of the GitHub release list its pull requests.
 
 ## Unreleased
 
+## 3.0.1 (2026-11-30)
+
+Fixes and additions since 3.0.0. Not compatible with 3.0.0 in two points:
+`TRestDetectorHitsDriftResponseProcess` is removed (the drift response is the `responseFile` of
+`TRestDetectorHitsDriftProcess`) and the drift response files of restGarfield must be computed again.
+
 - restG4: with many threads and a high rate of stored events the run did not stop at the requested
   entries (`-e`) and kept the events in memory: the thread writing them only counted them, and checked the
   requested entries, when the queue was empty, and the other threads kept filling it. Now the queue is
