@@ -23,8 +23,10 @@
 
 #include <G4UImanager.hh>
 #include <G4VSteppingVerbose.hh>
+#include <cmath>
 #include <cstdlib>
 #include <filesystem>
+#include <limits>
 
 #include "ActionInitialization.h"
 #include "DetectorConstruction.h"
@@ -136,15 +138,21 @@ int GetSecondsFromFullTimeExpression(const string& expression) {
     return seconds;
 }
 
-int GetNumberFromStringScientific(string& s) {
-    // Allows to parse inputs of the form 1E5, 1.5E10 etc.
-    regex rgx("^([0-9]+.?([0-9]+)?)E([0-9]+)");
-    std::smatch matches;
-    if (std::regex_search(s, matches, rgx)) {
-        return int(stod(matches[1].str()) * TMath::Power(10, stoi(matches[3].str())));
-    } else {
-        return stoi(s);
+int GetNumberFromStringScientific(const string& s) {
+    // An integer, also in scientific notation (20000, 2e7, 2E7, 1.5e6): the whole string, an integral value
+    // in the range of int; otherwise -1 (rejected by the options, which need a number > 0). "5e7" was read
+    // as 5 before (only "E" was recognized, stoi stopped at the "e").
+    size_t end = 0;
+    double value = 0;
+    try {
+        value = stod(s, &end);
+    } catch (const std::exception&) {
+        return -1;
     }
+    if (end != s.size() || !std::isfinite(value) || value != std::floor(value) || value < 0 ||
+        value > std::numeric_limits<int>::max())
+        return -1;
+    return static_cast<int>(value);
 }
 
 Options ProcessCommandLineOptions(int argc, char* const argv[]) {
@@ -213,8 +221,9 @@ Options ProcessCommandLineOptions(int argc, char* const argv[]) {
                 string s = argv[++i];  // Increment 'i' so we don't get the argument as the next argv[i].
                 options.nEvents = GetNumberFromStringScientific(s);
                 if (options.nEvents <= 0) {
-                    cout << "--events option error: number of events must be > 0 (input: " << options.nEvents
-                         << " from " << s << ")" << endl;
+                    cout << "--events option error: number of events must be an integer > 0, e.g. 20000 or "
+                            "2e7 (input: "
+                         << s << ")" << endl;
                     exit(1);
                 }
             } else {
@@ -226,8 +235,9 @@ Options ProcessCommandLineOptions(int argc, char* const argv[]) {
                 string s = argv[++i];  // Increment 'i' so we don't get the argument as the next argv[i].
                 options.nRequestedEntries = GetNumberFromStringScientific(s);
                 if (options.nRequestedEntries <= 0) {
-                    cout << "--entries option error: number of entries must be > 0 (input: "
-                         << options.nRequestedEntries << " from " << s << ")" << endl;
+                    cout << "--entries option error: number of entries must be an integer > 0, e.g. 20000 or "
+                            "2e7 (input: "
+                         << s << ")" << endl;
                     exit(1);
                 }
             } else {
