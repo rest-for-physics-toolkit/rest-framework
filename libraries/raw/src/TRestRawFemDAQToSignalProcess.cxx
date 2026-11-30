@@ -1,5 +1,6 @@
 #include "TRestRawFemDAQToSignalProcess.h"
 
+#include <TBranch.h>
 #include <TFile.h>
 #include <TObjString.h>
 #include <TTree.h>
@@ -19,6 +20,8 @@ static const bool TRestRawFemDAQToSignalProcess_FieldsRegistered = []() {
                                                      &TRestRawFemDAQToSignalProcess::fUseFeminosDaqRunInfo);
     reg.RegisterField<TRestRawFemDAQToSignalProcess>(
         "setRunStartEndFromEvents", &TRestRawFemDAQToSignalProcess::fSetRunStartEndFromEvents);
+    reg.RegisterField<TRestRawFemDAQToSignalProcess>("fixEventIDs",
+                                                     &TRestRawFemDAQToSignalProcess::fFixEventIDs);
     return true;
 }();
 
@@ -128,11 +131,52 @@ void TRestRawFemDAQToSignalProcess::InitProcess() {
     fInputTree->SetBranchAddress("signalsID", &fSignalIds);
     fInputTree->SetBranchAddress("pulses", &fSignalValues);
     fInputTree->SetBranchAddress("eventID", &fEventID);
+
+    // The entries read. With fixEventIDs, so that the key (event ID, subevent ID) is unique in the file:
+    //  - a restart of the event counter of the DAQ (an ID smaller than the previous one; IAXO-D1 run 334: the
+    //    IDs 0 to 4, then 1, 2, 3..., two sequences of events at the start of the acquisition): the entries
+    //    before the last restart are discarded;
+    //  - an entry with the ID of the previous one (IAXO-D1 run 336: the FEM of the vetoes restarted its
+    //    counter and its clock, still synchronized with the other one, the event is good): kept, with the
+    //    subevent ID 1 (2... if repeated again).
+    const long long entries = fInputTree->GetEntries();
+    std::vector<int> ids(entries);
+    long long firstEntry = 0;
+    if (fFixEventIDs) {
+        TBranch* idBranch = fInputTree->GetBranch("eventID");
+        for (long long n = 0; n < entries; n++) {
+            idBranch->GetEntry(n);
+            ids[n] = fEventID;
+            if (n > 0 && ids[n] < ids[n - 1]) firstEntry = n;
+        }
+    }
+    fEntries.clear();
+    fSubIDs.clear();
+    long long repeated = 0;
+    for (long long n = firstEntry; n < entries; n++) {
+        int subID = 0;
+        if (fFixEventIDs && n > firstEntry && ids[n] == ids[n - 1]) {
+            subID = fSubIDs.back() + 1;
+            repeated++;
+        }
+        fEntries.push_back(n);
+        fSubIDs.push_back(subID);
+    }
+    if (firstEntry > 0) {
+        RESTWarning << "TRestRawFemDAQToSignalProcess: the event counter restarts at the entry " << firstEntry
+                    << " of " << inputFilename << ": the " << firstEntry << " entries before it are discarded"
+                    << RESTendl;
+    }
+    if (repeated > 0) {
+        RESTWarning << "TRestRawFemDAQToSignalProcess: " << repeated << " entries of " << inputFilename
+                    << " with the event ID of the previous one: kept with a subevent ID > 0" << RESTendl;
+    }
+    fInputTreeEntry = 0;
 }
 
 /// \brief Converts one tree entry into a TRestRawSignalEvent and fills per-channel samples.
 bool TRestRawFemDAQToSignalProcess::ProcessEvent(const TRestEvent& input, TRestEvent& output) {
-    if (fInputTreeEntry >= fInputTree->GetEntries()) {
+    if (fInputTreeEntry >= (long long)fEntries.size()) {
         return false;  // EOF reached
     }
 
@@ -143,9 +187,10 @@ bool TRestRawFemDAQToSignalProcess::ProcessEvent(const TRestEvent& input, TRestE
 
     sigEvent->Initialize();
 
-    fInputTree->GetEntry(fInputTreeEntry);
+    fInputTree->GetEntry(fEntries[fInputTreeEntry]);
 
     sigEvent->SetID(fEventID);
+    sigEvent->SetSubID(fSubIDs[fInputTreeEntry]);
     sigEvent->SetTime(fTimestamp);
 
     if (fTimestamp < fStartTimestamp) fStartTimestamp = fTimestamp;

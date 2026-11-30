@@ -6,6 +6,12 @@ releases); the notes of the GitHub release list its pull requests.
 
 ## Unreleased
 
+- TRestRawFemDAQToSignalProcess `fixEventIDs` (true by default): when the event counter of the DAQ
+  restarts in a file (IAXO-D1 run 334: the IDs 0 to 4, then 1, 2, 3...), the entries before the last
+  restart are discarded; an entry with the ID of the previous one (run 336: the FEM of the vetoes restarted
+  its counter) is kept with the subevent ID 1. With warnings; the repeated IDs stopped the combination of
+  the Micromegas and the vetoes (TRestDataSetCombine).
+
 ## 3.0.1 (2026-11-30)
 
 Fixes and additions since 3.0.0. Not compatible with 3.0.0 in two points:
