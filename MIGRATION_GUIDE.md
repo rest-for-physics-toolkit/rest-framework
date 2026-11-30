@@ -44,7 +44,7 @@ or not migrated) is in [section 3](#3-class-equivalences).
 
 | Aspect | Legacy | restv2 |
 |--------|--------|--------|
-| Repository | `framework` with the libraries and packages as git submodules | One repository: `source/` (tools, core, analysis, bin, macros), `libraries/` (raw, detector, track, geant4, connectors), `packages/` (restG4, restGarfield, restDAQ) |
+| Repository | `framework` with the libraries and packages as git submodules | One repository: `source/` (tools, core, analysis, bin, macros), `libraries/` (raw, detector, track, geant4, connectors, halo), `packages/` (restG4, restGarfield, restDAQ) |
 | Configuration | RML (XML): sections, `<parameter>`, attributes, `<globals>`, `<variable>`, `<for>`, `<if>`, `<include>` | YAML: one map per metadata with its `class`; `parameters`, `${PARAM:x}`, `${ENV:X}`, `include`, `select` |
 | Reading the configuration | Reflection: any `<parameter name="par">` sets member `fPar`; unknown keys ignored | Only registered fields (`TRestMetadataFieldRegistry`); an unknown key or a value not convertible is an error |
 | Classes | `TObject`, `ClassDef`/`ClassImp`, created by name through ROOT (`TClass`) | Plain C++ classes registered in `EventRegistry` / `MetadataClassRegistry`; ROOT dictionaries still generated (LinkDef from the headers) for restRoot and macros |
@@ -557,6 +557,17 @@ are not migrated.
 | TRestDetectorHitsToTrackFastProcess | Not migrated (TRestDetectorHitsToTrackProcess is as fast) |
 | TRestTrackToDetectorHitsProcess, TRestRawReadoutAnalysisProcess, TRestRawReadoutMetadataProcess | Not migrated |
 | — | New: TRestDAQViewer |
+
+### Halo (`libraries/halo`, legacy halolib, its own repository)
+
+| Legacy | restv2 |
+|--------|--------|
+| TRestHaloEvent | Same name: uniform bins (start frequency and step, MHz) instead of the frequency of each bin, no metadata copied in each event; conversion V_RMS to W with the impedance (P = V^2 / R; the legacy 8 V^2 is `impedance: 0.125`) |
+| TRestHaloMetadata | Same name, one per run (YAML section): acquisition settings; the run fields in TRestRun, the counts and statistics in the events and the observables of TRestHaloAnalysisProcess |
+| TRestHaloTrimProcess | Same name (`trimBins`, also `frequencyRange`); no unit conversion (done when the spectra are read) |
+| TRestHaloCombine | Same name (same weighted average, accumulated over any number of spectra); macro REST_Halo_CombineSpectra |
+| processor.py (TGraph to events) | TRestHaloGraphToEventProcess (restManager pipeline) |
+| — | New: TRestHaloAnalysisProcess (observables of each spectrum) |
 
 ### Packages
 

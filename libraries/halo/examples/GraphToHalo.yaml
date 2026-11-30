@@ -1,0 +1,95 @@
+# Spectra of a haloscope (RADES) stored as TGraph objects in a ROOT file (SpectrumSumFile_<n>: frequency in Hz,
+# amplitude in V_RMS) to TRestHaloEvent in W, trimmed to the region of interest, with the observables of each
+# spectrum and their plots (the legacy processor.py of halolib, in restManager):
+#   restManager --c libraries/halo/examples/GraphToHalo.yaml --i 20241115-161219_12kA_Datataking_0.root
+#       --set output=Halo_20241115-161219.root --set startTime=1731683539
+# startTime (unix time of the first spectrum) and integrationTime give the time of each spectrum (the graphs
+# have none). The spectra of the output are combined (weighted average of each bin, it needs uncertainties:
+# `uncertainties: stdDev` below) with:
+#   restRoot -l -b -q -e 'REST_Halo_CombineSpectra("Halo_20241115-161219.root", "Combined.root")'
+
+parameters:
+  output: "HaloSpectra.root"
+  startTime: 0
+  impedance: 50                       # ohm, P = V_RMS^2 / R (0.125 gives the 8 V_RMS^2 of legacy halolib)
+  trimBins: 8000
+
+manager:
+  class: "TRestManager"
+  name: "manager"
+
+  run:
+    class: "TRestRun"
+    name: "run"
+    runUser: "${ENV:USER}"
+    experimentName: "RADES"
+    inputFileName: ""
+    outputFileName: "${PARAM:output}"
+    startTime: "${PARAM:startTime}"
+
+  # Settings of the acquisition (all optional), stored in the output file
+  halo:
+    class: "TRestHaloMetadata"
+    integrationTime: 60 s
+    framesPerSpectrum: 100
+    resolutionBandwidth: 1 Hz
+    referencePower: -20               # dBm
+    preamplifier: true
+    centerFrequency: 8.4 GHz
+    attenuation: 0                    # dB
+    calibrationFile: ""
+
+  pipeline:
+    class: "TRestEventProcessManager"
+    name: "pipeline"
+    verbose: "info"
+    eventsToProcess: 0
+    outputEventStorage: true
+    inputEventStorage: false
+
+    graphToHalo:
+      class: "TRestHaloGraphToEventProcess"
+      graphPrefix: "SpectrumSumFile_"
+      frequencyUnits: "Hz"
+      inputUnit: "V_RMS"
+      outputUnit: "W"
+      impedance: "${PARAM:impedance}"
+      uncertainties: "stdDev"         # graph: the error bars of a TGraphErrors (none for a TGraph)
+
+    trim:
+      class: "TRestHaloTrimProcess"
+      trimBins: "${PARAM:trimBins}"   # removed at each end
+      # frequencyRange: [8.40 GHz, 8.41 GHz]
+
+    haloAna:
+      class: "TRestHaloAnalysisProcess"
+      observables: ["all"]
+
+  # Stability of the data taking: drawn on the output of the pipeline
+  haloPlots:
+    class: "TRestAnalysisPlot"
+    previewPlot: false
+    canvasSize: [1200, 800]
+    canvasDivisions: [2, 2]
+    save: "HaloPlots.pdf"
+    plots:
+      - name: "Mean"
+        title: "Mean power of each spectrum"
+        xLabel: "Time (s)"
+        yLabel: "Mean power (W)"
+        option: "colz"
+        variables:
+          - {name: "timeSeconds", nBins: 100}
+          - {name: "haloAna_Mean", nBins: 100}
+      - name: "StdDev"
+        xLabel: "Standard deviation (W)"
+        yLabel: "Spectra"
+        variables: [{name: "haloAna_StdDev", nBins: 100}]
+      - name: "MaxExcess"
+        xLabel: "Largest excess (standard deviations)"
+        yLabel: "Spectra"
+        variables: [{name: "haloAna_MaxExcess", nBins: 100}]
+      - name: "MaxFrequency"
+        xLabel: "Frequency of the largest value (MHz)"
+        yLabel: "Spectra"
+        variables: [{name: "haloAna_MaxFrequency", nBins: 100}]

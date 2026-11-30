@@ -6,6 +6,13 @@ releases); the notes of the GitHub release list its pull requests.
 
 ## Unreleased
 
+- Haloscope library `libraries/halo` (`RestHalo`, migration of the legacy halolib of RADES):
+  `TRestHaloEvent` (spectrum in uniform frequency bins, W or V_RMS, optional uncertainties),
+  `TRestHaloMetadata` (acquisition settings of the run), `TRestHaloGraphToEventProcess` (spectra stored as
+  TGraph, the legacy processor.py), `TRestHaloTrimProcess`, `TRestHaloAnalysisProcess` (observables of each
+  spectrum), `TRestHaloCombine` and the macro `REST_Halo_CombineSpectra` (weighted average of the spectra);
+  example `GraphToHalo.yaml`. The conversion to power is V_RMS^2 / R (the legacy 8 V_RMS^2 with
+  `impedance: 0.125`).
 - TRestRawFemDAQToSignalProcess `fixEventIDs` (true by default): when the event counter of the DAQ
   restarts in a file (IAXO-D1 run 334: the IDs 0 to 4, then 1, 2, 3...), the entries before the last
   restart are discarded; an entry with the ID of the previous one (run 336: the FEM of the vetoes restarted

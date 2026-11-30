@@ -26,7 +26,7 @@ REST is built on three kinds of objects (`source/core`), from which every librar
 
 | Kind | Base class | What it is | Examples |
 |---|---|---|---|
-| Event | `TRestEvent` | The data of one event at one stage of the processing. Each event type is written in its own tree. | `TRestRawSignalEvent`, `TRestDetectorHitsEvent`, `TRestTrackEvent`, `TRestGeant4Event` |
+| Event | `TRestEvent` | The data of one event at one stage of the processing. Each event type is written in its own tree. | `TRestRawSignalEvent`, `TRestDetectorHitsEvent`, `TRestTrackEvent`, `TRestGeant4Event`, `TRestHaloEvent` |
 | Metadata | `TRestMetadata` | Any object configured from a YAML section: a run, a readout, a medium, a cut, a simulation... It is stored in the output file. | `TRestRun`, `TRestDetectorReadoutManager`, `TRestDetectorMedium`, `TRestCut` |
 | Event process | `TRestEventProcess` (a metadata) | Transforms an input event into an output event (possibly of another type) and computes **observables**, values per event written in the analysis tree. | `TRestRawSignalAnalysisProcess`, `TRestDetectorSignalToHitsProcess` |
 
@@ -392,7 +392,24 @@ track `n` are `fTrackSecondariesIDs[fTrackSecondariesIndex[n] ... + fTrackSecond
 `GetPrimaryParticleName(n)`, `GetNumberOfTracks()`, `GetTrack(n)` / `GetTrackByID(id)` (a `TRestGeant4Track`
 view), `GetParticleName(id)`, `GetProcessName(id)`, `GetVolumeName(id)`, `PrintG4Event()`.
 
-### 3.8 Format version
+### 3.8 `TRestHaloEvent`
+
+One spectrum of a haloscope (e.g. RADES): the power (W) or amplitude (V_RMS) of the signal of the cavity in
+uniform frequency bins, with optional uncertainties. The settings of the acquisition are the
+`TRestHaloMetadata` of the run. Library: [halo](../libraries/halo/README.md).
+
+| Branch | Type | Entries | Content |
+|---|---|---|---|
+| `fHaloStartFrequency`, `fHaloFrequencyStep` | `double` | scalars | Frequency of the first bin and step between bins (MHz). |
+| `fHaloValues` | `vector<double>` | one per bin | Value of each bin, in the unit of `fHaloUnit`. |
+| `fHaloUncertainties` | `vector<double>` | one per bin, or empty | Uncertainty of each bin (empty without uncertainties). |
+| `fHaloUnit` | `int` | scalar | Unit of the values: 0 V_RMS, 1 W. |
+
+The bin `i` is at `fHaloStartFrequency + i * fHaloFrequencyStep`. In C++: `GetNumberOfBins()`,
+`GetFrequency(i)`, `GetValues()`, `GetUncertainties()`, `GetValueAtFrequency(f)`, `GetUnit()`,
+`ConvertTo(unit, impedance)`.
+
+### 3.9 Format version
 
 The layout of the branches of each event class has a version, written in the UserInfo of its tree as a
 `TParameter<int>` named `formatVersion` (it travels with the tree when it is copied or merged). All the event
@@ -406,7 +423,7 @@ auto* tree = file.Get<TTree>("TRestDetectorHitsEvent");
 auto* version = (TParameter<int>*)tree->GetUserInfo()->FindObject("formatVersion");
 ```
 
-### 3.9 Reading events
+### 3.10 Reading events
 
 With REST (`restRoot`, or a macro linked to the REST libraries):
 

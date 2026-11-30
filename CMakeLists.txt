@@ -26,6 +26,7 @@ set(GEANT4_LIB RestGeant4)
 set(DETECTOR_LIB RestDetector)
 set(TRACK_LIB RestTrack)
 set(CONNECTORS_LIB RestConnectors)
+set(HALO_LIB RestHalo)
 
 # ---------------------------------------------------------------------------
 # ROOT and C++ standard
@@ -263,6 +264,11 @@ if(${TRACK_LIB})
   add_subdirectory(libraries/track)
 endif()
 
+option(${HALO_LIB} "Build the haloscope library" ON)
+if(${HALO_LIB})
+  add_subdirectory(libraries/halo)
+endif()
+
 # After the libraries it connects, so that their targets exist
 option(${CONNECTORS_LIB} "Build the connectors library" ON)
 if(${CONNECTORS_LIB})
@@ -278,7 +284,8 @@ set(REST_LIBRARIES
     ${DETECTOR_LIB}
     ${TRACK_LIB}
     ${GEANT4_LIB}
-    ${CONNECTORS_LIB})
+    ${CONNECTORS_LIB}
+    ${HALO_LIB})
 
 # Tests (GoogleTest, ctest): OFF by default. Unit tests in the test/ directory
 # of each component (cmake/RestTests.cmake), label = component (ctest -L core);
@@ -303,7 +310,7 @@ if(BUILD_TESTING)
     endif()
   endforeach()
   # The libraries enabled (their targets exist)
-  foreach(_library IN ITEMS raw detector track geant4 connectors)
+  foreach(_library IN ITEMS raw detector track geant4 connectors halo)
     string(SUBSTRING ${_library} 0 1 _first)
     string(TOUPPER ${_first} _first)
     string(SUBSTRING ${_library} 1 -1 _rest)
@@ -409,6 +416,7 @@ message(STATUS "  ${DETECTOR_LIB}: ${${DETECTOR_LIB}}")
 message(STATUS "  ${TRACK_LIB}: ${${TRACK_LIB}}")
 message(STATUS "  ${GEANT4_LIB}: ${${GEANT4_LIB}}")
 message(STATUS "  ${CONNECTORS_LIB}: ${${CONNECTORS_LIB}}")
+message(STATUS "  ${HALO_LIB}: ${${HALO_LIB}}")
 message(STATUS "  REST_G4 : ${REST_G4}")
 message(STATUS "  REST_GARFIELD : ${REST_GARFIELD}")
 message(STATUS "  REST_DAQ : ${REST_DAQ}")
@@ -420,6 +428,10 @@ message(STATUS "")
 file(GLOB_RECURSE MACROS_SOURCE "${CMAKE_SOURCE_DIR}/source/macros/*.C")
 file(GLOB_RECURSE MACROS_LIBRARIES
      "${CMAKE_SOURCE_DIR}/libraries/**/macros/*.C")
+# The macros of the haloscope library need it (option RestHalo)
+if(NOT TARGET ${HALO_LIB})
+  list(FILTER MACROS_LIBRARIES EXCLUDE REGEX "/libraries/halo/")
+endif()
 set(MACROS_PACKAGES "")
 if(REST_GARFIELD)
   file(GLOB MACROS_PACKAGES
