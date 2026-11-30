@@ -1,0 +1,224 @@
+#include "TRestHaloGraphToEventProcess.h"
+
+#include <TClass.h>
+#include <TFile.h>
+#include <TGraph.h>
+#include <TKey.h>
+
+#include <algorithm>
+#include <cctype>
+#include <cmath>
+#include <memory>
+#include <numeric>
+#include <set>
+#include <stdexcept>
+
+#include "TRestHaloMetadata.h"
+#include "TRestManager.h"
+#include "TRestRun.h"
+
+static const bool TRestHaloGraphToEventProcess_FieldsRegistered = []() {
+    using P = TRestHaloGraphToEventProcess;
+    auto& reg = TRestMetadataFieldRegistry::Instance();
+    reg.RegisterField<P>("graphPrefix", &P::fGraphPrefix);
+    reg.RegisterField<P>("frequencyUnits", &P::fFrequencyUnits);
+    reg.RegisterField<P>("inputUnit", &P::fInputUnitName);
+    reg.RegisterField<P>("outputUnit", &P::fOutputUnitName);
+    reg.RegisterField<P>("impedance", &P::fImpedance);
+    reg.RegisterField<P>("uncertainties", &P::fUncertainties);
+    return true;
+}();
+
+namespace {
+const bool kRegistered = []() {
+    MetadataClassRegistry::Instance().Register(
+        "TRestHaloGraphToEventProcess", [](const std::string& instanceName, const YAML::Node& params) {
+            return std::make_unique<TRestHaloGraphToEventProcess>(instanceName, params);
+        });
+    return true;
+}();
+
+/// The whole text is an integer (digits only)
+bool IsInteger(const std::string& text) {
+    return !text.empty() &&
+           std::all_of(text.begin(), text.end(), [](unsigned char c) { return std::isdigit(c); });
+}
+}  // namespace
+
+TRestHaloGraphToEventProcess::TRestHaloGraphToEventProcess() : TRestEventProcess() {
+    fName = "TRestHaloGraphToEventProcess";
+}
+
+TRestHaloGraphToEventProcess::TRestHaloGraphToEventProcess(const std::string& instanceName,
+                                                           const YAML::Node& node)
+    : TRestEventProcess(instanceName, node) {
+    LoadConfig();
+}
+
+TRestHaloGraphToEventProcess::TRestHaloGraphToEventProcess(const std::string& fileName,
+                                                           const std::string& sectionName)
+    : TRestEventProcess(fileName, sectionName) {
+    LoadConfig();
+}
+
+TRestHaloGraphToEventProcess::~TRestHaloGraphToEventProcess() {
+    if (fInputFile) {
+        fInputFile->Close();
+        delete fInputFile;
+    }
+}
+
+void TRestHaloGraphToEventProcess::LoadConfig() {
+    TRestEventProcess::LoadConfig();
+
+    if (!fNode || fNode.IsNull()) {
+        RESTError << "TRestHaloGraphToEventProcess::LoadConfig YAML node is missing" << RESTendl;
+        return;
+    }
+
+    UpdateParamsFromYAML<TRestHaloGraphToEventProcess>(fNode);
+
+    fInputUnit = TRestHaloEvent::UnitFromName(fInputUnitName);
+    fOutputUnit = TRestHaloEvent::UnitFromName(fOutputUnitName);
+    fFrequencyFactor = REST_Units::ParseUnit(fFrequencyUnits);
+    if (!(fImpedance > 0)) {
+        throw std::runtime_error("TRestHaloGraphToEventProcess: the impedance must be positive");
+    }
+    if (fUncertainties != "graph" && fUncertainties != "stdDev") {
+        throw std::runtime_error("TRestHaloGraphToEventProcess: unknown uncertainties '" + fUncertainties +
+                                 "' (graph or stdDev)");
+    }
+
+    UpdateYAMLFromParams<TRestHaloGraphToEventProcess>(fNode);
+}
+
+void TRestHaloGraphToEventProcess::InitProcess() {
+    const std::string inputFileName = fRunInfo ? fRunInfo->GetInputFileName() : "";
+    if (inputFileName.empty() || inputFileName == "Null") {
+        throw std::runtime_error("TRestHaloGraphToEventProcess: the TRestRun has no inputFileName");
+    }
+    fInputFile = TFile::Open(inputFileName.c_str(), "READ");
+    if (!fInputFile || fInputFile->IsZombie()) {
+        throw std::runtime_error("TRestHaloGraphToEventProcess: error opening the input file " +
+                                 inputFileName);
+    }
+
+    // The graphs with the prefix (each name once: the last cycle of a key written several times)
+    std::vector<std::string> names;
+    std::set<std::string> seen;
+    TIter next(fInputFile->GetListOfKeys());
+    while (auto* key = dynamic_cast<TKey*>(next())) {
+        const std::string name = key->GetName();
+        if (name.rfind(fGraphPrefix, 0) != 0 || seen.count(name)) continue;
+        const TClass* keyClass = TClass::GetClass(key->GetClassName());
+        if (!keyClass || !keyClass->InheritsFrom(TGraph::Class())) continue;
+        seen.insert(name);
+        names.push_back(name);
+    }
+    if (names.empty()) {
+        throw std::runtime_error("TRestHaloGraphToEventProcess: no graph named " + fGraphPrefix + "* in " +
+                                 inputFileName);
+    }
+
+    // In the order of the number after the prefix (the event ID), or by name if any is not a number
+    const auto suffix = [this](const std::string& name) { return name.substr(fGraphPrefix.size()); };
+    const bool numbered = std::all_of(names.begin(), names.end(),
+                                      [&](const std::string& name) { return IsInteger(suffix(name)); });
+    if (numbered) {
+        std::stable_sort(names.begin(), names.end(), [&](const std::string& a, const std::string& b) {
+            return std::stoll(suffix(a)) < std::stoll(suffix(b));
+        });
+    } else {
+        std::stable_sort(names.begin(), names.end());
+    }
+    fGraphNames = names;
+    fGraphIDs.clear();
+    for (size_t i = 0; i < names.size(); i++) {
+        fGraphIDs.push_back(numbered ? std::stoi(suffix(names[i])) : static_cast<int>(i));
+    }
+    fNextGraph = 0;
+
+    fStartTime = fRunInfo->GetStartTime();
+    fIntegrationTime = 0;
+    if (fManager) {
+        const auto haloMetadata = fManager->GetMetadataOfType<TRestHaloMetadata>();
+        if (haloMetadata.size() > 1) {
+            throw std::runtime_error(
+                "TRestHaloGraphToEventProcess: several TRestHaloMetadata in the manager");
+        }
+        if (!haloMetadata.empty()) fIntegrationTime = haloMetadata.front()->GetIntegrationTimeSeconds();
+    }
+}
+
+void TRestHaloGraphToEventProcess::GraphToEvent(const TGraph& graph, TRestHaloEvent& event) const {
+    const int n = graph.GetN();
+    const double* x = graph.GetX();
+    const double* y = graph.GetY();
+    const double* ey = graph.GetEY();  // nullptr for a TGraph
+
+    double step = 0;
+    if (n > 1) {
+        step = (x[n - 1] - x[0]) / (n - 1);
+        if (!(step > 0)) {
+            throw std::runtime_error("TRestHaloGraphToEventProcess: the frequencies of " +
+                                     std::string(graph.GetName()) + " do not increase");
+        }
+        for (int i = 0; i < n; i++) {
+            if (std::abs(x[i] - (x[0] + i * step)) > 0.01 * step) {
+                throw std::runtime_error("TRestHaloGraphToEventProcess: the frequencies of " +
+                                         std::string(graph.GetName()) + " are not uniformly spaced (point " +
+                                         std::to_string(i) + ")");
+            }
+        }
+    }
+
+    const std::vector<double> values(y, y + n);
+    std::vector<double> uncertainties;
+    if (fUncertainties == "graph" && ey) uncertainties.assign(ey, ey + n);
+    event.SetSpectrum(n > 0 ? x[0] * fFrequencyFactor : 0, step * fFrequencyFactor, values, fInputUnit,
+                      uncertainties);
+    event.ConvertTo(fOutputUnit, fImpedance);
+
+    if (fUncertainties == "stdDev") {
+        // Sample standard deviation of the values of the spectrum, the same for every bin
+        const auto& converted = event.GetValues();
+        double sigma = 0;
+        if (n > 1) {
+            const double mean = std::accumulate(converted.begin(), converted.end(), 0.0) / n;
+            double sum2 = 0;
+            for (const double value : converted) sum2 += (value - mean) * (value - mean);
+            sigma = std::sqrt(sum2 / (n - 1));
+        }
+        event.SetUncertainties(std::vector<double>(n, sigma));
+    }
+}
+
+bool TRestHaloGraphToEventProcess::ProcessEvent(const TRestEvent& input, TRestEvent& output) {
+    if (fNextGraph >= fGraphNames.size()) return false;  // all the graphs read (InputFinished)
+
+    auto& event = dynamic_cast<TRestHaloEvent&>(output);
+    event.Initialize();
+
+    const std::string& name = fGraphNames[fNextGraph];
+    std::unique_ptr<TGraph> graph(fInputFile->Get<TGraph>(name.c_str()));
+    if (!graph) throw std::runtime_error("TRestHaloGraphToEventProcess: cannot read the graph " + name);
+    GraphToEvent(*graph, event);
+
+    event.SetID(fGraphIDs[fNextGraph]);
+    event.SetSubEventTag(name);
+    event.SetTime(fStartTime + fNextGraph * fIntegrationTime);
+
+    fNextGraph++;
+    return true;
+}
+
+void TRestHaloGraphToEventProcess::EndProcess() {
+    if (fRunInfo && fIntegrationTime > 0)
+        fRunInfo->SetEndTimeStamp(fStartTime + fNextGraph * fIntegrationTime);
+
+    if (fInputFile) {
+        fInputFile->Close();
+        delete fInputFile;
+        fInputFile = nullptr;
+    }
+}
