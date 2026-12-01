@@ -221,17 +221,28 @@ std::optional<double> FindPeak(const TH1& histogram, double start, double end, d
 std::optional<std::pair<double, double>> FindPeakWindow(const TH1& histogram,
                                                         const std::pair<double, double>& zone,
                                                         double fraction) {
+    return FindPeakWindow(histogram, zone, {fraction, fraction});
+}
+
+std::optional<std::pair<double, double>> FindPeakWindow(const TH1& histogram,
+                                                        const std::pair<double, double>& zone,
+                                                        const std::pair<double, double>& fractions) {
     const auto peak = FindPeak(histogram, zone.first, zone.second);
     if (!peak) return std::nullopt;
-    return std::make_pair(std::max(zone.first, *peak * (1 - fraction)),
-                          std::min(zone.second, *peak * (1 + fraction)));
+    return std::make_pair(std::max(zone.first, *peak * (1 - fractions.first)),
+                          std::min(zone.second, *peak * (1 + fractions.second)));
 }
 
 std::pair<double, double> EstimateWindow(const TH1& histogram, double maximumEnergy, double energy,
                                          double fraction) {
+    return EstimateWindow(histogram, maximumEnergy, energy, {fraction, fraction});
+}
+
+std::pair<double, double> EstimateWindow(const TH1& histogram, double maximumEnergy, double energy,
+                                         const std::pair<double, double>& fractions) {
     const double maximum = histogram.GetBinCenter(histogram.GetMaximumBin());
     const double position = energy * maximum / maximumEnergy;
-    return {position * (1 - fraction), position * (1 + fraction)};
+    return {position * (1 - fractions.first), position * (1 + fractions.second)};
 }
 
 std::pair<double, double> FitLine(TGraph& graph) {

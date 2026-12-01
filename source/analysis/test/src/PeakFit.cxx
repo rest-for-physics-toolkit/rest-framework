@@ -133,6 +133,10 @@ TEST(PeakFit, EstimateWindow) {
     const auto [start, end] = TRestPeakFit::EstimateWindow(histogram, 10, 5, 0.1);
     EXPECT_DOUBLE_EQ(start, 25.25 * 0.9);
     EXPECT_DOUBLE_EQ(end, 25.25 * 1.1);
+    // Asymmetric: 20% below and 5% above
+    const auto [low, high] = TRestPeakFit::EstimateWindow(histogram, 10, 5, {0.2, 0.05});
+    EXPECT_DOUBLE_EQ(low, 25.25 * 0.8);
+    EXPECT_DOUBLE_EQ(high, 25.25 * 1.05);
 }
 
 TEST(PeakFit, FindPeak) {
@@ -159,6 +163,11 @@ TEST(PeakFit, FindPeakWindow) {
     ASSERT_TRUE(window.has_value());
     EXPECT_NEAR(window->first, 70 * 0.9, 1);
     EXPECT_NEAR(window->second, 70 * 1.1, 1.2);
+    // Asymmetric
+    const auto asymmetric = TRestPeakFit::FindPeakWindow(histogram, {50, 100}, {0.2, 0.05});
+    ASSERT_TRUE(asymmetric.has_value());
+    EXPECT_NEAR(asymmetric->first, 70 * 0.8, 1);
+    EXPECT_NEAR(asymmetric->second, 70 * 1.05, 1);
     // Limited to the zone
     const auto limited = TRestPeakFit::FindPeakWindow(histogram, {60, 80}, 0.5);
     ASSERT_TRUE(limited.has_value());

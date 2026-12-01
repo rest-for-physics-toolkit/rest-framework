@@ -53,8 +53,9 @@
 ///   fit must also have them inside the segment.
 /// * readout: the readout (instance in the TRestDetectorReadoutManager of the reference); empty: the data
 ///   readout of the manager (its `readout`, or the only one).
-/// * peaks: `energy` (keV by default) and optionally `range` of each peak; the first one should be the
-///   maximum of the spectrum.
+/// * peaks: `energy` (keV by default) and optionally `range` of each peak, or its own relative `window`
+///   [below, above] (e.g. [0.2, 0.05] fits the low energy side of the peak; TRestDataSetCalibrationPeak);
+///   the first one should be the maximum of the spectrum.
 /// * range: range of the observable of the spectra; automatic if not given (up to where the last 1% of the
 ///   spectrum starts, as legacy).
 /// * nBins: number of bins of the spectra (100).
@@ -311,12 +312,13 @@ std::pair<double, double> TRestDataSetGainMap::FitPeaks(TH1D& spectrum, TGraph& 
     const double maximumEnergy = fPeaks.front().fEnergy;
     for (size_t c = 0; c < fPeaks.size(); c++) {
         const double energy = fPeaks[c].fEnergy;
+        const auto fractions = fPeaks[c].GetWindow(fWindow);
         const auto zone = fPeaks[c].HasRange()
                               ? fPeaks[c].fRange
-                              : TRestPeakFit::EstimateWindow(spectrum, maximumEnergy, energy, fWindow);
+                              : TRestPeakFit::EstimateWindow(spectrum, maximumEnergy, energy, fractions);
         auto window = zone;
         if (fPeakSearch) {
-            if (const auto found = TRestPeakFit::FindPeakWindow(spectrum, zone, fWindow)) {
+            if (const auto found = TRestPeakFit::FindPeakWindow(spectrum, zone, fractions)) {
                 window = *found;
             } else {
                 RESTWarning << "TRestDataSetGainMap '" << fName << "': no peak found for " << energy << " keV"

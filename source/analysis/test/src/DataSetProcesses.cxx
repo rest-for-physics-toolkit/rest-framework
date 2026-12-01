@@ -269,6 +269,32 @@ TEST(DataSetCalibration, InvalidConfiguration) {
     EXPECT_THROW(TRestDataSetCalibration("calib", config("peakModel", "lorentzian")), std::invalid_argument);
     EXPECT_THROW(TRestDataSetCalibration("calib", config("background", "quadratic")), std::invalid_argument);
     EXPECT_THROW(TRestDataSetCalibration("calib", config("peaks", "[{energy: 0}]")), std::runtime_error);
+    EXPECT_THROW(TRestDataSetCalibration("calib", config("peaks", "[{energy: 5.9, window: [1, 0.1]}]")),
+                 std::runtime_error);
+    EXPECT_THROW(TRestDataSetCalibration("calib", config("peaks", "[{energy: 5.9, window: [0.1, -0.1]}]")),
+                 std::runtime_error);
+}
+
+TEST(DataSetCalibration, PeakWindow) {
+    const std::string path = WriteCalibrationDataSet(TestDirectory());
+    TRestDataSet dataSet(path);
+    // The first peak fitted on its low side (20% below, 5% above its estimated position), the second one
+    // with the window of the calibration (15%) on both sides
+    YAML::Node config = YAML::Load(kCalibrationConfig);
+    config["peaks"][0]["window"] = YAML::Load("[0.2, 0.05]");
+    TRestDataSetCalibration calibration("calib", config);
+    calibration.ObtainParameters(dataSet, nullptr);
+    ASSERT_EQ(calibration.fPeaks.size(), 2u);
+    const auto& first = calibration.fPeaks[0];
+    const auto& second = calibration.fPeaks[1];
+    // The window around the maximum of the spectrum (bins of 20, the peak at 5900)
+    EXPECT_NEAR(first.fFitRange.first, 5900 * 0.8, 30);
+    EXPECT_NEAR(first.fFitRange.second, 5900 * 1.05, 30);
+    const double secondEstimate = 8.0 / 5.9 * (first.fFitRange.second / 1.05);
+    EXPECT_NEAR(second.fFitRange.first, secondEstimate * 0.85, 1e-6);
+    EXPECT_NEAR(second.fFitRange.second, secondEstimate * 1.15, 1e-6);
+    EXPECT_NEAR(first.fPosition, 5900, 15);
+    EXPECT_NEAR(calibration.fSlope, 1e-3, 1e-5);
 }
 
 TEST(DataSetCalibration, MissingCutThrows) {

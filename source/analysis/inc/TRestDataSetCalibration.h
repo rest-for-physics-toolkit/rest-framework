@@ -16,13 +16,14 @@
 /// \brief A peak of a calibration (TRestDataSetCalibration, TRestDataSetGainMap): its energy and
 /// the range of the observable where it is fitted.
 ///
-/// An element of `peaks` of TRestDataSetCalibration. Keys: `energy` and `range` (configuration), and the
-/// results `position`, `fwhm`, `fitRange`, `fitStatus` and `fitParameters` (written by the calibration),
-/// e.g.
+/// An element of `peaks` of TRestDataSetCalibration. Keys: `energy`, `range` and `window` (configuration),
+/// and the results `position`, `fwhm`, `fitRange`, `fitStatus` and `fitParameters` (written by the
+/// calibration), e.g.
 ///
 ///     peaks:
-///       - {energy: "5.9 keV", range: [4000, 6500]}
-///       - {energy: "8.0 keV"}
+///       - {energy: "5.9 keV", window: [0.2, 0.05]}  # fitted on its low energy side
+///       - {energy: "2.9 keV", window: [0.3, 0.3]}
+///       - {energy: "8.0 keV", range: [4000, 6500]}
 class TRestDataSetCalibrationPeak : public TRestMetadata {
    public:
     /// Energy of the peak (keV by default, e.g. "5.9 keV")
@@ -30,6 +31,10 @@ class TRestDataSetCalibrationPeak : public TRestMetadata {
     /// Range of the observable where the peak is fitted; automatic if the first value is not lower than the
     /// second (default)
     std::pair<double, double> fRange = {0, 0};
+    /// Fit window of the peak without range, relative to its estimated position: from (1 - first) to
+    /// (1 + second) times it, e.g. [0.2, 0.05] fits the low energy side of the peak; [0, 0] (default): the
+    /// `window` of the calibration on both sides
+    std::pair<double, double> fWindow = {0, 0};
     /// Result (TRestDataSetCalibration): mean of the gaussian fit, in units of the observable
     double fPosition = 0;
     /// Result (TRestDataSetCalibration): FWHM of the gaussian fit relative to its mean, in %
@@ -53,6 +58,11 @@ class TRestDataSetCalibrationPeak : public TRestMetadata {
 
     /// \brief Whether a fit range is given (first value lower than the second)
     bool HasRange() const { return fRange.first < fRange.second; }
+    /// \brief The relative fit window (below, above the position) of the peak: its `window` if given,
+    /// otherwise `window` (that of the calibration) on both sides
+    std::pair<double, double> GetWindow(double window) const {
+        return fWindow.first > 0 || fWindow.second > 0 ? fWindow : std::make_pair(window, window);
+    }
 };
 
 /// \class TRestDataSetCalibration

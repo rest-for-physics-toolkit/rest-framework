@@ -19,7 +19,8 @@
 /// added to the dataset.
 ///
 /// The position of the peaks is estimated from the maximum of the spectrum, which should be the first
-/// peak: each peak is fitted in ±window (15%) of its estimated position, or in its `range` if it is given.
+/// peak: each peak is fitted in ±window (15%) of its estimated position, or in its own relative `window`
+/// (asymmetric, e.g. on the low energy side of the peak), or in its `range` if it is given.
 /// The fits are made with TRestPeakFit (RooFit): a gaussian (as legacy) or a Crystal Ball, optionally
 /// with a constant or linear background under the peak. A peak whose fit gives no finite position is not
 /// used for the linear fit (with a warning); it throws if no peak is left or the linear fit fails.
@@ -28,7 +29,10 @@
 /// * observable: the observable calibrated.
 /// * calibratedObservable: name of the calibrated observable, the column `<name>_<calibratedObservable>`
 ///   ("Energy": calib_Energy for a process named calib, as legacy).
-/// * peaks: list of peaks, `energy` (keV by default, e.g. "5.9 keV") and optionally `range` (of the
+/// * peaks: list of peaks, `energy` (keV by default, e.g. "5.9 keV"), optionally its own relative fit
+///   window `window: [below, above]` (from (1 - below) to (1 + above) times its estimated position, e.g.
+///   [0.2, 0.05] fits the low energy side of the 55Fe peak, without the K-beta line above it; default the
+///   `window` of the calibration on both sides) and optionally `range` (of the
 ///   observable where it is fitted, e.g. [9000, 13000]). The first one should be the maximum of the
 ///   spectrum.
 /// * nBins: number of bins of the spectrum (1024).
@@ -85,6 +89,7 @@ static const bool TRestDataSetCalibrationPeak_FieldsRegistered = []() {
     auto& reg = TRestMetadataFieldRegistry::Instance();
     reg.RegisterField<TRestDataSetCalibrationPeak>("energy", &TRestDataSetCalibrationPeak::fEnergy);
     reg.RegisterField<TRestDataSetCalibrationPeak>("range", &TRestDataSetCalibrationPeak::fRange);
+    reg.RegisterField<TRestDataSetCalibrationPeak>("window", &TRestDataSetCalibrationPeak::fWindow);
     reg.RegisterField<TRestDataSetCalibrationPeak>("position", &TRestDataSetCalibrationPeak::fPosition);
     reg.RegisterField<TRestDataSetCalibrationPeak>("fwhm", &TRestDataSetCalibrationPeak::fFWHM);
     reg.RegisterField<TRestDataSetCalibrationPeak>("fitRange", &TRestDataSetCalibrationPeak::fFitRange);
@@ -135,6 +140,8 @@ void TRestDataSetCalibrationPeak::LoadConfig() {
     UpdateParamsFromYAML<TRestDataSetCalibrationPeak>(fNode);
     if (static_cast<double>(fEnergy) <= 0)
         throw std::runtime_error("TRestDataSetCalibrationPeak: the energy must be positive");
+    if (fWindow.first < 0 || fWindow.first >= 1 || fWindow.second < 0 || fWindow.second >= 1)
+        throw std::runtime_error("TRestDataSetCalibrationPeak: the values of window must be in [0, 1)");
     UpdateYAMLFromParams<TRestDataSetCalibrationPeak>(fNode);
 }
 
@@ -186,12 +193,13 @@ void TRestDataSetCalibration::ComputeParameters(const TRestDataSet&, ROOT::RDF::
     for (size_t i = 0; i < fPeaks.size(); i++) {
         auto& peak = fPeaks[i];
         const double energy = peak.fEnergy;
+        const auto fractions = peak.GetWindow(fWindow);
         const auto zone = peak.HasRange()
                               ? peak.fRange
-                              : TRestPeakFit::EstimateWindow(*fSpectrum, maximumEnergy, energy, fWindow);
+                              : TRestPeakFit::EstimateWindow(*fSpectrum, maximumEnergy, energy, fractions);
         auto window = zone;
         if (fPeakSearch) {
-            if (const auto found = TRestPeakFit::FindPeakWindow(*fSpectrum, zone, fWindow)) {
+            if (const auto found = TRestPeakFit::FindPeakWindow(*fSpectrum, zone, fractions)) {
                 window = *found;
             } else {
                 RESTWarning << "TRestDataSetCalibration '" << fName << "': no peak found for " << energy

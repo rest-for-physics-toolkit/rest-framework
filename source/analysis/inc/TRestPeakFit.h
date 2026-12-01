@@ -77,6 +77,10 @@ double GetPeakMean(const TH1& histogram, const std::string& name);
 /// fraction of it
 std::pair<double, double> EstimateWindow(const TH1& histogram, double maximumEnergy, double energy,
                                          double fraction);
+/// \brief The same with an asymmetric window: from (1 - fractions.first) to (1 + fractions.second) times
+/// the estimated position
+std::pair<double, double> EstimateWindow(const TH1& histogram, double maximumEnergy, double energy,
+                                         const std::pair<double, double>& fractions);
 
 /// \brief Position of the most prominent significant peak of a histogram in [start, end] (the bins with
 /// their center inside), robust to noisy spectra: the histogram is smoothed with a gaussian of `smoothing`
@@ -92,6 +96,11 @@ std::optional<double> FindPeak(const TH1& histogram, double start, double end, d
 std::optional<std::pair<double, double>> FindPeakWindow(const TH1& histogram,
                                                         const std::pair<double, double>& zone,
                                                         double fraction);
+/// \brief The same with an asymmetric window: from (1 - fractions.first) to (1 + fractions.second) times
+/// the position of the peak found, inside the zone
+std::optional<std::pair<double, double>> FindPeakWindow(const TH1& histogram,
+                                                        const std::pair<double, double>& zone,
+                                                        const std::pair<double, double>& fractions);
 
 /// \brief Linear fit (pol1, kept in the graph as "linearFit") of y against x, e.g. the energy against the
 /// position of the peaks: (intercept, slope). The points not finite (e.g. the mean of a failed peak fit) are

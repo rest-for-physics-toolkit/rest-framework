@@ -27,7 +27,9 @@ use them, and the dataset processes built on them. It depends on `RestCore` and 
 
 - `TRestDataSetCalibration`: energy calibration of a dataset: fits the peaks of known energy of an observable
   in a reference dataset and adds the column `<name>_<calibratedObservable>` (linear in the observable).
-  Its peaks are `TRestDataSetCalibrationPeak`.
+  Its peaks are `TRestDataSetCalibrationPeak`, each fitted in a window relative to its estimated position
+  (`window` of the calibration on both sides, or its own asymmetric `window: [below, above]`, e.g. the
+  low energy side of the 55Fe peak) or in a fixed `range`.
 - `TRestDataSetLogOdds`: builds the PDF of observables in a reference dataset and adds their log odds
   `<name>_<observable>` and their sum `<name>_total`. Its observables are `TRestDataSetLogOddsObservable`.
 - `TRestDataSetTMVA`: trains a classifier of ROOT TMVA (a BDT by default) with the reference as signal and a
