@@ -9,6 +9,9 @@ releases); the notes of the GitHub release list its pull requests.
 - TRestDataSetCalibration and TRestDataSetGainMap: `window` of each peak, its own fit window relative to
   its estimated position, asymmetric (`[below, above]`, e.g. `[0.2, 0.05]` fits the 55Fe peak on its low
   energy side, without the K-beta line); without it, the `window` of the process on both sides as before.
+- TRestDataSetTMVA: the entries with an observable that is not finite (NaN or inf, e.g. the first entry of
+  TRestDataSetTardis, or a combined column without match) are left out of the training (with a warning)
+  and get a NaN score, never selected; before, they went to TMVA as they were.
 - TRestRawFemDAQToSignalProcess `fixEventIDs` (true by default): when the event counter of the DAQ
   restarts in a file (IAXO-D1 run 334: the IDs 0 to 4, then 1, 2, 3...), the entries before the last
   restart are discarded; an entry with the ID of the previous one (run 336: the FEM of the vetoes restarted

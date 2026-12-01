@@ -18,6 +18,7 @@
 #include <algorithm>
 #include <cmath>
 #include <filesystem>
+#include <limits>
 #include <memory>
 #include <stdexcept>
 #include <string>
@@ -287,10 +288,12 @@ TEST(DataSetCalibration, PeakWindow) {
     ASSERT_EQ(calibration.fPeaks.size(), 2u);
     const auto& first = calibration.fPeaks[0];
     const auto& second = calibration.fPeaks[1];
-    // The window around the maximum of the spectrum (bins of 20, the peak at 5900)
-    EXPECT_NEAR(first.fFitRange.first, 5900 * 0.8, 30);
-    EXPECT_NEAR(first.fFitRange.second, 5900 * 1.05, 30);
-    const double secondEstimate = 8.0 / 5.9 * (first.fFitRange.second / 1.05);
+    // The window from 0.8 to 1.05 times the maximum of the spectrum (the centre of its highest bin: bins of
+    // 20, near the peak at 5900, sigma 200)
+    const double maximum = first.fFitRange.second / 1.05;
+    EXPECT_NEAR(maximum, 5900, 100);
+    EXPECT_NEAR(first.fFitRange.first, maximum * 0.8, 1e-6);
+    const double secondEstimate = 8.0 / 5.9 * maximum;
     EXPECT_NEAR(second.fFitRange.first, secondEstimate * 0.85, 1e-6);
     EXPECT_NEAR(second.fFitRange.second, secondEstimate * 1.15, 1e-6);
     EXPECT_NEAR(first.fPosition, 5900, 15);
@@ -542,6 +545,40 @@ options: "!H:!V:NTrees=20:MaxDepth=2"
     for (double score : signalScores) signalMean += score / signalScores.size();
     for (double score : backgroundScores) backgroundMean += score / backgroundScores.size();
     EXPECT_GT(signalMean, backgroundMean);
+}
+
+TEST(DataSetTMVA, NotFiniteValues) {
+    // The first entry of each sample with x NaN (as the first entry of TRestDataSetTardis): left out of the
+    // training, its score NaN
+    const fs::path directory = TestDirectory();
+    auto signalColumns = GaussianSample(1, 400, 21);
+    auto backgroundColumns = GaussianSample(-1, 400, 22);
+    signalColumns[0].values[0] = std::numeric_limits<double>::quiet_NaN();
+    backgroundColumns[0].values[0] = std::numeric_limits<double>::quiet_NaN();
+    const std::string signalPath = WriteDataSet(directory / "Dataset_SignalNaN.root", signalColumns);
+    const std::string backgroundPath =
+        WriteDataSet(directory / "Dataset_BackgroundNaN.root", backgroundColumns);
+
+    YAML::Node config = YAML::Load(R"(
+class: TRestDataSetTMVA
+verbose: warning
+observables: [x, y]
+method: BDT
+options: "!H:!V:NTrees=20:MaxDepth=2"
+)");
+    config["backgroundFileName"] = backgroundPath;
+    TRestDataSetTMVA tmva("tmva", config);
+    TRestDataSet signal(signalPath);
+    tmva.ObtainParameters(signal, nullptr);
+    EXPECT_GT(tmva.fROCIntegral, 0.9);
+    for (double separation : tmva.fVariableSeparation) EXPECT_TRUE(std::isfinite(separation));
+    for (double importance : tmva.fVariableImportance) EXPECT_TRUE(std::isfinite(importance));
+
+    tmva.Apply(signal);
+    const auto scores = Values(signal, "tmva_score");
+    ASSERT_EQ(scores.size(), 400u);
+    EXPECT_TRUE(std::isnan(scores[0]));
+    EXPECT_EQ(std::count_if(scores.begin(), scores.end(), [](double s) { return std::isfinite(s); }), 399);
 }
 
 TEST(DataSetTMVA, InvalidConfiguration) {

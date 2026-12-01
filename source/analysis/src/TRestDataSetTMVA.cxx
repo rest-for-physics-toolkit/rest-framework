@@ -38,9 +38,12 @@
 /// processed. For a BDT, the higher the score, the more signal-like the entry.
 ///
 /// The events of both samples are split in training and test samples (`splitOptions`); the method is
-/// trained with the first and evaluated with the second. The weights of the trained method (TMVA XML) are
-/// stored in the configuration (`weights`): a dataset processed by this process can be the reference of
-/// another, which is then classified with the same method, not trained again.
+/// trained with the first and evaluated with the second. The entries with an observable that is not finite
+/// (NaN or inf, e.g. the first entry of TRestDataSetTardis, or a combined column without match) are left out
+/// of the training (a warning gives their number) and get a NaN score (a selection never keeps them). The
+/// weights of the trained method (TMVA XML) are stored in the configuration (`weights`): a dataset processed
+/// by this process can be the reference of another, which is then classified with the same method, not
+/// trained again.
 ///
 /// ### Parameters
 /// * observables: columns of the datasets, the input variables of the method.
@@ -183,12 +186,27 @@ std::unique_ptr<TTree> MakeTree(const std::string& name, const std::vector<std::
     return tree;
 }
 
-/// Values of the observables in a data frame (a vector per observable)
-std::vector<std::vector<double>> TakeValues(
-    std::vector<ROOT::RDF::RResultPtr<std::vector<double>>>& results) {
+/// Values of the observables in a data frame (a vector per observable), without the entries with a value
+/// that is not finite in some observable (e.g. NaN, the first entry of TRestDataSetTardis): their number in
+/// `removed`
+std::vector<std::vector<double>> TakeValues(std::vector<ROOT::RDF::RResultPtr<std::vector<double>>>& results,
+                                            size_t& removed) {
     std::vector<std::vector<double>> values;
     for (auto& result : results) values.push_back(*result);
-    return values;
+    removed = 0;
+    if (values.empty()) return values;
+    std::vector<std::vector<double>> finite(values.size());
+    for (size_t entry = 0; entry < values.front().size(); entry++) {
+        const bool allFinite = std::all_of(values.begin(), values.end(), [entry](const auto& observable) {
+            return std::isfinite(observable[entry]);
+        });
+        if (!allFinite) {
+            removed++;
+            continue;
+        }
+        for (size_t i = 0; i < values.size(); i++) finite[i].push_back(values[i][entry]);
+    }
+    return finite;
 }
 
 /// Scores of the training or test tree of TMVA: those of the signal class and of the others
@@ -276,7 +294,14 @@ void TRestDataSetTMVA::ComputeParameters(const TRestDataSet&, ROOT::RDF::RNode f
         signalResults.push_back(frame.Take<double>(AsDouble(frame, observable)));
         backgroundResults.push_back(backgroundFrame.Take<double>(AsDouble(backgroundFrame, observable)));
     }
-    const auto signalValues = TakeValues(signalResults), backgroundValues = TakeValues(backgroundResults);
+    size_t signalRemoved = 0, backgroundRemoved = 0;
+    const auto signalValues = TakeValues(signalResults, signalRemoved);
+    const auto backgroundValues = TakeValues(backgroundResults, backgroundRemoved);
+    if (signalRemoved > 0 || backgroundRemoved > 0) {
+        RESTWarning << context << ": entries with an observable not finite (NaN or inf) left out of the "
+                    << "training: " << signalRemoved << " of the signal, " << backgroundRemoved
+                    << " of the background" << RESTendl;
+    }
     const size_t nSignal = signalValues.front().size(), nBackground = backgroundValues.front().size();
     if (nSignal == 0 || nBackground == 0) {
         throw std::runtime_error(context + ": no entries in the signal (" + std::to_string(nSignal) +
@@ -406,7 +431,11 @@ void TRestDataSetTMVA::Apply(TRestDataSet& dataSet) const {
     inputs += "}";
     const std::string inputColumn = fName + "_inputs";
     frame = DefineColumn(frame, inputColumn, inputs);
-    auto score = [readers](unsigned slot, const ROOT::RVecD& values) {
+    // An entry with an observable not finite gets a NaN score (never selected)
+    auto score = [readers](unsigned slot, const ROOT::RVecD& values) -> double {
+        for (double value : values) {
+            if (!std::isfinite(value)) return std::numeric_limits<double>::quiet_NaN();
+        }
         auto& reader = (*readers)[slot];
         for (size_t i = 0; i < reader.values.size(); i++) reader.values[i] = values[i];
         return reader.reader->EvaluateMVA(reader.method);
