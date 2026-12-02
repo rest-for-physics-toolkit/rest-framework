@@ -7,6 +7,7 @@
 #include <map>
 #include <memory>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include "TRestDataSetProcess.h"
@@ -37,6 +38,9 @@ class TRestDataSetTMVA : public TRestDataSetProcess {
    public:
     /// Observables (columns of the datasets), the input variables of the method
     std::vector<std::string> fObservables = {};
+    /// Range [min, max) of some observables: the entries out of it are left out of the training and get a
+    /// NaN score
+    std::map<std::string, std::pair<double, double>> fRanges = {};
     /// Background dataset (a pattern must match a single dataset)
     std::string fBackgroundFileName = "";
     /// Names of the TRestCut of the manager applied to the background
@@ -69,9 +73,12 @@ class TRestDataSetTMVA : public TRestDataSetProcess {
     ~TRestDataSetTMVA() override;
 
     std::string GetClassName() const override { return "TRestDataSetTMVA"; }
-    /// \brief Reads the fields; throws without observables, without backgroundFileName or with an unknown
-    /// method
+    /// \brief Reads the fields; throws without observables, without backgroundFileName, with an unknown
+    /// method, or with a range of an observable not in `observables` or with min >= max
     void LoadConfig() override;
+
+    /// \brief The range of each observable, in the order of `observables` (-inf, inf without range)
+    std::vector<std::pair<double, double>> GetObservableRanges() const;
 
     /// \brief Adds the column GetColumn() with the score of the method for each entry
     void Apply(TRestDataSet& dataSet) const override;

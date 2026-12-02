@@ -25,6 +25,10 @@
 /// * [0.2, 1]: the 80% with the highest values (observable >= min), e.g. the score of a BDT.
 /// * [0.1, 0.9]: the central 80% (min <= observable <= max).
 ///
+/// The entries with the observable NaN (e.g. the score of TRestDataSetTMVA of an entry out of its ranges)
+/// are never selected, and count in the reference as entries out of the range: the efficiency is relative
+/// to all the entries of the reference.
+///
 /// ### Parameters
 /// * observable: column of the datasets.
 /// * quantiles: [lower, upper] quantiles of the reference kept, 0 <= lower < upper <= 1 (0 and 1: no limit
@@ -93,9 +97,20 @@ void TRestDataSetSignalSelection::ComputeParameters(const TRestDataSet&, ROOT::R
     const std::string context = "TRestDataSetSignalSelection '" + fName + "'";
     std::vector<double> values = *frame.Take<double>(AsDouble(frame, fObservable));
     if (values.empty()) throw std::runtime_error(context + ": no entries in the reference");
+    constexpr double infinity = std::numeric_limits<double>::infinity();
+    // The NaN entries (e.g. a score of TRestDataSetTMVA out of its ranges) are never selected but count in
+    // the efficiency: placed at the side cut away, the low one when only the lower quantile limits
+    // (e.g. a score), otherwise the high one (std::sort is undefined with NaN)
+    const double nanValue = fQuantiles.second < 1 ? infinity : -infinity;
+    size_t nNaN = 0;
+    for (double& value : values) {
+        if (std::isnan(value)) {
+            value = nanValue;
+            nNaN++;
+        }
+    }
     std::sort(values.begin(), values.end());
     const size_t n = values.size();
-    constexpr double infinity = std::numeric_limits<double>::infinity();
 
     // The lowest value above the lower fraction of the entries, the highest below the upper one
     fRange = {-infinity, infinity};
@@ -109,10 +124,16 @@ void TRestDataSetSignalSelection::ComputeParameters(const TRestDataSet&, ROOT::R
     }
     const auto first = std::lower_bound(values.begin(), values.end(), fRange.first);
     const auto last = std::upper_bound(values.begin(), values.end(), fRange.second);
-    fEfficiency = last > first ? static_cast<double>(last - first) / n : 0;
+    // The NaN entries in the range (only if they are more than the part cut away) are not selected
+    const auto nanInRange = std::min(nNaN, static_cast<size_t>(std::count(first, last, nanValue)));
+    fEfficiency = last > first ? static_cast<double>(last - first - nanInRange) / n : 0;
 
     RESTInfo << context << ": " << fObservable << " in [" << fRange.first << ", " << fRange.second
              << "], efficiency " << fEfficiency << " of " << n << " reference entries" << RESTendl;
+    if (nNaN > 0) {
+        RESTInfo << context << ": " << nNaN << " reference entries with " << fObservable
+                 << " NaN, never selected" << RESTendl;
+    }
     UpdateYAMLFromParams<TRestDataSetSignalSelection>(fNode);
 }
 

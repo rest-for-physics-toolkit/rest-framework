@@ -32,7 +32,8 @@ double StringToTimeStamp(const std::string& date);
 /// \brief Absolute, lexically normalised path of a file (the current directory for an empty name); empty
 /// on a filesystem error. The file does not need to exist.
 std::string GetFullPath(const std::string& filename);
-/// \brief Whether a file or directory exists
+/// \brief Whether a file or directory exists (false, without throwing, for a name that cannot be a file,
+/// e.g. too long)
 bool fileExists(const std::string& filename);
 /// \brief Whether the file exists and starts with the ROOT magic bytes ("root")
 bool isRootFile(const std::string& filename);

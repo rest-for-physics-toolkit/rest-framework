@@ -120,7 +120,11 @@ double TRestTools::StringToTimeStamp(const std::string& date) {
     return static_cast<double>(std::mktime(&time));
 }
 
-bool TRestTools::fileExists(const std::string& filename) { return std::filesystem::exists(filename); }
+bool TRestTools::fileExists(const std::string& filename) {
+    // Without throwing: a name that cannot be a file (e.g. too long, a restRoot -e command) does not exist
+    std::error_code error;
+    return std::filesystem::exists(filename, error);
+}
 
 std::string TRestTools::GetFullPath(const std::string& filename) {
     std::string targetPath = filename.empty() ? "." : filename;

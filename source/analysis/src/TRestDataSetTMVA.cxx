@@ -39,14 +39,20 @@
 ///
 /// The events of both samples are split in training and test samples (`splitOptions`); the method is
 /// trained with the first and evaluated with the second. The entries with an observable that is not finite
-/// (NaN or inf, e.g. the first entry of TRestDataSetTardis, or a combined column without match) are left out
-/// of the training (a warning gives their number) and get a NaN score (a selection never keeps them). The
+/// (NaN or inf, e.g. the first entry of TRestDataSetTardis, or a combined column without match), or out of
+/// its range (`ranges`), are left out of the training (the log gives their numbers) and get a NaN score (a
+/// selection never keeps them: as the reference has them too, the cut set on its score counts them as
+/// rejected). The ranges are sanity cuts, as the ranges of the PDFs of TRestDataSetLogOdds: an observable
+/// with a long tail (e.g. a few entries 1e4 times larger than the bulk) spreads the cuts tried by a BDT
+/// (`nCuts` between the minimum and the maximum) over the tail, and the bulk falls in a single interval. The
 /// weights of the trained method (TMVA XML) are stored in the configuration (`weights`): a dataset processed
 /// by this process can be the reference of another, which is then classified with the same method, not
 /// trained again.
 ///
 /// ### Parameters
 /// * observables: columns of the datasets, the input variables of the method.
+/// * ranges: optional map of observable to its range [min, max) (min included, max excluded, as the
+///   histograms of TRestDataSetLogOdds); the observables without range are not limited.
 /// * backgroundFileName: background dataset (a pattern must match a single dataset).
 /// * backgroundCuts: names of the TRestCut of the manager applied to the background.
 /// * method: method of TMVA (BDT by default; Likelihood, Fisher, MLP...).
@@ -95,6 +101,8 @@
 ///      method: "BDT"
 ///      options: "NTrees=800:MinNodeSize=2.5%:MaxDepth=3:BoostType=AdaBoost:AdaBoostBeta=0.5:nCuts=20"
 ///      observables: ["tckAna_MaxTrack_XYZ_SigmaZ2", "tckAna_MaxTrackEnergyRatio"]
+///      ranges:
+///        tckAna_MaxTrack_XYZ_SigmaZ2: [0, 30]
 ///
 /// Differences with the TRestDataSetTMVA and TRestDataSetTMVAClassification of the framework pull request
 /// #448 (not merged): a single process of a dataset pipeline, training (ComputeParameters) and
@@ -104,6 +112,7 @@
 static const bool TRestDataSetTMVA_FieldsRegistered = []() {
     auto& reg = TRestMetadataFieldRegistry::Instance();
     reg.RegisterField<TRestDataSetTMVA>("observables", &TRestDataSetTMVA::fObservables);
+    reg.RegisterField<TRestDataSetTMVA>("ranges", &TRestDataSetTMVA::fRanges);
     reg.RegisterField<TRestDataSetTMVA>("backgroundFileName", &TRestDataSetTMVA::fBackgroundFileName);
     reg.RegisterField<TRestDataSetTMVA>("backgroundCuts", &TRestDataSetTMVA::fBackgroundCutNames);
     reg.RegisterField<TRestDataSetTMVA>("method", &TRestDataSetTMVA::fMethod);
@@ -186,27 +195,38 @@ std::unique_ptr<TTree> MakeTree(const std::string& name, const std::vector<std::
     return tree;
 }
 
+/// True if all the values are finite and in their range [min, max)
+bool InRanges(const ROOT::RVecD& values, const std::vector<std::pair<double, double>>& ranges) {
+    for (size_t i = 0; i < values.size(); i++) {
+        if (!std::isfinite(values[i]) || values[i] < ranges[i].first || values[i] >= ranges[i].second)
+            return false;
+    }
+    return true;
+}
+
 /// Values of the observables in a data frame (a vector per observable), without the entries with a value
-/// that is not finite in some observable (e.g. NaN, the first entry of TRestDataSetTardis): their number in
-/// `removed`
+/// that is not finite (e.g. NaN, the first entry of TRestDataSetTardis) or out of its range in some
+/// observable: their numbers in `notFinite` and `outOfRange`
 std::vector<std::vector<double>> TakeValues(std::vector<ROOT::RDF::RResultPtr<std::vector<double>>>& results,
-                                            size_t& removed) {
+                                            const std::vector<std::pair<double, double>>& ranges,
+                                            size_t& notFinite, size_t& outOfRange) {
     std::vector<std::vector<double>> values;
     for (auto& result : results) values.push_back(*result);
-    removed = 0;
+    notFinite = outOfRange = 0;
     if (values.empty()) return values;
-    std::vector<std::vector<double>> finite(values.size());
+    std::vector<std::vector<double>> kept(values.size());
+    ROOT::RVecD entryValues(values.size());
     for (size_t entry = 0; entry < values.front().size(); entry++) {
-        const bool allFinite = std::all_of(values.begin(), values.end(), [entry](const auto& observable) {
-            return std::isfinite(observable[entry]);
-        });
-        if (!allFinite) {
-            removed++;
+        for (size_t i = 0; i < values.size(); i++) entryValues[i] = values[i][entry];
+        if (!InRanges(entryValues, ranges)) {
+            const bool finite = std::all_of(entryValues.begin(), entryValues.end(),
+                                            [](double value) { return std::isfinite(value); });
+            (finite ? outOfRange : notFinite)++;
             continue;
         }
-        for (size_t i = 0; i < values.size(); i++) finite[i].push_back(values[i][entry]);
+        for (size_t i = 0; i < values.size(); i++) kept[i].push_back(entryValues[i]);
     }
-    return finite;
+    return kept;
 }
 
 /// Scores of the training or test tree of TMVA: those of the signal class and of the others
@@ -271,7 +291,23 @@ void TRestDataSetTMVA::LoadConfig() {
     } catch (const std::exception&) {
         throw std::runtime_error(context + ": unknown method '" + fMethod + "' of TMVA");
     }
+    for (const auto& [observable, range] : fRanges) {
+        if (std::find(fObservables.begin(), fObservables.end(), observable) == fObservables.end())
+            throw std::runtime_error(context + ": range of '" + observable + "', not in observables");
+        if (!(range.first < range.second))
+            throw std::runtime_error(context + ": range [min, max) of '" + observable + "' with min >= max");
+    }
     UpdateYAMLFromParams<TRestDataSetTMVA>(fNode);
+}
+
+std::vector<std::pair<double, double>> TRestDataSetTMVA::GetObservableRanges() const {
+    constexpr double infinity = std::numeric_limits<double>::infinity();
+    std::vector<std::pair<double, double>> ranges;
+    for (const auto& observable : fObservables) {
+        const auto range = fRanges.find(observable);
+        ranges.push_back(range != fRanges.end() ? range->second : std::make_pair(-infinity, infinity));
+    }
+    return ranges;
 }
 
 void TRestDataSetTMVA::ComputeParameters(const TRestDataSet&, ROOT::RDF::RNode frame) {
@@ -294,13 +330,20 @@ void TRestDataSetTMVA::ComputeParameters(const TRestDataSet&, ROOT::RDF::RNode f
         signalResults.push_back(frame.Take<double>(AsDouble(frame, observable)));
         backgroundResults.push_back(backgroundFrame.Take<double>(AsDouble(backgroundFrame, observable)));
     }
-    size_t signalRemoved = 0, backgroundRemoved = 0;
-    const auto signalValues = TakeValues(signalResults, signalRemoved);
-    const auto backgroundValues = TakeValues(backgroundResults, backgroundRemoved);
-    if (signalRemoved > 0 || backgroundRemoved > 0) {
+    const auto ranges = GetObservableRanges();
+    size_t signalNotFinite = 0, signalOutOfRange = 0, backgroundNotFinite = 0, backgroundOutOfRange = 0;
+    const auto signalValues = TakeValues(signalResults, ranges, signalNotFinite, signalOutOfRange);
+    const auto backgroundValues =
+        TakeValues(backgroundResults, ranges, backgroundNotFinite, backgroundOutOfRange);
+    if (signalNotFinite > 0 || backgroundNotFinite > 0) {
         RESTWarning << context << ": entries with an observable not finite (NaN or inf) left out of the "
-                    << "training: " << signalRemoved << " of the signal, " << backgroundRemoved
+                    << "training: " << signalNotFinite << " of the signal, " << backgroundNotFinite
                     << " of the background" << RESTendl;
+    }
+    if (signalOutOfRange > 0 || backgroundOutOfRange > 0) {
+        RESTInfo << context << ": entries with an observable out of its range left out of the training: "
+                 << signalOutOfRange << " of the signal, " << backgroundOutOfRange << " of the background"
+                 << RESTendl;
     }
     const size_t nSignal = signalValues.front().size(), nBackground = backgroundValues.front().size();
     if (nSignal == 0 || nBackground == 0) {
@@ -431,11 +474,10 @@ void TRestDataSetTMVA::Apply(TRestDataSet& dataSet) const {
     inputs += "}";
     const std::string inputColumn = fName + "_inputs";
     frame = DefineColumn(frame, inputColumn, inputs);
-    // An entry with an observable not finite gets a NaN score (never selected)
-    auto score = [readers](unsigned slot, const ROOT::RVecD& values) -> double {
-        for (double value : values) {
-            if (!std::isfinite(value)) return std::numeric_limits<double>::quiet_NaN();
-        }
+    // An entry with an observable not finite or out of its range gets a NaN score (never selected)
+    auto score = [readers, ranges = GetObservableRanges()](unsigned slot,
+                                                           const ROOT::RVecD& values) -> double {
+        if (!InRanges(values, ranges)) return std::numeric_limits<double>::quiet_NaN();
         auto& reader = (*readers)[slot];
         for (size_t i = 0; i < reader.values.size(); i++) reader.values[i] = values[i];
         return reader.reader->EvaluateMVA(reader.method);

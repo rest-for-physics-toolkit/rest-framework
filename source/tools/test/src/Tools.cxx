@@ -234,6 +234,9 @@ TEST(Tools, RootFiles) {
     EXPECT_FALSE(TRestTools::isRootFile(text));
     EXPECT_FALSE(TRestTools::isRootFile((dir / "missing.root").string()));
     EXPECT_FALSE(TRestTools::fileExists((dir / "missing.root").string()));
+    // A name too long for a file (e.g. a long `restRoot -e` command) does not exist, without throwing
+    EXPECT_FALSE(TRestTools::fileExists((dir / std::string(300, 'x')).string()));
+    EXPECT_FALSE(TRestTools::isRootFile((dir / std::string(300, 'x')).string()));
 
     const std::string root = (dir / "plain.root").string();
     {

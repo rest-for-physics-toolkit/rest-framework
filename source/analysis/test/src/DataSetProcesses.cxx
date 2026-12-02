@@ -22,6 +22,7 @@
 #include <memory>
 #include <stdexcept>
 #include <string>
+#include <tuple>
 #include <vector>
 
 #include "TRestDataSet.h"
@@ -457,6 +458,30 @@ TEST(DataSetSignalSelection, CutsAppliedToReferenceAndDataSet) {
     }
 }
 
+TEST(DataSetSignalSelection, NaNNeverSelected) {
+    // x = 1..100 with the first 10 NaN (e.g. scores of TRestDataSetTMVA out of its ranges): never selected,
+    // they count as entries of the reference out of the range, on the side cut away
+    std::vector<double> x;
+    for (int i = 1; i <= 100; i++) x.push_back(i <= 10 ? std::numeric_limits<double>::quiet_NaN() : i);
+    const std::string path = WriteDataSet(TestDirectory() / "Dataset.root", {{"x", x}});
+    // [0.2, 1]: the 80 highest of 100, 21 to 100; [0, 0.8]: the 80 lowest, 11 to 90
+    for (const auto& [quantiles, low, high] :
+         {std::tuple<std::string, double, double>{"[0.2, 1]", 21, 100}, {"[0, 0.8]", 11, 90}}) {
+        TRestDataSet dataSet(path);
+        TRestDataSetSignalSelection selection(
+            "selection", YAML::Load("{verbose: warning, observable: x, quantiles: " + quantiles + "}"));
+        selection.ObtainParameters(dataSet, nullptr);
+        EXPECT_DOUBLE_EQ(selection.fEfficiency, 0.8) << quantiles;
+        selection.Apply(dataSet);
+        const auto kept = Values(dataSet, "x");
+        EXPECT_EQ(kept.size(), 80u) << quantiles;
+        for (double value : kept) {
+            EXPECT_GE(value, low) << quantiles;
+            EXPECT_LE(value, high) << quantiles;
+        }
+    }
+}
+
 TEST(DataSetSignalSelection, QuantileIntervalOfAnIntegerColumn) {
     // eventID (an int column) = 0..99: from the value at 25% (25) to the value at 75% (74)
     std::vector<double> x(100, 1);
@@ -581,9 +606,58 @@ options: "!H:!V:NTrees=20:MaxDepth=2"
     EXPECT_EQ(std::count_if(scores.begin(), scores.end(), [](double s) { return std::isfinite(s); }), 399);
 }
 
+TEST(DataSetTMVA, Ranges) {
+    // x limited to [-10, 1.5): the entries with x >= 1.5 left out of the training, their score NaN
+    const fs::path directory = TestDirectory();
+    const std::string signalPath =
+        WriteDataSet(directory / "Dataset_SignalRanges.root", GaussianSample(1, 400, 31));
+    const std::string backgroundPath =
+        WriteDataSet(directory / "Dataset_BackgroundRanges.root", GaussianSample(-1, 400, 32));
+
+    YAML::Node config = YAML::Load(R"(
+class: TRestDataSetTMVA
+verbose: warning
+observables: [x, y]
+ranges:
+  x: [-10, 1.5]
+method: BDT
+options: "!H:!V:NTrees=20:MaxDepth=2"
+)");
+    config["backgroundFileName"] = backgroundPath;
+    TRestDataSetTMVA tmva("tmva", config);
+    const auto ranges = tmva.GetObservableRanges();
+    ASSERT_EQ(ranges.size(), 2u);
+    EXPECT_DOUBLE_EQ(ranges[0].second, 1.5);
+    EXPECT_TRUE(std::isinf(ranges[1].second));
+
+    TRestDataSet signal(signalPath);
+    tmva.ObtainParameters(signal, nullptr);
+    EXPECT_GT(tmva.fROCIntegral, 0.8);
+    tmva.Apply(signal);
+    const auto x = Values(signal, "x");
+    const auto scores = Values(signal, "tmva_score");
+    ASSERT_EQ(scores.size(), x.size());
+    size_t outOfRange = 0;
+    for (size_t i = 0; i < x.size(); i++) {
+        const bool out = x[i] < -10 || x[i] >= 1.5;
+        outOfRange += out;
+        EXPECT_EQ(std::isnan(scores[i]), out) << "x = " << x[i];
+    }
+    // About 31 % of a gaussian of mean 1 and sigma 1 above 1.5
+    EXPECT_GT(outOfRange, 80u);
+    EXPECT_LT(outOfRange, 170u);
+}
+
 TEST(DataSetTMVA, InvalidConfiguration) {
     EXPECT_THROW(TRestDataSetTMVA("tmva", YAML::Load("{backgroundFileName: b.root}")), std::runtime_error);
     EXPECT_THROW(TRestDataSetTMVA("tmva", YAML::Load("{observables: [x]}")), std::runtime_error);
+    // A range of an observable not in observables, or with min >= max
+    EXPECT_THROW(TRestDataSetTMVA("tmva", YAML::Load("{observables: [x], backgroundFileName: b.root, "
+                                                     "ranges: {y: [0, 1]}}")),
+                 std::runtime_error);
+    EXPECT_THROW(TRestDataSetTMVA("tmva", YAML::Load("{observables: [x], backgroundFileName: b.root, "
+                                                     "ranges: {x: [1, 1]}}")),
+                 std::runtime_error);
 
     // Apply without training
     TRestDataSetTMVA tmva("tmva", YAML::Load("{observables: [x], backgroundFileName: b.root}"));

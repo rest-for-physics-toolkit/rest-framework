@@ -6,12 +6,21 @@ releases); the notes of the GitHub release list its pull requests.
 
 ## Unreleased
 
+- restRoot: a long argument (over 255 characters, e.g. a command of `-e`) stopped it with a filesystem error
+  (`File name too long`) when it was checked as a REST file: TRestTools::fileExists no longer throws.
 - TRestDataSetCalibration and TRestDataSetGainMap: `window` of each peak, its own fit window relative to
   its estimated position, asymmetric (`[below, above]`, e.g. `[0.2, 0.05]` fits the 55Fe peak on its low
   energy side, without the K-beta line); without it, the `window` of the process on both sides as before.
 - TRestDataSetTMVA: the entries with an observable that is not finite (NaN or inf, e.g. the first entry of
   TRestDataSetTardis, or a combined column without match) are left out of the training (with a warning)
   and get a NaN score, never selected; before, they went to TMVA as they were.
+- TRestDataSetTMVA `ranges`: the range [min, max) of some observables, sanity cuts as the ranges of the
+  PDFs of TRestDataSetLogOdds; the entries out of them are left out of the training and get a NaN score.
+  An observable with a long tail (IAXO-D1 SigmaZ2: the bulk below 1 mm2, a few entries up to 2e4) left the
+  cuts tried by the BDT in the tail and the observable unused.
+- TRestDataSetSignalSelection: the NaN values of the reference (e.g. the scores above) were sorted with the
+  others (undefined order: a wrong range); now they are never selected and count in the efficiency as
+  entries out of the range.
 - TRestRawFemDAQToSignalProcess `fixEventIDs` (true by default): when the event counter of the DAQ
   restarts in a file (IAXO-D1 run 334: the IDs 0 to 4, then 1, 2, 3...), the entries before the last
   restart are discarded; an entry with the ID of the previous one (run 336: the FEM of the vetoes restarted
