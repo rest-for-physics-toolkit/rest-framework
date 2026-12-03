@@ -31,7 +31,11 @@ use them, and the dataset processes built on them. It depends on `RestCore` and 
   (`window` of the calibration on both sides, or its own asymmetric `window: [below, above]`, e.g. the
   low energy side of the 55Fe peak) or in a fixed `range`.
 - `TRestDataSetLogOdds`: builds the PDF of observables in a reference dataset and adds their log odds
-  `<name>_<observable>` and their sum `<name>_total`. Its observables are `TRestDataSetLogOddsObservable`.
+  `<name>_<observable>` = −log(p / w), minus the logarithm of the probability density (p of the bin, w its
+  width; 1000 out of the range or in an empty bin), and their sum `<name>_total`. Its observables are
+  `TRestDataSetLogOddsObservable`: `range` and `nBins`; without `nBins` the bins are computed from the
+  reference (Freedman–Diaconis, 2 IQR / n^(1/3); Scott if the IQR is 0), for continuous observables (a
+  discrete one, e.g. a number of hits, with `nBins` of the spacing of its values).
 - `TRestDataSetTMVA`: trains a classifier of ROOT TMVA (a BDT by default) with the reference as signal and a
   background dataset, and adds its score `<name>_score`; the trained weights, the ROC integral, the
   separations and the overtraining tests are its results, the ROC curve and the score distributions its
@@ -42,7 +46,9 @@ use them, and the dataset processes built on them. It depends on `RestCore` and 
   fixes a signal efficiency on a calibration and applies it to a background (filter); its `cuts` (e.g.
   energy window and fiducial region) select the reference, and the dataset processed too with
   `applyCuts: true` or when it is the reference itself (by default a background is selected in the whole
-  readout and at any energy).
+  readout and at any energy). `selectionCuts` are cuts of the selection itself (e.g. a hard cut on an
+  observable instead of a term of the log odds): applied to the dataset processed, and the reference
+  entries failing them count as rejected, so the efficiency includes them.
 - `TRestDataSetCombine`: adds the columns of another dataset of the same events (`combineFileName`, e.g.
   the vetoes analysed apart, to the dataset of the Micromegas), matched by run, eventID and subEventID; the
   entries without match are kept with default values and `<name>_matched` 0 (`keepUnmatched`, true by

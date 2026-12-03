@@ -355,7 +355,9 @@ TEST(DataSetLogOdds, ProbabilitiesAndLogOdds) {
     EXPECT_EQ(histogram->GetNbinsX(), 4);
     EXPECT_NEAR(histogram->GetBinContent(2), 0.3, 1e-12);
 
-    // log(1 - p) - log(p), 1000 for p = 0 and -1000 for p = 1, and the sum
+    // -log(p / w): the bins of x of width 1, the single bin of y of width 1 with p = 1; 1000 for p = 0
+    EXPECT_DOUBLE_EQ(pdfX.fBinWidth, 1);
+    EXPECT_NEAR(pdfX.GetDensity(2.2), 0.2, 1e-12);
     logOdds.Apply(dataSet);
     EXPECT_EQ(logOdds.GetColumn("x"), "logOdds_x");
     EXPECT_EQ(logOdds.GetTotalColumn(), "logOdds_total");
@@ -368,13 +370,47 @@ TEST(DataSetLogOdds, ProbabilitiesAndLogOdds) {
     ASSERT_EQ(oddsX.size(), x.size());
     for (size_t i = 0; i < oddsX.size(); i++) {
         double expected = 1000;
-        if (values[i] == 0.5) expected = 0;
-        if (values[i] == 1.5) expected = std::log(0.7) - std::log(0.3);
-        if (values[i] == 2.5) expected = std::log(0.8) - std::log(0.2);
+        if (values[i] == 0.5) expected = -std::log(0.5);
+        if (values[i] == 1.5) expected = -std::log(0.3);
+        if (values[i] == 2.5) expected = -std::log(0.2);
         EXPECT_NEAR(oddsX[i], expected, 1e-9) << "x = " << values[i];
-        EXPECT_EQ(oddsY[i], -1000);
+        EXPECT_NEAR(oddsY[i], 0, 1e-12);
         EXPECT_NEAR(total[i], oddsX[i] + oddsY[i], 1e-9);
     }
+}
+
+TEST(DataSetLogOdds, AutomaticBinning) {
+    // Freedman-Diaconis: x = 0, 0.001... 0.999 (n = 1000), IQR = 0.74925 - 0.24975 = 0.4995, width
+    // 2 IQR / 10 = 0.0999: 11 bins in [0, 1), each with ~1/11 of the entries (density ~1)
+    std::vector<double> x;
+    for (int i = 0; i < 1000; i++) x.push_back(i / 1000.);
+    // Scott: 800 entries at 0 and 200 at 1 (IQR 0), sigma 0.4, width 3.49 * 0.4 / 10: 15 bins in [0, 2)
+    std::vector<double> y(1000, 0);
+    for (int i = 800; i < 1000; i++) y[i] = 1;
+    // All equal: a single bin
+    const std::vector<double> z(1000, 0.5);
+    const std::string path = WriteDataSet(TestDirectory() / "Dataset.root", {{"x", x}, {"y", y}, {"z", z}});
+    TRestDataSet dataSet(path);
+
+    TRestDataSetLogOdds logOdds("logOdds", YAML::Load("{verbose: warning, observables: ["
+                                                      "{observable: x, range: [0, 1]}, "
+                                                      "{observable: y, range: [0, 2]}, "
+                                                      "{observable: z, range: [0, 1]}]}"));
+    logOdds.ObtainParameters(dataSet, nullptr);
+    const auto& pdfX = logOdds.fObservables[0];
+    EXPECT_EQ(pdfX.fNBins, 0);  // the configuration: automatic
+    ASSERT_EQ(pdfX.fPDF.size(), 11u);
+    EXPECT_DOUBLE_EQ(pdfX.fBinWidth, 1. / 11);
+    EXPECT_NEAR(pdfX.GetDensity(0.5), 1, 0.01);
+    EXPECT_EQ(logOdds.fObservables[1].fPDF.size(), 15u);
+    EXPECT_NEAR(logOdds.fObservables[1].GetProbability(0), 0.8, 1e-12);
+    EXPECT_EQ(logOdds.fObservables[2].fPDF.size(), 1u);
+
+    // The PDFs read from the configuration written (as from a reference processed by it)
+    YAML::Node config = YAML::Clone(logOdds.GetYAMLNode());
+    TRestDataSetLogOdds stored("logOdds", config);
+    ASSERT_EQ(stored.fObservables[0].fPDF.size(), 11u);
+    EXPECT_DOUBLE_EQ(stored.fObservables[0].GetDensity(0.5), pdfX.GetDensity(0.5));
 }
 
 TEST(DataSetLogOdds, Errors) {
@@ -383,6 +419,9 @@ TEST(DataSetLogOdds, Errors) {
         TRestDataSetLogOdds("logOdds", YAML::Load("{observables: [{observable: x, range: [1, 1]}]}")),
         std::runtime_error);
     EXPECT_THROW(TRestDataSetLogOdds("logOdds", YAML::Load("{observables: [{range: [0, 1]}]}")),
+                 std::runtime_error);
+    EXPECT_THROW(TRestDataSetLogOdds("logOdds", YAML::Load("{observables: [{observable: x, range: [0, 1], "
+                                                           "nBins: -1}]}")),
                  std::runtime_error);
 
     // No entries of an observable in its range
@@ -480,6 +519,44 @@ TEST(DataSetSignalSelection, NaNNeverSelected) {
             EXPECT_LE(value, high) << quantiles;
         }
     }
+}
+
+TEST(DataSetSignalSelection, SelectionCuts) {
+    // x = 1..100, pass = 0 for the even values up to 20 (10 entries): the selection cut is part of the
+    // selection, those entries count in the reference as out of the range; [0, 0.8]: the 80 lowest of the
+    // 90 passing, 1, 3... 19 and 21 to 90, an efficiency of 0.8 of all the reference
+    std::vector<double> x, pass;
+    for (int i = 1; i <= 100; i++) {
+        x.push_back(i);
+        pass.push_back(i <= 20 && i % 2 == 0 ? 0 : 1);
+    }
+    const fs::path directory = TestDirectory();
+    const std::string path = WriteDataSet(directory / "Dataset.root", {{"x", x}, {"pass", pass}});
+    const std::string other = WriteDataSet(directory / "Other.root", {{"x", x}, {"pass", pass}});
+    const std::string cut = "passing: {class: TRestCut, conditions: {p: \"pass > 0.5\"}}";
+    TRestManager manager("manager", YAML::Load("{class: TRestManager, " + cut + "}"));
+
+    // The reference itself and another dataset (the selection cut applied without applyCuts)
+    for (const bool ownReference : {true, false}) {
+        TRestDataSet dataSet(ownReference ? path : other);
+        YAML::Node config =
+            YAML::Load("{verbose: warning, observable: x, quantiles: [0, 0.8], selectionCuts: [passing]}");
+        if (!ownReference) config["referenceFileName"] = path;
+        TRestDataSetSignalSelection selection("selection", config);
+        selection.ObtainParameters(dataSet, &manager);
+        EXPECT_DOUBLE_EQ(selection.fRange.second, 90);
+        EXPECT_DOUBLE_EQ(selection.fEfficiency, 0.8);
+        selection.Apply(dataSet);
+        EXPECT_EQ(*dataSet.GetDataFrame().Count(), 80u);
+        for (double value : Values(dataSet, "pass")) EXPECT_EQ(value, 1);
+    }
+
+    // A selection cut not in the manager
+    TRestDataSet dataSet(path);
+    const std::string missingCut =
+        "{verbose: warning, observable: x, quantiles: [0, 0.8], selectionCuts: [absent]}";
+    TRestDataSetSignalSelection missing("selection", YAML::Load(missingCut));
+    EXPECT_THROW(missing.ObtainParameters(dataSet, &manager), std::runtime_error);
 }
 
 TEST(DataSetSignalSelection, QuantileIntervalOfAnIntegerColumn) {

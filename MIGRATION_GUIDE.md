@@ -314,7 +314,10 @@ called from macros (`calibFile`, `oddsFile`). In restv2 they are dataset process
   `RESTDataSetStore/<class>/<name>`;
 - `TRestDataSetGainMap` covers a single readout (one gain map per readout), without modules (no
   `planeId`, `moduleId`, `definitionCut`); its extent is the bounding box of the channels of the readout;
-- `TRestDataSetLogOdds` (legacy `TRestDataSetOdds`) adds `<name>_<observable>` and `<name>_total`;
+- `TRestDataSetLogOdds` (legacy `TRestDataSetOdds`) adds `<name>_<observable>` and `<name>_total`; each
+  term is −log(p / w), the probability density, instead of log(1 − p) − log(p) (the same order of the
+  entries up to the small log(1 − p), independent of the bin width), and without `nBins` (100 in legacy)
+  the bins are computed from the reference (Freedman–Diaconis);
 - new: `TRestDataSetTMVA` (from the unmerged framework pull request #448),
   `TRestDataSetSignalSelection` and `TRestDataSetTardis` (time since the previous event);
 - peak fits use RooFit (`TRestPeakFit`, gaussian or Crystal Ball, optional background) instead of
@@ -894,7 +897,7 @@ void TRestDataSetLogOdds::Apply(TRestDataSet& dataSet) const {
     ROOT::RDF::RNode frame = dataSet.GetDataFrame();
     std::vector<std::string> columns;
     for (const auto& observable : fObservables) {
-        auto logOdds = [observable](double v) { return LogOdds(observable.GetProbability(v)); };
+        auto logOdds = [observable](double v) { return LogOdds(observable.GetDensity(v)); };
         frame = DefineColumn(frame, GetColumn(observable.fObservable), logOdds,
                              {AsDouble(frame, observable.fObservable)});
         columns.push_back(GetColumn(observable.fObservable));

@@ -1,7 +1,9 @@
 # Signal selection (TRestDataSetSignalSelection) of datasets processed with DataSetLogOdds.yaml: the range of
 # the total log odds holding the 80% of the calibration with the lowest values (quantiles [0, 0.8], with the
 # cuts on the calibrated energy and the fiducial region) is computed, and only the entries of the dataset
-# processed that pass the same cuts (applyCuts) and are in that range are kept:
+# processed that pass the same cuts (applyCuts) and are in that range are kept. The energy ratio (no energy
+# in other tracks) is a hard cut of the selection (selectionCuts) instead of a term of the log odds: the
+# calibration entries failing it count as rejected, the 80% includes it:
 #   restManager --c examples/DataSetLogOddsSelection.yaml --i Dataset_Background_LogOdds.root
 # (output Dataset_Background_LogOddsSelected.root, from the tag of inputFormat; the entries kept in each run
 # are its selectedEntries). The reference is the calibration processed by DataSetLogOdds.yaml
@@ -16,6 +18,12 @@ manager:
     class: "TRestCut"
     conditions:
       range: "calib_Energy > 4 && calib_Energy < 8"
+
+  # All the energy in the main track (the energy ratio of DataSetLogOdds.yaml, not a term of its log odds)
+  energyRatio:
+    class: "TRestCut"
+    conditions:
+      single: "trackAnalysis_MaxTrackEnergyRatio == 0"
 
   # The fiducial region: the main track within 1 cm of the centre of the readout
   fiducial:
@@ -37,5 +45,6 @@ manager:
       # The background in the energy window and the fiducial region too, as the legacy IAXO analysis (by
       # default the cuts select only the reference, the background in the whole readout and at any energy)
       applyCuts: true
+      selectionCuts: ["energyRatio"]
       observable: "logOdds_total"
       quantiles: [0, 0.8]

@@ -29,6 +29,12 @@
 /// are never selected, and count in the reference as entries out of the range: the efficiency is relative
 /// to all the entries of the reference.
 ///
+/// `selectionCuts` are cuts that belong to the selection itself, e.g. a hard cut on an observable instead of
+/// a term of the log odds: they select the dataset processed, always, and the reference entries that do
+/// not pass them are treated as the NaN ones (never selected, out of the range). The quantiles, and so the
+/// efficiency, are then those of the selection with these cuts: [0, 0.8] keeps 80% of the reference (within
+/// `cuts`), the cut included, as long as the entries failing it are fewer than the 20% cut away.
+///
 /// ### Parameters
 /// * observable: column of the datasets.
 /// * quantiles: [lower, upper] quantiles of the reference kept, 0 <= lower < upper <= 1 (0 and 1: no limit
@@ -39,6 +45,7 @@
 ///   readout and at any energy, while the efficiency is that of the calibration in its fiducial region and
 ///   energy window. When the reference is the dataset processed itself (referenceFileName empty or the same
 ///   file) the cuts are always applied: the efficiency is then that of the entries kept.
+/// * selectionCuts: names of the TRestCut of the manager that are part of the selection (see above).
 ///
 /// ### Results
 /// * range: [min, max] of the observable kept (-.inf and .inf: no limit on that side).
@@ -59,6 +66,8 @@ static const bool TRestDataSetSignalSelection_FieldsRegistered = []() {
     reg.RegisterField<TRestDataSetSignalSelection>("observable", &TRestDataSetSignalSelection::fObservable);
     reg.RegisterField<TRestDataSetSignalSelection>("quantiles", &TRestDataSetSignalSelection::fQuantiles);
     reg.RegisterField<TRestDataSetSignalSelection>("applyCuts", &TRestDataSetSignalSelection::fApplyCuts);
+    reg.RegisterField<TRestDataSetSignalSelection>("selectionCuts",
+                                                   &TRestDataSetSignalSelection::fSelectionCuts);
     reg.RegisterField<TRestDataSetSignalSelection>("range", &TRestDataSetSignalSelection::fRange);
     reg.RegisterField<TRestDataSetSignalSelection>("efficiency", &TRestDataSetSignalSelection::fEfficiency);
     return true;
@@ -95,8 +104,25 @@ void TRestDataSetSignalSelection::LoadConfig() {
 
 void TRestDataSetSignalSelection::ComputeParameters(const TRestDataSet&, ROOT::RDF::RNode frame) {
     const std::string context = "TRestDataSetSignalSelection '" + fName + "'";
-    std::vector<double> values = *frame.Take<double>(AsDouble(frame, fObservable));
+    auto taken = frame.Take<double>(AsDouble(frame, fObservable));
+    // Whether each entry passes the selection cuts (booked in the same event loop)
+    const std::string selection = GetCutExpression(fSelectionCuts);
+    ROOT::RDF::RResultPtr<std::vector<bool>> passing;
+    if (!selection.empty()) {
+        const std::string column = fName + "_selectionCuts";
+        passing = frame.Define(column, "static_cast<bool>(" + selection + ")").Take<bool>(column);
+    }
+    std::vector<double> values = *taken;
     if (values.empty()) throw std::runtime_error(context + ": no entries in the reference");
+    // The entries not passing the selection cuts as NaN: never selected, in the efficiency
+    size_t nCut = 0;
+    if (passing) {
+        for (size_t i = 0; i < values.size(); i++) {
+            if ((*passing)[i]) continue;
+            values[i] = std::numeric_limits<double>::quiet_NaN();
+            nCut++;
+        }
+    }
     constexpr double infinity = std::numeric_limits<double>::infinity();
     // The NaN entries (e.g. a score of TRestDataSetTMVA out of its ranges) are never selected but count in
     // the efficiency: placed at the side cut away, the low one when only the lower quantile limits
@@ -130,8 +156,12 @@ void TRestDataSetSignalSelection::ComputeParameters(const TRestDataSet&, ROOT::R
 
     RESTInfo << context << ": " << fObservable << " in [" << fRange.first << ", " << fRange.second
              << "], efficiency " << fEfficiency << " of " << n << " reference entries" << RESTendl;
-    if (nNaN > 0) {
-        RESTInfo << context << ": " << nNaN << " reference entries with " << fObservable
+    if (nCut > 0) {
+        RESTInfo << context << ": " << nCut << " reference entries not passing the selection cuts"
+                 << RESTendl;
+    }
+    if (nNaN > nCut) {
+        RESTInfo << context << ": " << nNaN - nCut << " reference entries with " << fObservable
                  << " NaN, never selected" << RESTendl;
     }
     UpdateYAMLFromParams<TRestDataSetSignalSelection>(fNode);
@@ -147,6 +177,8 @@ void TRestDataSetSignalSelection::Apply(TRestDataSet& dataSet) const {
                                std::filesystem::equivalent(dataSet.fInputFileName, fReferenceUsed, error));
     const std::string cuts = fApplyCuts || ownReference ? GetCutExpression(fCutNames) : "";
     if (!cuts.empty()) frame = frame.Filter(cuts, fName + "_cuts");
+    const std::string selection = GetCutExpression(fSelectionCuts);
+    if (!selection.empty()) frame = frame.Filter(selection, fName + "_selectionCuts");
     const std::string input = AsDouble(frame, fObservable);
     const auto range = fRange;
     frame = frame.Filter([range](double value) { return value >= range.first && value <= range.second; },
