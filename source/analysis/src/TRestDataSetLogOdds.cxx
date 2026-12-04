@@ -128,6 +128,7 @@ int TRestDataSetLogOddsObservable::GetAutomaticBins(std::vector<double>& values,
                  values.end());
     if (values.empty()) return 1;
     std::sort(values.begin(), values.end());
+    if (values.front() == values.back()) return 1;
     const double n = static_cast<double>(values.size());
     double width = 2 * (Quantile(values, 0.75) - Quantile(values, 0.25)) / std::cbrt(n);
     if (!(width > 0)) {
