@@ -3,6 +3,7 @@
 
 #include <string>
 #include <utility>
+#include <vector>
 
 #include "TRestDataSetProcess.h"
 
@@ -26,6 +27,9 @@ class TRestDataSetSignalSelection : public TRestDataSetProcess {
     /// The cuts of the reference also applied to the dataset processed (always when the reference is the
     /// dataset processed)
     bool fApplyCuts = false;
+    /// Names of the TRestCut of the manager that are part of the selection: applied to the dataset processed,
+    /// and the reference entries not passing them count as out of the range (in the efficiency)
+    std::vector<std::string> fSelectionCuts = {};
 
     /// Result: range of the observable [min, max] between the quantiles (-inf, inf: no limit)
     std::pair<double, double> fRange = {0, 0};
@@ -40,8 +44,8 @@ class TRestDataSetSignalSelection : public TRestDataSetProcess {
     /// \brief Reads the fields; throws without observable or with quantiles out of 0 <= lower < upper <= 1
     void LoadConfig() override;
 
-    /// \brief Keeps the entries of the dataset with the observable in the range and, with applyCuts or when
-    /// the reference is the dataset itself, that pass the cuts (filters)
+    /// \brief Keeps the entries of the dataset with the observable in the range that pass the selection
+    /// cuts and, with applyCuts or when the reference is the dataset itself, the cuts (filters)
     void Apply(TRestDataSet& dataSet) const override;
 };
 
