@@ -180,36 +180,57 @@ void TRestDataSetLogOdds::LoadConfig() {
 }
 
 void TRestDataSetLogOdds::ComputeParameters(const TRestDataSet&, ROOT::RDF::RNode frame) {
-    // The values of all the observables taken in one event loop (booked before it)
-    std::vector<ROOT::RDF::RResultPtr<std::vector<double>>> taken;
-    for (const auto& observable : fObservables)
-        taken.push_back(frame.Take<double>(AsDouble(frame, observable.fObservable)));
+    // Booked before the event loop, all filled in one: a histogram for an observable with nBins (memory of
+    // its bins), the values in the range only for the automatic binning (it needs their quantiles)
+    std::vector<ROOT::RDF::RResultPtr<TH1D>> histograms(fObservables.size());
+    std::vector<ROOT::RDF::RResultPtr<std::vector<double>>> taken(fObservables.size());
+    for (size_t i = 0; i < fObservables.size(); i++) {
+        const auto& observable = fObservables[i];
+        const std::string input = AsDouble(frame, observable.fObservable);
+        const auto range = observable.fRange;
+        if (observable.fNBins > 0) {
+            histograms[i] = frame.Histo1D(
+                {("pdf_" + observable.fObservable).c_str(), "", observable.fNBins, range.first, range.second},
+                input);
+        } else {
+            auto inRange = [range](double value) { return value >= range.first && value < range.second; };
+            taken[i] = frame.Filter(inRange, {input}).Take<double>(input);
+        }
+    }
     for (size_t i = 0; i < fObservables.size(); i++) {
         auto& observable = fObservables[i];
-        std::vector<double>& values = *taken[i];
         const auto range = observable.fRange;
-        const int bins = observable.fNBins > 0
-                             ? observable.fNBins
-                             : TRestDataSetLogOddsObservable::GetAutomaticBins(values, range);
-        // The bin of a value as in GetProbability
-        observable.fPDF.assign(bins, 0);
         double entries = 0;
-        for (double value : values) {
-            if (!(value >= range.first && value < range.second)) continue;
-            const auto bin = static_cast<size_t>((value - range.first) / (range.second - range.first) *
-                                                 static_cast<double>(bins));
-            if (bin >= observable.fPDF.size()) continue;
-            observable.fPDF[bin]++;
-            entries++;
+        if (observable.fNBins > 0) {
+            const TH1D& histogram = *histograms[i];
+            observable.fPDF.assign(observable.fNBins, 0);
+            for (int bin = 0; bin < observable.fNBins; bin++) {
+                observable.fPDF[bin] = histogram.GetBinContent(bin + 1);
+                entries += observable.fPDF[bin];
+            }
+        } else {
+            std::vector<double>& values = *taken[i];
+            const int bins = TRestDataSetLogOddsObservable::GetAutomaticBins(values, range);
+            // The bin of a value as in GetProbability
+            observable.fPDF.assign(bins, 0);
+            for (double value : values) {
+                const auto bin = static_cast<size_t>((value - range.first) / (range.second - range.first) *
+                                                     static_cast<double>(bins));
+                if (bin >= observable.fPDF.size()) continue;
+                observable.fPDF[bin]++;
+                entries++;
+            }
+            values = {};  // released: only the PDF is kept
         }
         if (entries <= 0) {
             throw std::runtime_error("TRestDataSetLogOdds '" + fName + "': no entries of " +
                                      observable.fObservable + " in its range");
         }
         for (double& probability : observable.fPDF) probability /= entries;
+        const auto bins = static_cast<double>(observable.fPDF.size());
         observable.fBinWidth = (range.second - range.first) / bins;
         RESTInfo << "TRestDataSetLogOdds '" << fName << "': PDF of " << observable.fObservable << " from "
-                 << entries << " entries, " << bins << " bins of " << observable.fBinWidth
+                 << entries << " entries, " << observable.fPDF.size() << " bins of " << observable.fBinWidth
                  << (observable.fNBins > 0 ? "" : " (automatic)") << RESTendl;
     }
     UpdateYAMLFromParams<TRestDataSetLogOdds>(fNode);
