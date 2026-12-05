@@ -43,6 +43,11 @@ releases); the notes of the GitHub release list its pull requests.
   weighted by the extent of each track in its own coordinates (X of XZ, Y of YZ), in "default" and "3D".
   Before, the plain mean: a track parallel to the strips is short in one projection, with a Z extent from
   the length of the signals, and its polar angle was pushed away from 90 deg (AlphaCAMM data).
+- TRestTrackLineAnalysisProcess: with several projections each track keeps the direction of its own Bragg
+  peak, as legacy; only a track without a preferred direction (asymmetry 0) is aligned with the clearest
+  one along their shared coordinates. Before, every track was aligned along Z with it: the Z extents of XZ
+  and YZ always had the same sign, noise for horizontal tracks, which left a hole at 90 deg in the polar
+  angle and swapped X (Y) of the origin and end of the reversed projection (AlphaCAMM data).
 
 ## 3.0.1 (2026-11-30)
 

@@ -511,6 +511,20 @@ TEST(TrackLineAnalysisProcess, Projections) {
     EXPECT_NEAR(analysis.Get<double>("lineAna_EndX"), 40, 1e-4);
     EXPECT_NEAR(analysis.Get<double>("lineAna_Angle"), M_PI / 2, 0.01);
 
+    // A horizontal diagonal track (X and Y from 0 to 40, Bragg peak at 40) whose small Z extents have
+    // opposite signs in XZ (10 to 10.5) and YZ (10 to 9.5): each projection keeps its own Bragg direction.
+    // Aligned along Z, YZ was reversed: Y from 40 to 0 and Z from 9.75 to 10.25
+    TRestTrackEvent diagonal, diagonalOutput;
+    AddLine(diagonal, 1, 11, {0, 0, 10}, {4, 0, 0.05}, [](int i) { return 2. + i; }, HitType::XZ);
+    AddLine(diagonal, 2, 11, {0, 0, 10}, {0, 4, -0.05}, [](int i) { return 1. + i; }, HitType::YZ);
+    ASSERT_TRUE(process.ProcessEvent(diagonal, diagonalOutput));
+    EXPECT_NEAR(analysis.Get<double>("lineAna_OriginY"), 0, 1e-4);
+    EXPECT_NEAR(analysis.Get<double>("lineAna_EndY"), 40, 1e-4);
+    EXPECT_NEAR(analysis.Get<double>("lineAna_OriginZ"), 10, 1e-4);
+    EXPECT_NEAR(analysis.Get<double>("lineAna_EndZ"), 10, 1e-4);
+    EXPECT_NEAR(analysis.Get<double>("lineAna_Angle"), M_PI / 2, 1e-4);
+    EXPECT_NEAR(analysis.Get<double>("lineAna_Phi"), -3 * M_PI / 4, 1e-4);
+
     // A projection without tracks: rejected
     TRestTrackEvent onlyX, onlyXOutput;
     AddLine(onlyX, 1, 5, {0, 0, 0}, {1, 0, 1}, Constant, HitType::XZ);

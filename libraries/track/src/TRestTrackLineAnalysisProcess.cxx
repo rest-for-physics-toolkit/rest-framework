@@ -13,10 +13,12 @@
 ///
 /// Origin and end of each track: the end is the extreme on the half of the track with more energy (the
 /// Bragg peak), TRestHitsAnalysis::GetTrackEnds, which also gives the energy asymmetry of the halves (how
-/// clear the direction is). With several projections, the tracks are first oriented coherently: the
-/// direction of the track with the clearest Bragg peak (largest asymmetry x energy) is kept, and every
-/// other track sharing coordinates with it (Z for XZ and YZ) is reversed if it goes the opposite way
-/// along them. Then, depending on lineAnaMethod:
+/// clear the direction is). With several projections, each track keeps the direction of its own Bragg
+/// peak (every projection sees the whole energy profile); only a track without a preferred direction
+/// (asymmetry 0) is oriented along the coordinates it shares (Z for XZ and YZ) with the track with the
+/// clearest Bragg peak (largest asymmetry x energy). Aligning all of them along Z forced the same sign
+/// of the Z extent in XZ and YZ, noise for horizontal tracks: a hole at 90 deg in the polar angle
+/// (2026-12-05). Then, depending on lineAnaMethod:
 /// * "default": each coordinate of the origin (end) is the mean of the origins (ends) of the tracks that
 ///   define it (for XZ and YZ: X from XZ, Y from YZ and Z the mean of both).
 /// * "3D": the tracks are paired along their common coordinate (Z for XZ and YZ; the one with the
@@ -73,7 +75,7 @@
 /// TrackBalance_XZ/YZ, trackBalance = TrackBalance, originX = OriginX, ..., length =
 /// Length, angle = Angle (NaN instead of -10 for length 0), downwards = Downwards (> 0),
 /// totalEnergy = Energy, relativeZ = RelativeZ. Differences: the end from the energy of the
-/// halves instead of the most energetic node; the projections oriented coherently; "3D" pairs along the
+/// halves instead of the most energetic node (each projection by its own, as legacy); "3D" pairs along the
 /// common coordinate instead of node by node; Phi, Asymmetry, Residual and the per
 /// projection length, angle, asymmetry and residual are new.
 
@@ -137,8 +139,12 @@ TrackLine AnalyseTrack(const TRestHits& hits) {
     return line;
 }
 
-// Reverses the tracks going along the coordinates they share with the reference track (clearest Bragg
-// peak: largest asymmetry x energy) in the opposite way
+// Each track keeps the direction of its own Bragg peak (GetTrackEnds). Only a track without a preferred
+// direction (asymmetry 0) is reversed if it goes along the coordinates it shares with the reference track
+// (clearest Bragg peak: largest asymmetry x energy) in the opposite way. Aligning every track along the
+// shared coordinates gave the Z extents of XZ and YZ the same sign also for horizontal tracks, where
+// that sign is noise: no combined Z extent close to 0, a hole in the polar angle at 90 deg, and X (Y) of
+// origin and end swapped in the reversed projection (AlphaCAMM data, 2026-12-05)
 void OrientTracks(std::vector<TrackLine>& lines) {
     size_t reference = 0;
     for (size_t t = 1; t < lines.size(); t++) {
@@ -148,7 +154,7 @@ void OrientTracks(std::vector<TrackLine>& lines) {
     }
     const XYZVector referenceDirection = lines[reference].end - lines[reference].origin;
     for (size_t t = 0; t < lines.size(); t++) {
-        if (t == reference) continue;
+        if (t == reference || lines[t].asymmetry > 0) continue;
         const XYZVector direction = lines[t].end - lines[t].origin;
         double dot = 0;
         for (int a = 0; a < 3; a++) {
