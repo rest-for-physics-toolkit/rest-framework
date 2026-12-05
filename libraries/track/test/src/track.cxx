@@ -525,6 +525,26 @@ TEST(TrackLineAnalysisProcess, Projections) {
     EXPECT_NEAR(analysis.Get<double>("lineAna_Angle"), M_PI / 2, 1e-4);
     EXPECT_NEAR(analysis.Get<double>("lineAna_Phi"), -3 * M_PI / 4, 1e-4);
 
+    // "3D": the inclined track paired along Z gives the same ends; the diagonal one, its projections going
+    // opposite ways along Z, falls back to "default" (paired, both ends at Z = 10: length 0, angle NaN)
+    AnalysisTree analysis3D;
+    TRestTrackLineAnalysisProcess process3D(
+        "lineAna", YAML::Load("{projections: [XZ, YZ], lineAnaMethod: 3D, observables: [all]}"));
+    process3D.SetRunInfo(&analysis3D.run);
+    process3D.Initialize();
+    TRestTrackEvent output3D, diagonalOutput3D;
+    ASSERT_TRUE(process3D.ProcessEvent(input, output3D));
+    EXPECT_NEAR(analysis3D.Get<double>("lineAna_EndX"), 10, 1e-4);
+    EXPECT_NEAR(analysis3D.Get<double>("lineAna_EndY"), 20, 1e-4);
+    EXPECT_NEAR(analysis3D.Get<double>("lineAna_EndZ"), 40, 1e-4);
+    EXPECT_NEAR(analysis3D.Get<double>("lineAna_Length"), std::sqrt(100. + 400. + 1600.), 1e-4);
+    ASSERT_TRUE(process3D.ProcessEvent(diagonal, diagonalOutput3D));
+    EXPECT_NEAR(analysis3D.Get<double>("lineAna_EndX"), 40, 1e-4);
+    EXPECT_NEAR(analysis3D.Get<double>("lineAna_EndY"), 40, 1e-4);
+    EXPECT_NEAR(analysis3D.Get<double>("lineAna_Length"), std::sqrt(3200.), 1e-4);
+    EXPECT_NEAR(analysis3D.Get<double>("lineAna_Angle"), M_PI / 2, 1e-4);
+    EXPECT_NEAR(analysis3D.Get<double>("lineAna_Phi"), -3 * M_PI / 4, 1e-4);
+
     // A projection without tracks: rejected
     TRestTrackEvent onlyX, onlyXOutput;
     AddLine(onlyX, 1, 5, {0, 0, 0}, {1, 0, 1}, Constant, HitType::XZ);

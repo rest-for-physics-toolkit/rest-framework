@@ -26,7 +26,8 @@
 ///   tracks, and each other coordinate is interpolated in the tracks that define it at that value
 ///   (nodes sorted along the common coordinate, the extreme node beyond them). Unlike pairing the nodes
 ///   one to one (legacy), it does not need the same number of nodes in each projection. Without a common
-///   coordinate, "default" is used.
+///   coordinate, or when the tracks go opposite ways along it or have no combined extent along it (the Z
+///   of a horizontal track: the pairing would give the same origin and end), "default" is used.
 /// In both, the mean of a coordinate several tracks define is weighted by the extent of each track in the
 /// coordinates only it defines (Z weighted by the X extent of XZ and the Y extent of YZ; equal weights if
 /// they are all 0): a track along X is seen by the Y strips as a short track with a Z extent from the
@@ -238,7 +239,10 @@ double Interpolate(const TRestHits& hits, int common, int axis, double value) {
 }
 
 // The tracks paired along their common coordinate (the one with the largest extent of the oriented ends).
-// False if they share no coordinate
+// False if they share no coordinate. Each track keeps its own Bragg direction (OrientTracks), so the tracks
+// can go opposite ways along it (Z of a horizontal track, noise): then, or with no combined extent along
+// it, the interpolation at the common origin and end would give the same point, and the ends are combined
+// as in "default" (GetCombinedEnds)
 bool GetPairedEnds(const std::vector<TRestHits>& hits, const std::vector<TrackLine>& lines, XYZVector& origin,
                    XYZVector& end) {
     int common = -1;
@@ -257,6 +261,13 @@ bool GetPairedEnds(const std::vector<TRestHits>& hits, const std::vector<TrackLi
     }
     if (common < 0) return false;
 
+    bool positive = false, negative = false;
+    for (const auto& line : lines) {
+        const double direction = Get(line.end, common) - Get(line.origin, common);
+        positive |= direction > 0;
+        negative |= direction < 0;
+    }
+
     double commonOrigin = 0, commonEnd = 0, weightSum = 0;
     const auto weights = GetWeights(lines, common);
     for (size_t t = 0; t < lines.size(); t++) {
@@ -266,6 +277,11 @@ bool GetPairedEnds(const std::vector<TRestHits>& hits, const std::vector<TrackLi
     }
     commonOrigin /= weightSum;
     commonEnd /= weightSum;
+
+    if ((positive && negative) || commonOrigin == commonEnd) {
+        GetCombinedEnds(lines, origin, end);
+        return true;
+    }
 
     double o[3] = {}, e[3] = {};
     for (int a = 0; a < 3; a++) {
