@@ -13,10 +13,12 @@
 ///
 /// Origin and end of each track: the end is the extreme on the half of the track with more energy (the
 /// Bragg peak), TRestHitsAnalysis::GetTrackEnds, which also gives the energy asymmetry of the halves (how
-/// clear the direction is). With several projections, the tracks are first oriented coherently: the
-/// direction of the track with the clearest Bragg peak (largest asymmetry x energy) is kept, and every
-/// other track sharing coordinates with it (Z for XZ and YZ) is reversed if it goes the opposite way
-/// along them. Then, depending on lineAnaMethod:
+/// clear the direction is). With several projections, each track keeps the direction of its own Bragg
+/// peak (every projection sees the whole energy profile); only a track without a preferred direction
+/// (asymmetry 0) is oriented along the coordinates it shares (Z for XZ and YZ) with the track with the
+/// clearest Bragg peak (largest asymmetry x energy). Aligning all of them along Z forced the same sign
+/// of the Z extent in XZ and YZ, noise for horizontal tracks: a hole at 90 deg in the polar angle
+/// (2026-12-05). Then, depending on lineAnaMethod:
 /// * "default": each coordinate of the origin (end) is the mean of the origins (ends) of the tracks that
 ///   define it (for XZ and YZ: X from XZ, Y from YZ and Z the mean of both).
 /// * "3D": the tracks are paired along their common coordinate (Z for XZ and YZ; the one with the
@@ -24,7 +26,13 @@
 ///   tracks, and each other coordinate is interpolated in the tracks that define it at that value
 ///   (nodes sorted along the common coordinate, the extreme node beyond them). Unlike pairing the nodes
 ///   one to one (legacy), it does not need the same number of nodes in each projection. Without a common
-///   coordinate, "default" is used.
+///   coordinate, or when the tracks go opposite ways along it or have no combined extent along it (the Z
+///   of a horizontal track: the pairing would give the same origin and end), "default" is used.
+/// In both, the mean of a coordinate several tracks define is weighted by the extent of each track in the
+/// coordinates only it defines (Z weighted by the X extent of XZ and the Y extent of YZ; equal weights if
+/// they are all 0): a track along X is seen by the Y strips as a short track with a Z extent from the
+/// length of the signals, not from its direction, which with the plain mean pushed the polar angle of the
+/// tracks parallel to the strips away from 90 deg (2026-12-05).
 /// Coordinates no track of the main track defines are NaN, also in the observables derived from them.
 ///
 /// ### Parameters
@@ -68,7 +76,7 @@
 /// TrackBalance_XZ/YZ, trackBalance = TrackBalance, originX = OriginX, ..., length =
 /// Length, angle = Angle (NaN instead of -10 for length 0), downwards = Downwards (> 0),
 /// totalEnergy = Energy, relativeZ = RelativeZ. Differences: the end from the energy of the
-/// halves instead of the most energetic node; the projections oriented coherently; "3D" pairs along the
+/// halves instead of the most energetic node (each projection by its own, as legacy); "3D" pairs along the
 /// common coordinate instead of node by node; Phi, Asymmetry, Residual and the per
 /// projection length, angle, asymmetry and residual are new.
 
@@ -132,8 +140,12 @@ TrackLine AnalyseTrack(const TRestHits& hits) {
     return line;
 }
 
-// Reverses the tracks going along the coordinates they share with the reference track (clearest Bragg
-// peak: largest asymmetry x energy) in the opposite way
+// Each track keeps the direction of its own Bragg peak (GetTrackEnds). Only a track without a preferred
+// direction (asymmetry 0) is reversed if it goes along the coordinates it shares with the reference track
+// (clearest Bragg peak: largest asymmetry x energy) in the opposite way. Aligning every track along the
+// shared coordinates gave the Z extents of XZ and YZ the same sign also for horizontal tracks, where
+// that sign is noise: no combined Z extent close to 0, a hole in the polar angle at 90 deg, and X (Y) of
+// origin and end swapped in the reversed projection (AlphaCAMM data, 2026-12-05)
 void OrientTracks(std::vector<TrackLine>& lines) {
     size_t reference = 0;
     for (size_t t = 1; t < lines.size(); t++) {
@@ -143,7 +155,7 @@ void OrientTracks(std::vector<TrackLine>& lines) {
     }
     const XYZVector referenceDirection = lines[reference].end - lines[reference].origin;
     for (size_t t = 0; t < lines.size(); t++) {
-        if (t == reference) continue;
+        if (t == reference || lines[t].asymmetry > 0) continue;
         const XYZVector direction = lines[t].end - lines[t].origin;
         double dot = 0;
         for (int a = 0; a < 3; a++) {
@@ -156,22 +168,53 @@ void OrientTracks(std::vector<TrackLine>& lines) {
     }
 }
 
-// Each coordinate the mean over the tracks that define it (0 if none)
+// Extent (origin to end) of a track in the coordinates no other track defines (X for XZ with YZ)
+double OwnExtent(const TrackLine& line, const std::vector<TrackLine>& lines) {
+    double extent2 = 0;
+    for (int a = 0; a < 3; a++) {
+        if (!TRestHitsData::IsDefined(line.type, a)) continue;
+        bool own = true;
+        for (const auto& other : lines) {
+            if (&other != &line && TRestHitsData::IsDefined(other.type, a)) own = false;
+        }
+        if (own) extent2 += std::pow(Get(line.end, a) - Get(line.origin, a), 2);
+    }
+    return std::sqrt(extent2);
+}
+
+// Weights of the tracks in the coordinate `axis`: 0 for the tracks not defining it, otherwise their own
+// extent (OwnExtent), or 1 for all of them if every own extent is 0. A projection short in its own
+// coordinate (a track along X seen by the Y strips) has a Z extent from the length of the signals, not
+// from the direction of the track
+std::vector<double> GetWeights(const std::vector<TrackLine>& lines, int axis) {
+    std::vector<double> weights(lines.size(), 0);
+    double sum = 0;
+    for (size_t t = 0; t < lines.size(); t++) {
+        if (!TRestHitsData::IsDefined(lines[t].type, axis)) continue;
+        weights[t] = OwnExtent(lines[t], lines);
+        sum += weights[t];
+    }
+    if (sum > 0) return weights;
+    for (size_t t = 0; t < lines.size(); t++) {
+        weights[t] = TRestHitsData::IsDefined(lines[t].type, axis) ? 1 : 0;
+    }
+    return weights;
+}
+
+// Each coordinate the weighted mean (GetWeights) over the tracks that define it (0 if none)
 void GetCombinedEnds(const std::vector<TrackLine>& lines, XYZVector& origin, XYZVector& end) {
     double originSum[3] = {}, endSum[3] = {};
-    int count[3] = {};
-    for (const auto& line : lines) {
-        for (int a = 0; a < 3; a++) {
-            if (!TRestHitsData::IsDefined(line.type, a)) continue;
-            originSum[a] += Get(line.origin, a);
-            endSum[a] += Get(line.end, a);
-            count[a]++;
-        }
-    }
     for (int a = 0; a < 3; a++) {
-        if (count[a] == 0) continue;
-        originSum[a] /= count[a];
-        endSum[a] /= count[a];
+        const auto weights = GetWeights(lines, a);
+        double weightSum = 0;
+        for (size_t t = 0; t < lines.size(); t++) {
+            originSum[a] += weights[t] * Get(lines[t].origin, a);
+            endSum[a] += weights[t] * Get(lines[t].end, a);
+            weightSum += weights[t];
+        }
+        if (weightSum == 0) continue;
+        originSum[a] /= weightSum;
+        endSum[a] /= weightSum;
     }
     origin = Make(originSum);
     end = Make(endSum);
@@ -196,7 +239,10 @@ double Interpolate(const TRestHits& hits, int common, int axis, double value) {
 }
 
 // The tracks paired along their common coordinate (the one with the largest extent of the oriented ends).
-// False if they share no coordinate
+// False if they share no coordinate. Each track keeps its own Bragg direction (OrientTracks), so the tracks
+// can go opposite ways along it (Z of a horizontal track, noise): then, or with no combined extent along
+// it, the interpolation at the common origin and end would give the same point, and the ends are combined
+// as in "default" (GetCombinedEnds)
 bool GetPairedEnds(const std::vector<TRestHits>& hits, const std::vector<TrackLine>& lines, XYZVector& origin,
                    XYZVector& end) {
     int common = -1;
@@ -215,13 +261,27 @@ bool GetPairedEnds(const std::vector<TRestHits>& hits, const std::vector<TrackLi
     }
     if (common < 0) return false;
 
-    double commonOrigin = 0, commonEnd = 0;
+    bool positive = false, negative = false;
     for (const auto& line : lines) {
-        commonOrigin += Get(line.origin, common);
-        commonEnd += Get(line.end, common);
+        const double direction = Get(line.end, common) - Get(line.origin, common);
+        positive |= direction > 0;
+        negative |= direction < 0;
     }
-    commonOrigin /= lines.size();
-    commonEnd /= lines.size();
+
+    double commonOrigin = 0, commonEnd = 0, weightSum = 0;
+    const auto weights = GetWeights(lines, common);
+    for (size_t t = 0; t < lines.size(); t++) {
+        commonOrigin += weights[t] * Get(lines[t].origin, common);
+        commonEnd += weights[t] * Get(lines[t].end, common);
+        weightSum += weights[t];
+    }
+    commonOrigin /= weightSum;
+    commonEnd /= weightSum;
+
+    if ((positive && negative) || commonOrigin == commonEnd) {
+        GetCombinedEnds(lines, origin, end);
+        return true;
+    }
 
     double o[3] = {}, e[3] = {};
     for (int a = 0; a < 3; a++) {
@@ -230,16 +290,18 @@ bool GetPairedEnds(const std::vector<TRestHits>& hits, const std::vector<TrackLi
             e[a] = commonEnd;
             continue;
         }
-        int count = 0;
+        // Weighted as the common coordinate (GetWeights: 0 for the tracks not defining a)
+        const auto axisWeights = GetWeights(lines, a);
+        double axisWeightSum = 0;
         for (size_t t = 0; t < lines.size(); t++) {
-            if (!TRestHitsData::IsDefined(lines[t].type, a)) continue;
-            o[a] += Interpolate(hits[t], common, a, commonOrigin);
-            e[a] += Interpolate(hits[t], common, a, commonEnd);
-            count++;
+            if (axisWeights[t] == 0) continue;
+            o[a] += axisWeights[t] * Interpolate(hits[t], common, a, commonOrigin);
+            e[a] += axisWeights[t] * Interpolate(hits[t], common, a, commonEnd);
+            axisWeightSum += axisWeights[t];
         }
-        if (count > 0) {
-            o[a] /= count;
-            e[a] /= count;
+        if (axisWeightSum > 0) {
+            o[a] /= axisWeightSum;
+            e[a] /= axisWeightSum;
         }
     }
     origin = Make(o);

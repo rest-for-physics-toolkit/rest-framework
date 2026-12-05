@@ -498,6 +498,69 @@ TEST(TrackLineAnalysisProcess, Projections) {
     EXPECT_NEAR(analysis.Get<double>("lineAna_TrackBalance_XZ"), 1, 1e-9);
     EXPECT_NEAR(analysis.Get<double>("lineAna_Energy"), 132, 1e-4);
 
+    // A horizontal track along X (Z = 10, X from 0 to 40): the Y strips see a short track (Y from 0 to 1)
+    // with a false Z extent (from 5 to 15, the length of the signals). Z weighted by the own extents (40 for
+    // XZ, 1 for YZ): close to 90 deg, not pushed away by the YZ track as with the plain mean (Z from 7.5 to
+    // 12.5, angle 1.69 rad)
+    TRestTrackEvent horizontal, horizontalOutput;
+    AddLine(horizontal, 1, 11, {0, 0, 10}, {4, 0, 0}, [](int i) { return 1. + i; }, HitType::XZ);
+    AddLine(horizontal, 2, 3, {0, 0, 5}, {0, 0.5, 5}, [](int i) { return 1. + i; }, HitType::YZ);
+    ASSERT_TRUE(process.ProcessEvent(horizontal, horizontalOutput));
+    EXPECT_NEAR(analysis.Get<double>("lineAna_OriginZ"), 405. / 41, 1e-4);
+    EXPECT_NEAR(analysis.Get<double>("lineAna_EndZ"), 415. / 41, 1e-4);
+    EXPECT_NEAR(analysis.Get<double>("lineAna_EndX"), 40, 1e-4);
+    EXPECT_NEAR(analysis.Get<double>("lineAna_Angle"), M_PI / 2, 0.01);
+
+    // A horizontal diagonal track (X and Y from 0 to 40, Bragg peak at 40) whose small Z extents have
+    // opposite signs in XZ (10 to 10.5) and YZ (10 to 9.5): each projection keeps its own Bragg direction.
+    // Aligned along Z, YZ was reversed: Y from 40 to 0 and Z from 9.75 to 10.25
+    TRestTrackEvent diagonal, diagonalOutput;
+    AddLine(diagonal, 1, 11, {0, 0, 10}, {4, 0, 0.05}, [](int i) { return 2. + i; }, HitType::XZ);
+    AddLine(diagonal, 2, 11, {0, 0, 10}, {0, 4, -0.05}, [](int i) { return 1. + i; }, HitType::YZ);
+    ASSERT_TRUE(process.ProcessEvent(diagonal, diagonalOutput));
+    EXPECT_NEAR(analysis.Get<double>("lineAna_OriginY"), 0, 1e-4);
+    EXPECT_NEAR(analysis.Get<double>("lineAna_EndY"), 40, 1e-4);
+    EXPECT_NEAR(analysis.Get<double>("lineAna_OriginZ"), 10, 1e-4);
+    EXPECT_NEAR(analysis.Get<double>("lineAna_EndZ"), 10, 1e-4);
+    EXPECT_NEAR(analysis.Get<double>("lineAna_Angle"), M_PI / 2, 1e-4);
+    EXPECT_NEAR(analysis.Get<double>("lineAna_Phi"), -3 * M_PI / 4, 1e-4);
+
+    // "3D": the inclined track paired along Z gives the same ends; the diagonal one, its projections going
+    // opposite ways along Z, falls back to "default" (paired, both ends at Z = 10: length 0, angle NaN)
+    AnalysisTree analysis3D;
+    TRestTrackLineAnalysisProcess process3D(
+        "lineAna", YAML::Load("{projections: [XZ, YZ], lineAnaMethod: 3D, observables: [all]}"));
+    process3D.SetRunInfo(&analysis3D.run);
+    process3D.Initialize();
+    TRestTrackEvent output3D, diagonalOutput3D;
+    ASSERT_TRUE(process3D.ProcessEvent(input, output3D));
+    EXPECT_NEAR(analysis3D.Get<double>("lineAna_EndX"), 10, 1e-4);
+    EXPECT_NEAR(analysis3D.Get<double>("lineAna_EndY"), 20, 1e-4);
+    EXPECT_NEAR(analysis3D.Get<double>("lineAna_EndZ"), 40, 1e-4);
+    EXPECT_NEAR(analysis3D.Get<double>("lineAna_Length"), std::sqrt(100. + 400. + 1600.), 1e-4);
+    ASSERT_TRUE(process3D.ProcessEvent(diagonal, diagonalOutput3D));
+    EXPECT_NEAR(analysis3D.Get<double>("lineAna_EndX"), 40, 1e-4);
+    EXPECT_NEAR(analysis3D.Get<double>("lineAna_EndY"), 40, 1e-4);
+    EXPECT_NEAR(analysis3D.Get<double>("lineAna_Length"), std::sqrt(3200.), 1e-4);
+    EXPECT_NEAR(analysis3D.Get<double>("lineAna_Angle"), M_PI / 2, 1e-4);
+    EXPECT_NEAR(analysis3D.Get<double>("lineAna_Phi"), -3 * M_PI / 4, 1e-4);
+
+    // "3D", every shared coordinate weighted: an XYZ track (0,0,0) to (40,40,100) and an XZ one (10,0,0) to
+    // (50,0,100) paired along Z; X only from XYZ (own extent 40 in Y, 0 for XZ), not the plain mean (5, 45)
+    AnalysisTree analysisShared;
+    TRestTrackLineAnalysisProcess processShared(
+        "lineAna", YAML::Load("{projections: [XYZ, XZ], lineAnaMethod: 3D, observables: [all]}"));
+    processShared.SetRunInfo(&analysisShared.run);
+    processShared.Initialize();
+    TRestTrackEvent shared, sharedOutput;
+    AddLine(shared, 1, 11, {0, 0, 0}, {4, 4, 10}, [](int i) { return 1. + i; }, HitType::XYZ);
+    AddLine(shared, 2, 11, {10, 0, 0}, {4, 0, 10}, [](int i) { return 1. + i; }, HitType::XZ);
+    ASSERT_TRUE(processShared.ProcessEvent(shared, sharedOutput));
+    EXPECT_NEAR(analysisShared.Get<double>("lineAna_OriginX"), 0, 1e-4);
+    EXPECT_NEAR(analysisShared.Get<double>("lineAna_EndX"), 40, 1e-4);
+    EXPECT_NEAR(analysisShared.Get<double>("lineAna_EndY"), 40, 1e-4);
+    EXPECT_NEAR(analysisShared.Get<double>("lineAna_EndZ"), 100, 1e-4);
+
     // A projection without tracks: rejected
     TRestTrackEvent onlyX, onlyXOutput;
     AddLine(onlyX, 1, 5, {0, 0, 0}, {1, 0, 1}, Constant, HitType::XZ);
