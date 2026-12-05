@@ -498,6 +498,19 @@ TEST(TrackLineAnalysisProcess, Projections) {
     EXPECT_NEAR(analysis.Get<double>("lineAna_TrackBalance_XZ"), 1, 1e-9);
     EXPECT_NEAR(analysis.Get<double>("lineAna_Energy"), 132, 1e-4);
 
+    // A horizontal track along X (Z = 10, X from 0 to 40): the Y strips see a short track (Y from 0 to 1)
+    // with a false Z extent (from 5 to 15, the length of the signals). Z weighted by the own extents (40 for
+    // XZ, 1 for YZ): close to 90 deg, not pushed away by the YZ track as with the plain mean (Z from 7.5 to
+    // 12.5, angle 1.69 rad)
+    TRestTrackEvent horizontal, horizontalOutput;
+    AddLine(horizontal, 1, 11, {0, 0, 10}, {4, 0, 0}, [](int i) { return 1. + i; }, HitType::XZ);
+    AddLine(horizontal, 2, 3, {0, 0, 5}, {0, 0.5, 5}, [](int i) { return 1. + i; }, HitType::YZ);
+    ASSERT_TRUE(process.ProcessEvent(horizontal, horizontalOutput));
+    EXPECT_NEAR(analysis.Get<double>("lineAna_OriginZ"), 405. / 41, 1e-4);
+    EXPECT_NEAR(analysis.Get<double>("lineAna_EndZ"), 415. / 41, 1e-4);
+    EXPECT_NEAR(analysis.Get<double>("lineAna_EndX"), 40, 1e-4);
+    EXPECT_NEAR(analysis.Get<double>("lineAna_Angle"), M_PI / 2, 0.01);
+
     // A projection without tracks: rejected
     TRestTrackEvent onlyX, onlyXOutput;
     AddLine(onlyX, 1, 5, {0, 0, 0}, {1, 0, 1}, Constant, HitType::XZ);

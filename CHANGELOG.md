@@ -11,7 +11,9 @@ releases); the notes of the GitHub release list its pull requests.
   gave −1000). `nBins` is optional: without it the bins are computed from the reference entries in the
   range by the Freedman–Diaconis rule (width 2 IQR / n^(1/3); Scott, 3.49 sigma / n^(1/3), if the IQR is 0),
   the result `binWidth` stored with the PDF. Before, 100 bins by default: in IAXO-D1 the background kept
-  changed by ~10 % with the bins of SigmaZ.
+  changed by ~10 % with the bins of SigmaZ. Datasets processed by an earlier TRestDataSetLogOdds have the
+  old values in their columns: process them again, and their selections (TRestDataSetSignalSelection with
+  such a dataset as reference would compute its range on the old values).
 - TRestDataSetSignalSelection `selectionCuts`: cuts of the selection itself (e.g. a hard cut on the energy
   ratio, ~97 % of the X-rays at exactly 0, instead of a term of the log odds), applied to the dataset
   processed; the reference entries failing them count as rejected (as the NaN ones), so the quantiles, and
@@ -37,6 +39,10 @@ releases); the notes of the GitHub release list its pull requests.
   restart are discarded; an entry with the ID of the previous one (run 336: the FEM of the vetoes restarted
   its counter) is kept with the subevent ID 1. With warnings; the repeated IDs stopped the combination of
   the Micromegas and the vetoes (TRestDataSetCombine).
+- TRestTrackLineAnalysisProcess: a coordinate several projections define (Z of XZ and YZ) is the mean
+  weighted by the extent of each track in its own coordinates (X of XZ, Y of YZ), in "default" and "3D".
+  Before, the plain mean: a track parallel to the strips is short in one projection, with a Z extent from
+  the length of the signals, and its polar angle was pushed away from 90 deg (AlphaCAMM data).
 
 ## 3.0.1 (2026-11-30)
 

@@ -25,6 +25,11 @@
 ///   (nodes sorted along the common coordinate, the extreme node beyond them). Unlike pairing the nodes
 ///   one to one (legacy), it does not need the same number of nodes in each projection. Without a common
 ///   coordinate, "default" is used.
+/// In both, the mean of a coordinate several tracks define is weighted by the extent of each track in the
+/// coordinates only it defines (Z weighted by the X extent of XZ and the Y extent of YZ; equal weights if
+/// they are all 0): a track along X is seen by the Y strips as a short track with a Z extent from the
+/// length of the signals, not from its direction, which with the plain mean pushed the polar angle of the
+/// tracks parallel to the strips away from 90 deg (2026-12-05).
 /// Coordinates no track of the main track defines are NaN, also in the observables derived from them.
 ///
 /// ### Parameters
@@ -156,22 +161,53 @@ void OrientTracks(std::vector<TrackLine>& lines) {
     }
 }
 
-// Each coordinate the mean over the tracks that define it (0 if none)
+// Extent (origin to end) of a track in the coordinates no other track defines (X for XZ with YZ)
+double OwnExtent(const TrackLine& line, const std::vector<TrackLine>& lines) {
+    double extent2 = 0;
+    for (int a = 0; a < 3; a++) {
+        if (!TRestHitsData::IsDefined(line.type, a)) continue;
+        bool own = true;
+        for (const auto& other : lines) {
+            if (&other != &line && TRestHitsData::IsDefined(other.type, a)) own = false;
+        }
+        if (own) extent2 += std::pow(Get(line.end, a) - Get(line.origin, a), 2);
+    }
+    return std::sqrt(extent2);
+}
+
+// Weights of the tracks in the coordinate `axis`: 0 for the tracks not defining it, otherwise their own
+// extent (OwnExtent), or 1 for all of them if every own extent is 0. A projection short in its own
+// coordinate (a track along X seen by the Y strips) has a Z extent from the length of the signals, not
+// from the direction of the track
+std::vector<double> GetWeights(const std::vector<TrackLine>& lines, int axis) {
+    std::vector<double> weights(lines.size(), 0);
+    double sum = 0;
+    for (size_t t = 0; t < lines.size(); t++) {
+        if (!TRestHitsData::IsDefined(lines[t].type, axis)) continue;
+        weights[t] = OwnExtent(lines[t], lines);
+        sum += weights[t];
+    }
+    if (sum > 0) return weights;
+    for (size_t t = 0; t < lines.size(); t++) {
+        weights[t] = TRestHitsData::IsDefined(lines[t].type, axis) ? 1 : 0;
+    }
+    return weights;
+}
+
+// Each coordinate the weighted mean (GetWeights) over the tracks that define it (0 if none)
 void GetCombinedEnds(const std::vector<TrackLine>& lines, XYZVector& origin, XYZVector& end) {
     double originSum[3] = {}, endSum[3] = {};
-    int count[3] = {};
-    for (const auto& line : lines) {
-        for (int a = 0; a < 3; a++) {
-            if (!TRestHitsData::IsDefined(line.type, a)) continue;
-            originSum[a] += Get(line.origin, a);
-            endSum[a] += Get(line.end, a);
-            count[a]++;
-        }
-    }
     for (int a = 0; a < 3; a++) {
-        if (count[a] == 0) continue;
-        originSum[a] /= count[a];
-        endSum[a] /= count[a];
+        const auto weights = GetWeights(lines, a);
+        double weightSum = 0;
+        for (size_t t = 0; t < lines.size(); t++) {
+            originSum[a] += weights[t] * Get(lines[t].origin, a);
+            endSum[a] += weights[t] * Get(lines[t].end, a);
+            weightSum += weights[t];
+        }
+        if (weightSum == 0) continue;
+        originSum[a] /= weightSum;
+        endSum[a] /= weightSum;
     }
     origin = Make(originSum);
     end = Make(endSum);
@@ -215,13 +251,15 @@ bool GetPairedEnds(const std::vector<TRestHits>& hits, const std::vector<TrackLi
     }
     if (common < 0) return false;
 
-    double commonOrigin = 0, commonEnd = 0;
-    for (const auto& line : lines) {
-        commonOrigin += Get(line.origin, common);
-        commonEnd += Get(line.end, common);
+    double commonOrigin = 0, commonEnd = 0, weightSum = 0;
+    const auto weights = GetWeights(lines, common);
+    for (size_t t = 0; t < lines.size(); t++) {
+        commonOrigin += weights[t] * Get(lines[t].origin, common);
+        commonEnd += weights[t] * Get(lines[t].end, common);
+        weightSum += weights[t];
     }
-    commonOrigin /= lines.size();
-    commonEnd /= lines.size();
+    commonOrigin /= weightSum;
+    commonEnd /= weightSum;
 
     double o[3] = {}, e[3] = {};
     for (int a = 0; a < 3; a++) {
