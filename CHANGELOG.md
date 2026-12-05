@@ -49,7 +49,8 @@ releases); the notes of the GitHub release list its pull requests.
   and YZ always had the same sign, noise for horizontal tracks, which left a hole at 90 deg in the polar
   angle and swapped X (Y) of the origin and end of the reversed projection (AlphaCAMM data). In "3D",
   projections going opposite ways along the common coordinate (or with no combined extent along it) are
-  combined as in "default": the pairing gave the same origin and end (length 0, angle NaN).
+  combined as in "default": the pairing gave the same origin and end (length 0, angle NaN). The other
+  shared coordinates interpolated in "3D" are weighted as the common one (they were a plain mean).
 
 ## 3.0.1 (2026-11-30)
 

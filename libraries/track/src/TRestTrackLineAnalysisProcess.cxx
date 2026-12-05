@@ -290,16 +290,18 @@ bool GetPairedEnds(const std::vector<TRestHits>& hits, const std::vector<TrackLi
             e[a] = commonEnd;
             continue;
         }
-        int count = 0;
+        // Weighted as the common coordinate (GetWeights: 0 for the tracks not defining a)
+        const auto axisWeights = GetWeights(lines, a);
+        double axisWeightSum = 0;
         for (size_t t = 0; t < lines.size(); t++) {
-            if (!TRestHitsData::IsDefined(lines[t].type, a)) continue;
-            o[a] += Interpolate(hits[t], common, a, commonOrigin);
-            e[a] += Interpolate(hits[t], common, a, commonEnd);
-            count++;
+            if (axisWeights[t] == 0) continue;
+            o[a] += axisWeights[t] * Interpolate(hits[t], common, a, commonOrigin);
+            e[a] += axisWeights[t] * Interpolate(hits[t], common, a, commonEnd);
+            axisWeightSum += axisWeights[t];
         }
-        if (count > 0) {
-            o[a] /= count;
-            e[a] /= count;
+        if (axisWeightSum > 0) {
+            o[a] /= axisWeightSum;
+            e[a] /= axisWeightSum;
         }
     }
     origin = Make(o);

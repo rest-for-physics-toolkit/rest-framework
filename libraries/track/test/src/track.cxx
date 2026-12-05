@@ -545,6 +545,22 @@ TEST(TrackLineAnalysisProcess, Projections) {
     EXPECT_NEAR(analysis3D.Get<double>("lineAna_Angle"), M_PI / 2, 1e-4);
     EXPECT_NEAR(analysis3D.Get<double>("lineAna_Phi"), -3 * M_PI / 4, 1e-4);
 
+    // "3D", every shared coordinate weighted: an XYZ track (0,0,0) to (40,40,100) and an XZ one (10,0,0) to
+    // (50,0,100) paired along Z; X only from XYZ (own extent 40 in Y, 0 for XZ), not the plain mean (5, 45)
+    AnalysisTree analysisShared;
+    TRestTrackLineAnalysisProcess processShared(
+        "lineAna", YAML::Load("{projections: [XYZ, XZ], lineAnaMethod: 3D, observables: [all]}"));
+    processShared.SetRunInfo(&analysisShared.run);
+    processShared.Initialize();
+    TRestTrackEvent shared, sharedOutput;
+    AddLine(shared, 1, 11, {0, 0, 0}, {4, 4, 10}, [](int i) { return 1. + i; }, HitType::XYZ);
+    AddLine(shared, 2, 11, {10, 0, 0}, {4, 0, 10}, [](int i) { return 1. + i; }, HitType::XZ);
+    ASSERT_TRUE(processShared.ProcessEvent(shared, sharedOutput));
+    EXPECT_NEAR(analysisShared.Get<double>("lineAna_OriginX"), 0, 1e-4);
+    EXPECT_NEAR(analysisShared.Get<double>("lineAna_EndX"), 40, 1e-4);
+    EXPECT_NEAR(analysisShared.Get<double>("lineAna_EndY"), 40, 1e-4);
+    EXPECT_NEAR(analysisShared.Get<double>("lineAna_EndZ"), 100, 1e-4);
+
     // A projection without tracks: rejected
     TRestTrackEvent onlyX, onlyXOutput;
     AddLine(onlyX, 1, 5, {0, 0, 0}, {1, 0, 1}, Constant, HitType::XZ);
