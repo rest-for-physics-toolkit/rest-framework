@@ -169,14 +169,10 @@ void TRestRawPulsesViewer::SavePDF() {
 
 void TRestRawPulsesViewer::DoExit() { gApplication->Terminate(0); }
 
-void TRestRawPulsesViewer::DrawEvent() {
-    if (!fReader || fReader->SetEntry(fEntry) != TTreeReader::kEntryValid) return;
-
-    const int eventID = **fReaderEventID;
-    const std::vector<int>& signalIDs = **fReaderSignalsID;
-    const std::vector<short>& samples = **fReaderSamples;
-    const std::vector<int>& offsets = **fReaderOffsets;
-
+std::vector<TMultiGraph*> TRestRawPulsesViewer::DrawASICs(TVirtualPad* pad, int eventID,
+                                                          const std::vector<int>& signalIDs,
+                                                          const std::vector<short>& samples,
+                                                          const std::vector<int>& offsets) {
     // The signals of each ASIC (signal ID / 72) of the event
     std::map<int, TMultiGraph*> asics;
     for (size_t s = 0; s < signalIDs.size() && s < offsets.size(); s++) {
@@ -200,23 +196,32 @@ void TRestRawPulsesViewer::DrawEvent() {
         multiGraph->Add(graph, "L");
     }
 
+    std::vector<TMultiGraph*> graphs;
+    const int nPads = asics.size();
+    if (nPads == 0) return graphs;
+    const int nColumns = std::ceil(std::sqrt(nPads));
+    const int nRows = (nPads + nColumns - 1) / nColumns;
+    pad->Divide(nColumns, nRows);
+    int n = 1;
+    for (const auto& [asic, multiGraph] : asics) {
+        pad->cd(n++);
+        multiGraph->Draw("A");
+        graphs.push_back(multiGraph);
+    }
+    return graphs;
+}
+
+void TRestRawPulsesViewer::DrawEvent() {
+    if (!fReader || fReader->SetEntry(fEntry) != TTreeReader::kEntryValid) return;
+
+    const int eventID = **fReaderEventID;
+
     // The previous event is removed from the canvas before its graphs are deleted
     TCanvas* canvas = fCanvas->GetCanvas();
     canvas->Clear();
     DeleteGraphs();
-
-    const int nPads = asics.size();
-    if (nPads > 0) {
-        const int nColumns = std::ceil(std::sqrt(nPads));
-        const int nRows = (nPads + nColumns - 1) / nColumns;
-        canvas->Divide(nColumns, nRows);
-        int pad = 1;
-        for (const auto& [asic, multiGraph] : asics) {
-            canvas->cd(pad++);
-            multiGraph->Draw("A");
-            fGraphs.push_back(multiGraph);
-        }
-    }
+    fGraphs = DrawASICs(canvas, eventID, **fReaderSignalsID, **fReaderSamples, **fReaderOffsets);
+    canvas->cd();
     canvas->Update();
 
     fInfoLabel->SetText(Form("Entry %lld / %lld, event %d", fEntry, fTree->GetEntries() - 1, eventID));

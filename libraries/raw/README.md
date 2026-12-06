@@ -60,7 +60,7 @@ documentation.
 
 | Class / macro | Description |
 | --- | --- |
-| `TRestRawPulsesViewer` | Event viewer of raw signal files (formerly DrawPulses of FEMDAQ): the signals of each event in one pad per ASIC, navigation by entry, save as PDF; follows a file being written by restDAQ. |
+| `TRestRawPulsesViewer` | Event viewer of raw signal files (formerly DrawPulses of FEMDAQ): the signals of each event in one pad per ASIC, navigation by entry, save as PDF; follows a file being written by restDAQ. Its drawing, `DrawASICs`, works in any pad (tested in batch mode). |
 | `REST_Raw_PulsesViewer(fileName = "")` | Opens a `TRestRawPulsesViewer`, with the file `fileName` if given. |
 
 ```

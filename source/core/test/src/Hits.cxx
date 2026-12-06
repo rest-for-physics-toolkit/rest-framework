@@ -1,23 +1,82 @@
 /// Unit tests of TRestHits (views over a shared TRestHitsData storage): adding and removing hits (only on
 /// the last view of the storage), sorting by energy, merging, energy-weighted statistics by hit type,
-/// distances in the plane of 2D hits, positions of 2D hits, and the binning helpers used to draw them
-/// (GetMinimumDistance, GetBinning). Everything in memory.
+/// distances in the plane of 2D hits, positions of 2D hits, the binning helpers used to draw them
+/// (GetMinimumDistance, GetBinning) and the drawing (DrawGraphs, DrawHistograms) in a canvas in batch mode.
+/// Everything in memory.
 
 #include <Math/Vector3D.h>
+#include <TCanvas.h>
+#include <TGraph.h>
+#include <TH1.h>
+#include <TH3.h>
 #include <TMath.h>
+#include <TPolyLine3D.h>
+#include <TPolyMarker3D.h>
+#include <TROOT.h>
 #include <TRandom.h>
 #include <TRestHits.h>
 #include <gtest/gtest.h>
 
+#include <algorithm>
 #include <cmath>
 #include <limits>
 #include <stdexcept>
+#include <string>
 #include <vector>
 
 using ROOT::Math::XYZVector;
 
 namespace {
 const double kNaN = std::numeric_limits<double>::quiet_NaN();
+
+/// Canvas in batch mode (no display), the pad where the draw methods are tested
+struct BatchCanvas {
+    TCanvas* canvas = nullptr;
+    BatchCanvas() {
+        gROOT->SetBatch(true);
+        canvas = new TCanvas("hitsDrawTest", "hitsDrawTest", 800, 600);
+    }
+    ~BatchCanvas() { delete canvas; }
+};
+
+/// Objects of class T drawn in a pad and in its sub-pads, in drawing order
+template <class T>
+std::vector<T*> Drawn(TVirtualPad* pad) {
+    std::vector<T*> objects;
+    for (auto* object : *pad->GetListOfPrimitives()) {
+        if (auto* subPad = dynamic_cast<TVirtualPad*>(object)) {
+            const auto inside = Drawn<T>(subPad);
+            objects.insert(objects.end(), inside.begin(), inside.end());
+        } else if (auto* typed = dynamic_cast<T*>(object)) {
+            objects.push_back(typed);
+        }
+    }
+    return objects;
+}
+
+/// Drawn histogram with the given name, nullptr if none
+TH1* DrawnHistogram(TVirtualPad* pad, const std::string& name) {
+    for (auto* hist : Drawn<TH1>(pad)) {
+        if (hist->GetName() == name) return hist;
+    }
+    return nullptr;
+}
+
+/// Number of sub-pads of a pad (its divisions)
+size_t NumberOfPads(TVirtualPad* pad) {
+    size_t n = 0;
+    for (auto* object : *pad->GetListOfPrimitives()) n += object->InheritsFrom(TVirtualPad::Class());
+    return n;
+}
+
+/// Strips of an alpha-like track: two XZ strips (x = 0, 1 at z = 0; x = 2, 3 at z = 1) and two YZ strips
+/// going down in Y (y = 11, 10 at z = 0; 9, 8 at z = 1), energy 1 each
+void AddCrossedStrips(TRestHits& hits) {
+    for (int i = 0; i < 4; i++) {
+        hits.AddHit({double(i), kNaN, double(i / 2)}, 1, 0, TRestHitsData::XZ);
+        hits.AddHit({kNaN, 11. - i, double(i / 2)}, 1, 0, TRestHitsData::YZ);
+    }
+}
 }  // namespace
 
 TEST(Hits, AddAndRemove) {
@@ -283,4 +342,124 @@ TEST(Hits, UndefinedCoordinatesStayNaN) {
     copy.AddHit({5, 6, 7}, 1, 0, TRestHitsData::XY);
     EXPECT_DOUBLE_EQ(copy.GetY(2), 6);
     EXPECT_TRUE(std::isnan(copy.GetZ(2)));
+}
+
+TEST(Hits, DrawGraphs) {
+    BatchCanvas batch;
+    TRestHitsData data;
+    TRestHits hits(&data);
+
+    // Nothing drawn without hits
+    hits.DrawGraphs(batch.canvas);
+    EXPECT_EQ(NumberOfPads(batch.canvas), 0u);
+
+    // 3D hits: one graph per projection XZ, YZ, XY
+    for (int i = 0; i < 3; i++) hits.AddHit({double(i), 2. * i, 3. * i}, 1. + i, 0, TRestHitsData::XYZ);
+    hits.DrawGraphs(batch.canvas, "Event ID 1");
+    EXPECT_EQ(NumberOfPads(batch.canvas), 3u);
+    auto graphs = Drawn<TGraph>(batch.canvas);
+    ASSERT_EQ(graphs.size(), 3u);
+    EXPECT_EQ(graphs[0]->GetN(), 3);
+    EXPECT_DOUBLE_EQ(graphs[0]->GetPointX(2), 2);  // XZ
+    EXPECT_DOUBLE_EQ(graphs[0]->GetPointY(2), 6);
+    EXPECT_DOUBLE_EQ(graphs[1]->GetPointX(2), 4);  // YZ
+    EXPECT_DOUBLE_EQ(graphs[2]->GetPointY(2), 4);  // XY
+    EXPECT_STREQ(graphs[0]->GetTitle(), "Event ID 1");
+    EXPECT_STREQ(graphs[0]->GetXaxis()->GetTitle(), TRestHitsData::kAxisTitles[0]);
+    EXPECT_STREQ(graphs[0]->GetYaxis()->GetTitle(), TRestHitsData::kAxisTitles[2]);
+
+    // 1D hits: the energy against the defined coordinate
+    batch.canvas->Clear();
+    hits.RemoveHits();
+    hits.AddHit({1, kNaN, kNaN}, 5, 0, TRestHitsData::X);
+    hits.AddHit({2, kNaN, kNaN}, 7, 0, TRestHitsData::X);
+    hits.DrawGraphs(batch.canvas);
+    graphs = Drawn<TGraph>(batch.canvas);
+    ASSERT_EQ(graphs.size(), 1u);
+    EXPECT_DOUBLE_EQ(graphs[0]->GetPointY(1), 7);
+    EXPECT_STREQ(graphs[0]->GetYaxis()->GetTitle(), "Energy");
+}
+
+TEST(Hits, DrawHistograms) {
+    BatchCanvas batch;
+    TRestHitsData data;
+    TRestHits hits(&data);
+
+    // 3D hits: the three projections and the 3D view, then the X, Y and Z distributions
+    for (int i = 0; i < 4; i++) hits.AddHit({double(i), 1. + i, 2. + i}, 1, 0, TRestHitsData::XYZ);
+    hits.DrawHistograms(batch.canvas, "colz");
+    EXPECT_EQ(NumberOfPads(batch.canvas), 8u);
+    for (const std::string name : {"XZ", "YZ", "XY", "X", "Y", "Z"}) {
+        const auto* hist = DrawnHistogram(batch.canvas, name);
+        ASSERT_NE(hist, nullptr) << name;
+        EXPECT_DOUBLE_EQ(hist->Integral(), 4) << name;
+        EXPECT_EQ(hist->GetDirectory(), nullptr) << name;  // owned by the pad, without stats box
+        EXPECT_TRUE(hist->TestBit(TH1::kNoStats)) << name;
+    }
+    const auto* h3 = DrawnHistogram(batch.canvas, "XYZ");
+    ASSERT_NE(h3, nullptr);
+    EXPECT_EQ(h3->GetEntries(), 4);
+    // Bins of the minimum distance (1), the hits at bin centres
+    const auto* x = DrawnHistogram(batch.canvas, "X");
+    EXPECT_DOUBLE_EQ(x->GetXaxis()->GetBinWidth(1), 1);
+    EXPECT_NEAR(x->GetXaxis()->GetBinCenter(x->GetXaxis()->FindBin(2.)), 2, 1e-6);
+    EXPECT_STREQ(x->GetYaxis()->GetTitle(), "Energy");
+
+    // A given pitch
+    batch.canvas->Clear();
+    hits.DrawHistograms(batch.canvas, "", 2);
+    EXPECT_DOUBLE_EQ(DrawnHistogram(batch.canvas, "X")->GetXaxis()->GetBinWidth(1), 2);
+
+    // Continuous coordinates: at most 200 bins over the range of the hits
+    batch.canvas->Clear();
+    hits.RemoveHits();
+    hits.AddHit({0, 0, 0}, 1, 0, TRestHitsData::XYZ);
+    hits.AddHit({0.001, 0, 0}, 1, 0, TRestHitsData::XYZ);
+    hits.AddHit({1000, 0, 0}, 1, 0, TRestHitsData::XYZ);
+    hits.DrawHistograms(batch.canvas);
+    EXPECT_DOUBLE_EQ(DrawnHistogram(batch.canvas, "X")->GetXaxis()->GetBinWidth(1), 5);
+
+    // Nothing drawn without hits
+    batch.canvas->Clear();
+    hits.RemoveHits();
+    hits.DrawHistograms(batch.canvas);
+    EXPECT_EQ(NumberOfPads(batch.canvas), 0u);
+}
+
+TEST(Hits, DrawHistogramsOfStrips) {
+    BatchCanvas batch;
+    TRestHitsData data;
+    TRestHits hits(&data);
+    AddCrossedStrips(hits);
+
+    // XZ and YZ projections and the 3D view (no XY projection), then the distributions
+    hits.DrawHistograms(batch.canvas);
+    EXPECT_EQ(NumberOfPads(batch.canvas), 6u);
+    EXPECT_EQ(DrawnHistogram(batch.canvas, "XY"), nullptr);
+    EXPECT_DOUBLE_EQ(DrawnHistogram(batch.canvas, "XZ")->Integral(), 4);
+    EXPECT_DOUBLE_EQ(DrawnHistogram(batch.canvas, "YZ")->Integral(), 4);
+    EXPECT_DOUBLE_EQ(DrawnHistogram(batch.canvas, "Z")->Integral(), 8);
+    // 3D view: a line along the undefined coordinate per strip, a marker at each crossing of an XZ and a YZ
+    // line with close Z (the two Z values are within 5% of the range): ghosts included
+    EXPECT_EQ(DrawnHistogram(batch.canvas, "XYZ")->GetEntries(), 0);
+    EXPECT_EQ(Drawn<TPolyLine3D>(batch.canvas).size(), 8u);
+    EXPECT_EQ(Drawn<TPolyMarker3D>(batch.canvas).size(), 16u);
+
+    // Track view: the strips of each Z bin paired by their energy fraction, in the direction of the
+    // correlation (X up, Y down), without ghosts
+    batch.canvas->Clear();
+    hits.DrawHistograms(batch.canvas, "", 0, true);
+    EXPECT_EQ(Drawn<TPolyLine3D>(batch.canvas).size(), 0u);
+    const auto markers = Drawn<TPolyMarker3D>(batch.canvas);
+    ASSERT_EQ(markers.size(), 1u);  // one energy band: every point holds energy 1
+    ASSERT_EQ(markers[0]->GetN(), 4);
+    // Pairs of each Z bin: the YZ strips by Y ascending with the XZ strips by X descending
+    const double expected[4][3] = {{1, 10, 0}, {0, 11, 0}, {3, 8, 1}, {2, 9, 1}};
+    for (int p = 0; p < 4; p++) {
+        double x, y, z;
+        markers[0]->GetPoint(p, x, y, z);
+        EXPECT_DOUBLE_EQ(x, expected[p][0]) << p;
+        EXPECT_DOUBLE_EQ(y, expected[p][1]) << p;
+        EXPECT_DOUBLE_EQ(z, expected[p][2]) << p;
+    }
 }

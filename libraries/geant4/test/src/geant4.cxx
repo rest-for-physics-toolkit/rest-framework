@@ -2,8 +2,10 @@
 /// tracks filled by hand (as restG4 fills its TRestGeant4EventData), TRestGeant4Metadata, the generator
 /// (also the cry one, with a CRY engine for the tests) and the physics lists from YAML strings, the biasing
 /// volumes, and the quenching (Birks and Lindhard factors on known values) and analysis processes with a
-/// small TGeoManager geometry built in memory.
+/// small TGeoManager geometry built in memory. The event is also drawn (DrawEvent) in a canvas in batch
+/// mode.
 
+#include <TCanvas.h>
 #include <TFile.h>
 #include <TGeoManager.h>
 #include <TGeoMaterial.h>
@@ -13,12 +15,17 @@
 #include <TGeoVolume.h>
 #include <TH1D.h>
 #include <TH2D.h>
+#include <TLegend.h>
+#include <TMarker.h>
+#include <TPad.h>
+#include <TROOT.h>
 #include <TRandom3.h>
 #include <TRestGeant4AnalysisProcess.h>
 #include <TRestGeant4BiasingVolume.h>
 #include <TRestGeant4CRY.h>
 #include <TRestGeant4EnergyDistribution.h>
 #include <TRestGeant4Event.h>
+#include <TRestGeant4EventViewer.h>
 #include <TRestGeant4Manager.h>
 #include <TRestGeant4Metadata.h>
 #include <TRestGeant4ParticleSource.h>
@@ -319,6 +326,156 @@ TEST(Geant4Event, NamesFromMetadata) {
     const auto electron = event.GetTrackByID(3);
     EXPECT_EQ(electron.GetFinalVolume(), "scint");
     EXPECT_EQ(electron.GetLastProcessName(), "eIoni");
+}
+
+namespace {
+
+/// Canvas in batch mode (no display) where the events draw their pads
+struct BatchCanvas {
+    TCanvas* canvas = nullptr;
+    BatchCanvas() {
+        gROOT->SetBatch(true);
+        canvas = new TCanvas("drawEventTest", "drawEventTest", 800, 600);
+    }
+    ~BatchCanvas() { delete canvas; }
+};
+
+/// Objects of class T drawn in a pad and in its sub-pads, in drawing order
+template <class T>
+std::vector<T*> Drawn(TVirtualPad* pad) {
+    std::vector<T*> objects;
+    for (auto* object : *pad->GetListOfPrimitives()) {
+        if (auto* subPad = dynamic_cast<TVirtualPad*>(object)) {
+            const auto inside = Drawn<T>(subPad);
+            objects.insert(objects.end(), inside.begin(), inside.end());
+        } else if (auto* typed = dynamic_cast<T*>(object)) {
+            objects.push_back(typed);
+        }
+    }
+    return objects;
+}
+
+/// Number of sub-pads of a pad (its divisions)
+size_t NumberOfPads(TVirtualPad* pad) {
+    size_t n = 0;
+    for (auto* object : *pad->GetListOfPrimitives()) n += object->InheritsFrom(TVirtualPad::Class());
+    return n;
+}
+
+}  // namespace
+
+// Drawing in a canvas in batch mode: one row of pads per option
+TEST(Geant4Event, DrawEvent) {
+    BatchCanvas batch;
+    TRestGeant4Event empty;
+    EXPECT_EQ(empty.DrawEvent(), nullptr);  // no hits
+
+    TRestGeant4Metadata metadata("geant4Metadata", YAML::Load("seed: 1\n" + kTables));
+    TRestGeant4Event event = MakeEvent();
+    event.SetGeant4Metadata(&metadata);
+    auto histogram = [](TVirtualPad* pad, const std::string& name) -> TH1* {
+        for (auto* hist : Drawn<TH1>(pad)) {
+            if (hist->GetName() == name) return hist;
+        }
+        return nullptr;
+    };
+
+    // Default graph:hist(Cont0,colz)
+    TPad* pad = event.DrawEvent();
+    ASSERT_NE(pad, nullptr);
+    EXPECT_EQ(gPad, batch.canvas);  // the current pad is restored
+    EXPECT_EQ(NumberOfPads(pad), 2u);
+    // graph: a marker per hit (7, also the one without energy) in each of the 3 projections, and a legend
+    // with the 4 particles in each
+    EXPECT_EQ(Drawn<TMarker>(pad).size(), 21u);
+    auto legends = Drawn<TLegend>(pad);
+    ASSERT_EQ(legends.size(), 3u);
+    EXPECT_EQ(legends[0]->GetListOfPrimitives()->GetSize(), 4);
+    // hist: the hits with energy (82 keV), bins of 3 mm by default
+    ASSERT_NE(histogram(pad, "XZ"), nullptr);
+    EXPECT_NEAR(histogram(pad, "XZ")->Integral(), 82, 1e-4);
+    EXPECT_DOUBLE_EQ(histogram(pad, "X")->GetXaxis()->GetBinWidth(1), 3);
+
+    // Marked processes: an open black marker on each hadElastic hit, in the legend; an unknown process is
+    // not marked
+    pad = event.DrawEvent("graph[hadElastic,unknown]");
+    EXPECT_EQ(NumberOfPads(pad), 1u);
+    const auto markers = Drawn<TMarker>(pad);
+    EXPECT_EQ(markers.size(), 24u);
+    const auto isProcessMarker = [](const TMarker* marker) { return marker->GetMarkerStyle() == 24; };
+    EXPECT_EQ(std::count_if(markers.begin(), markers.end(), isProcessMarker), 3);
+    legends = Drawn<TLegend>(pad);
+    ASSERT_EQ(legends.size(), 3u);
+    EXPECT_EQ(legends[0]->GetListOfPrimitives()->GetSize(), 5);
+
+    // Bin size in brackets, also as binSize=<value>; print and empty options skipped
+    for (const std::string option : {"hist[5]", "print::hist(colz)[binSize=5]"}) {
+        pad = event.DrawEvent(option);
+        EXPECT_EQ(NumberOfPads(pad), 1u) << option;
+        EXPECT_DOUBLE_EQ(histogram(pad, "X")->GetXaxis()->GetBinWidth(1), 5) << option;
+    }
+
+    // An unknown option keeps its (empty) row
+    pad = event.DrawEvent("unknown");
+    EXPECT_EQ(NumberOfPads(pad), 1u);
+    EXPECT_TRUE(Drawn<TH1>(pad).empty());
+}
+
+// What the 3D viewer draws (its TEve scene needs a display): the tracks with energy and length, nested
+// under their parent, coloured by particle, and the hits grouped by process
+TEST(Geant4EventViewer, Scene) {
+    const std::string types = "processTypesMap: {eIoni: Electromagnetic, hadElastic: Hadronic}\n";
+    TRestGeant4Metadata metadata("geant4Metadata", YAML::Load("seed: 1\n" + kTables + types));
+    TRestGeant4Event event = MakeEvent();
+    event.SetGeant4Metadata(&metadata);  // names of the particles and creator processes in the titles
+    auto& data = event.fEventData;
+    data.trackLengths = {1, 1, 1, 1};
+    data.trackInitialEnergies = {100, 0.5, 100, 1e6};  // the argon recoil below 1 keV is not drawn
+    const auto& physicsInfo = metadata.GetGeant4PhysicsInfo();
+
+    auto scene = TRestGeant4EventViewer::GetScene(event, physicsInfo, 0.1);
+    ASSERT_EQ(scene.tracks.size(), 3u);
+    const auto& neutron = scene.tracks[0];
+    EXPECT_EQ(neutron.trackID, 1);
+    EXPECT_EQ(neutron.parentID, 0);
+    EXPECT_EQ(neutron.title.rfind("ID 1 | neutron | Created by Init | KE: ", 0), 0u) << neutron.title;
+    EXPECT_EQ(neutron.color, kOrange);
+    EXPECT_EQ(neutron.lineWidth, 1);  // log10(100 / 10)
+    ASSERT_EQ(neutron.points.size(), 2u);
+    EXPECT_NEAR(neutron.points[1].X(), 5.1, 1e-6);  // geometry units
+    EXPECT_EQ(scene.tracks[1].trackID, 3);
+    EXPECT_EQ(scene.tracks[1].parentID, 1);
+    EXPECT_EQ(scene.tracks[1].color, kRed);
+    EXPECT_EQ(scene.tracks[2].parentID, 3);
+    EXPECT_EQ(scene.tracks[2].color, kGreen);
+    EXPECT_EQ(scene.tracks[2].lineWidth, 5);  // log10(1e6 / 10)
+
+    // Hits of the tracks drawn by process, in the order of their first hit
+    ASSERT_EQ(scene.hits.size(), 3u);
+    EXPECT_EQ(scene.hits[0].process, "Init");
+    EXPECT_EQ(scene.hits[0].color, kWhite);
+    EXPECT_EQ(scene.hits[1].process, "hadElastic");
+    EXPECT_EQ(scene.hits[1].type, "Hadronic");
+    EXPECT_EQ(scene.hits[1].color, kOrange);
+    EXPECT_EQ(scene.hits[2].process, "eIoni");
+    EXPECT_EQ(scene.hits[2].type, "Electromagnetic");
+    EXPECT_EQ(scene.hits[2].color, kRed);
+    EXPECT_EQ(scene.hits[2].points.size(), 4u);  // electron and gamma, not the argon recoil
+
+    // Text at the origin of the first track, in mm
+    EXPECT_EQ(scene.text, "Event ID: 12 | Primary origin: (50.00, 0.00, 0.00) mm");
+    EXPECT_DOUBLE_EQ(scene.textPosition.X(), 50);
+
+    // A track whose parent is not drawn (too short) goes to the top level
+    data.trackLengths[2] = 0.05;
+    scene = TRestGeant4EventViewer::GetScene(event, physicsInfo);
+    ASSERT_EQ(scene.tracks.size(), 2u);
+    EXPECT_EQ(scene.tracks[1].trackID, 4);
+    EXPECT_EQ(scene.tracks[1].parentID, 0);
+    EXPECT_NEAR(scene.tracks[0].points[1].X(), 51, 1e-6);
+
+    EXPECT_EQ(TRestGeant4EventViewer::GetScene(TRestGeant4Event(), physicsInfo).text,
+              "Event ID: 0 | No tracks found");
 }
 
 // ============================================================================

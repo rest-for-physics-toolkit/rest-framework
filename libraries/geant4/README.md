@@ -23,7 +23,7 @@ units (e.g. `5.3 MeV`, `2 cm`, `30 deg`).
 | `TRestGeant4Event` | Event of restG4: primaries, energy deposited in total, in the sensitive volumes, per volume and per volume, particle and process, and (with `storeTracks`) the tracks and their hits. Particles, processes and volumes are stored as IDs, named by the `TRestGeant4Metadata` of the run. |
 | `TRestGeant4EventData` | Flat storage of a `TRestGeant4Event` (one TTree branch per vector). |
 | `TRestGeant4Track` | Light view of one track of a `TRestGeant4Event`: IDs, parent and children, creator process, energies, hits per volume, processes. |
-| `TRestGeant4EventViewer` | 3D TEve viewer of the tracks and hits of a `TRestGeant4Event`, used by `TRestBrowser`. |
+| `TRestGeant4EventViewer` | 3D TEve viewer of the tracks and hits of a `TRestGeant4Event`, used by `TRestBrowser`; `GetScene` gives what it draws without TEve (tested). |
 
 ## Simulation metadata
 

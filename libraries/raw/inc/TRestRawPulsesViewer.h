@@ -14,6 +14,7 @@ class TGTextEntry;
 class TMultiGraph;
 class TRootEmbeddedCanvas;
 class TTree;
+class TVirtualPad;
 
 /// \class TRestRawPulsesViewer
 /// \brief Event viewer of raw signal files (formerly the DrawPulses macro of FEMDAQ): the signals of each
@@ -57,6 +58,20 @@ class TRestRawPulsesViewer : public TGMainFrame {
     void DeleteGraphs();
 
    public:
+    /// \brief Draws the signals of an event in a pad: a sub-pad for each ASIC with signals (signal ID / 72,
+    /// in ascending order) in a grid of ceil(sqrt(n)) columns, the color by channel (signal ID % 72 + 1).
+    /// Signals whose offsets are out of the samples are skipped. Without signals the pad is not divided.
+    /// \param pad Pad to divide and draw in (cleared by the caller).
+    /// \param eventID Event ID, in the titles.
+    /// \param signalIDs Signal IDs (branch fSigIDs).
+    /// \param samples Samples of all the signals (branch fSigSamples).
+    /// \param offsets First sample of each signal (branch fSigOffsets).
+    /// \return The TMultiGraph of each ASIC drawn, with its graphs, owned by the caller (not by the pad).
+    static std::vector<TMultiGraph*> DrawASICs(TVirtualPad* pad, int eventID,
+                                               const std::vector<int>& signalIDs,
+                                               const std::vector<short>& samples,
+                                               const std::vector<int>& offsets);
+
     /// \brief Creates and maps the window (canvas, buttons and entry box), without a file.
     TRestRawPulsesViewer();
     /// \brief Closes the file and deletes the graphs.

@@ -2,16 +2,24 @@
 /// TRestRawSignalData and the processing processes, with events built in memory and the processes configured
 /// from YAML strings. The observables are read from an analysis tree in memory bound to a TRestRun without
 /// files (TRestRun::fOutputAnalysisTree), as the process managers do. A pipeline (TRestEventProcessManager)
-/// is run by a TRestManager on a small feminos-daq file written in the work directory.
+/// is run by a TRestManager on a small feminos-daq file written in the work directory. The event is also
+/// drawn (DrawEvent) in a canvas in batch mode.
 
+#include <TCanvas.h>
 #include <TFile.h>
+#include <TGraph.h>
+#include <TMultiGraph.h>
+#include <TPad.h>
+#include <TROOT.h>
 #include <TRandom.h>
 #include <TRestEventProcessManager.h>
+#include <TRestEventViewer.h>
 #include <TRestManager.h>
 #include <TRestPulseShapeAnalysis.h>
 #include <TRestRawBaseLineCorrectionProcess.h>
 #include <TRestRawCommonNoiseReductionProcess.h>
 #include <TRestRawFeminosRootToSignalProcess.h>
+#include <TRestRawPulsesViewer.h>
 #include <TRestRawSignalAddNoiseProcess.h>
 #include <TRestRawSignalAnalysisProcess.h>
 #include <TRestRawSignalChannelSelectionProcess.h>
@@ -268,6 +276,154 @@ TEST(RawSignalEvent, RegisteredInEventRegistry) {
     auto event = EventRegistry::Instance().Create("TRestRawSignalEvent", "myRaw");
     EXPECT_EQ(event->GetName(), "myRaw");
     EXPECT_NE(dynamic_cast<TRestRawSignalEvent*>(event.get()), nullptr);
+}
+
+namespace {
+
+/// Canvas in batch mode (no display) where the events draw their pads
+struct BatchCanvas {
+    TCanvas* canvas = nullptr;
+    BatchCanvas() {
+        gROOT->SetBatch(true);
+        canvas = new TCanvas("drawEventTest", "drawEventTest", 800, 600);
+    }
+    ~BatchCanvas() { delete canvas; }
+};
+
+/// Objects of class T drawn in a pad and in its sub-pads, in drawing order
+template <class T>
+std::vector<T*> Drawn(TVirtualPad* pad) {
+    std::vector<T*> objects;
+    for (auto* object : *pad->GetListOfPrimitives()) {
+        if (auto* subPad = dynamic_cast<TVirtualPad*>(object)) {
+            const auto inside = Drawn<T>(subPad);
+            objects.insert(objects.end(), inside.begin(), inside.end());
+        } else if (auto* typed = dynamic_cast<T*>(object)) {
+            objects.push_back(typed);
+        }
+    }
+    return objects;
+}
+
+/// Number of sub-pads of a pad (its divisions)
+size_t NumberOfPads(TVirtualPad* pad) {
+    size_t n = 0;
+    for (auto* object : *pad->GetListOfPrimitives()) n += object->InheritsFrom(TVirtualPad::Class());
+    return n;
+}
+
+}  // namespace
+
+// Drawing in a canvas in batch mode: a TMultiGraph with the selected signals, the pad of the event reused
+TEST(RawSignalEvent, DrawEvent) {
+    BatchCanvas batch;
+    TRestRawSignalEvent event;
+    event.SetID(5);
+    EXPECT_EQ(event.DrawEvent(), nullptr);  // no signals
+
+    event.AddSignal(4320, {1, 2, 3});
+    event.AddSignal(4330, {4, 5, 6});
+    event.AddSignal(4400, {7, 8, 9, 10});
+    TPad* pad = event.DrawEvent();
+    ASSERT_NE(pad, nullptr);
+    EXPECT_EQ(gPad, batch.canvas);  // the current pad is restored
+    auto graphs = Drawn<TMultiGraph>(pad);
+    ASSERT_EQ(graphs.size(), 1u);
+    EXPECT_STREQ(graphs[0]->GetTitle(), "Event ID 5;Time Bin;ADC Channels");  // with the axis titles
+    ASSERT_EQ(graphs[0]->GetListOfGraphs()->GetSize(), 3);
+    const auto* first = static_cast<TGraph*>(graphs[0]->GetListOfGraphs()->At(0));
+    EXPECT_EQ(first->GetN(), 3);
+    EXPECT_DOUBLE_EQ(first->GetPointY(2), 3);
+    EXPECT_EQ(first->GetLineColor(), 4320 % 72 + 1);  // colour by channel
+    EXPECT_EQ(static_cast<TGraph*>(graphs[0]->GetListOfGraphs()->At(1))->GetLineColor(), 4330 % 72 + 1);
+
+    // Selections: one ID, a range, ids[] with a range or two IDs (case insensitive)
+    const std::vector<std::pair<std::string, int>> selections = {
+        {"4400", 1}, {"4320-4391", 2}, {"ids[4320-4330]", 2}, {"IDS[4330,4400]", 2}, {"printids", 3}};
+    for (const auto& [option, nSignals] : selections) {
+        EXPECT_EQ(event.DrawEvent(option), pad) << option;  // the same pad, cleared
+        graphs = Drawn<TMultiGraph>(pad);
+        ASSERT_EQ(graphs.size(), 1u) << option;
+        EXPECT_EQ(graphs[0]->GetListOfGraphs()->GetSize(), nSignals) << option;
+    }
+
+    // No signal in the range: an empty pad with a title
+    EXPECT_EQ(event.DrawEvent("5000-6000"), pad);
+    EXPECT_TRUE(Drawn<TMultiGraph>(pad).empty());
+    EXPECT_STREQ(pad->GetTitle(), "No Signals Found");
+}
+
+// The generic event viewer (TRestBrowser) in a standalone canvas in batch mode: the pad of the event drawn in
+// its canvas with the plot option, the canvas cleared without event
+TEST(RawSignalEvent, EventViewer) {
+    gROOT->SetBatch(true);
+    auto event = std::make_unique<TRestRawSignalEvent>();
+    event->SetID(8);
+    event->AddSignal(4320, {1, 2, 3});
+    event->AddSignal(4400, {4, 5, 6});
+
+    TRestEventViewer viewer;
+    viewer.Embed(nullptr);  // standalone canvas
+    auto* canvas = static_cast<TCanvas*>(gROOT->GetListOfCanvases()->FindObject("Event Viewer"));
+    ASSERT_NE(canvas, nullptr);
+    viewer.AddEvent(event.get());
+    EXPECT_EQ(viewer.GetEvent(), event.get());
+
+    viewer.Plot("4400");
+    ASSERT_EQ(canvas->GetListOfPrimitives()->GetSize(), 1);
+    auto* pad = static_cast<TPad*>(canvas->GetListOfPrimitives()->At(0));
+    EXPECT_STREQ(pad->GetName(), "pad_event_8");
+    auto graphs = Drawn<TMultiGraph>(pad);
+    ASSERT_EQ(graphs.size(), 1u);
+    EXPECT_EQ(graphs[0]->GetListOfGraphs()->GetSize(), 1);
+
+    // Plotted again: the same pad, once in the canvas
+    viewer.Plot("");
+    ASSERT_EQ(canvas->GetListOfPrimitives()->GetSize(), 1);
+    EXPECT_EQ(canvas->GetListOfPrimitives()->At(0), pad);
+    EXPECT_EQ(Drawn<TMultiGraph>(pad)[0]->GetListOfGraphs()->GetSize(), 2);
+
+    // The event is forgotten, not deleted; once deleted (with its pad, as the browser deletes the events of
+    // its run) the canvas is cleared
+    viewer.DeleteCurrentEvent();
+    EXPECT_EQ(viewer.GetEvent(), nullptr);
+    EXPECT_EQ(event->GetNumberOfSignals(), 2);
+    event.reset();
+    EXPECT_EQ(canvas->GetListOfPrimitives()->GetSize(), 0);
+    viewer.Plot("");
+    EXPECT_EQ(canvas->GetListOfPrimitives()->GetSize(), 0);
+    delete canvas;  // not owned by the viewer
+}
+
+// The drawing of TRestRawPulsesViewer (its window needs a display): a pad per ASIC with signals
+TEST(RawPulsesViewer, DrawASICs) {
+    BatchCanvas batch;
+    // ASIC 0 (ID 5), ASIC 1 (IDs 75 and 80), card 1 ASIC 0 (ID 300), and a signal without samples (its
+    // offset is the end of the samples)
+    const std::vector<int> signalIDs = {5, 75, 80, 300, 999};
+    const std::vector<short> samples = {1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12};
+    const std::vector<int> offsets = {0, 3, 6, 9, 12};
+
+    EXPECT_TRUE(TRestRawPulsesViewer::DrawASICs(batch.canvas, 9, {}, {}, {}).empty());
+    EXPECT_EQ(NumberOfPads(batch.canvas), 0u);
+
+    const auto graphs = TRestRawPulsesViewer::DrawASICs(batch.canvas, 9, signalIDs, samples, offsets);
+    ASSERT_EQ(graphs.size(), 3u);
+    EXPECT_EQ(NumberOfPads(batch.canvas), 4u);  // 2 x 2
+    EXPECT_STREQ(graphs[0]->GetTitle(), "Card 0 ASIC 0, event 9;Time bin;ADC");
+    EXPECT_STREQ(graphs[1]->GetTitle(), "Card 0 ASIC 1, event 9;Time bin;ADC");
+    EXPECT_STREQ(graphs[2]->GetTitle(), "Card 1 ASIC 0, event 9;Time bin;ADC");
+    ASSERT_EQ(graphs[1]->GetListOfGraphs()->GetSize(), 2);
+    const auto* graph = static_cast<TGraph*>(graphs[1]->GetListOfGraphs()->At(1));
+    EXPECT_EQ(graph->GetLineColor(), 80 % 72 + 1);  // colour by channel
+    EXPECT_EQ(graph->GetN(), 3);
+    EXPECT_DOUBLE_EQ(graph->GetPointX(0), 0);  // time bin from the start of the signal
+    EXPECT_DOUBLE_EQ(graph->GetPointY(0), 7);
+    EXPECT_EQ(Drawn<TMultiGraph>(batch.canvas).size(), 3u);
+
+    // Owned by the caller: removed from the canvas before deleting them
+    batch.canvas->Clear();
+    for (auto* multiGraph : graphs) delete multiGraph;
 }
 
 // ---------------------------------------------------------------------------------------------------------
