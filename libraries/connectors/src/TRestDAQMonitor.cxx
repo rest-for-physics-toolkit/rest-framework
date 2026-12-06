@@ -89,8 +89,7 @@ void TRestDAQMonitor::LoadConfig(const std::string& fileName) {
         binning.bins = static_cast<int>(bins);
         if (binning.bins <= 0 || !std::isfinite(binning.min) || !std::isfinite(binning.max) ||
             binning.max <= binning.min)
-            throw std::runtime_error("spectrum" + suffix +
-                                     ": finite bounds, bins > 0 and max > min needed");
+            throw std::runtime_error("spectrum" + suffix + ": finite bounds, bins > 0 and max > min needed");
         return binning;
     };
     const SpectrumBinning defaultSpectrum = readBinning("", SpectrumBinning());
