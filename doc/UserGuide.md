@@ -522,16 +522,18 @@ Example with a type change:
 ### 4.4 Multithreading
 
 With `nThreads > 1` (or `restManager --j n`) the entries are split in `n` consecutive ranges, each processed
-by a copy of the manager in its own thread and written to `<output>.thread<i>.root`; at the end these files
+in its own thread and written to `<output>.thread<i>.root`; at the end these files
 are merged in order into the output file and removed. The result has the same entries, in the same order, as
 a single-thread processing (with fixed seeds, the same values). With a process that reads an external file
 (no input event) the pipeline runs single-thread, with a warning.
 
-The copies are set up in turns, before their event loops: their metadata (readouts, media, geometries) and
-the initialization of their processes (response files of the drift, the avalanche, the light...), since ROOT
-and TGeo keep global state (`gGeoManager`); they are also deleted in turns. During the event loop the
-readouts look up the channel of a position one thread at a time (TGeo navigates with the navigator of
-`gGeoManager`); the rest of the processing runs in parallel.
+Each thread has its own run (input and output files), pipeline (the processes) and cuts (compiled against
+the analysis tree of its run); the other metadata of the manager (readouts, media...) are created once and
+shared by the threads, read only. The threads are set up in turns, before their event loops (the
+initialization of the processes reads their response files: drift, avalanche, light...), since ROOT keeps
+global state. During the event loop the readouts look up the channel of a position one thread at a time
+(TGeo navigates with the navigator of `gGeoManager`); the rest of the processing runs in parallel. The
+outputs of the threads are merged entry by entry, so the file has the size of a single-thread one.
 
 SIGINT (CTRL-C), SIGTERM, SIGHUP and SIGQUIT stop the processing cleanly: the entries processed are written.
 

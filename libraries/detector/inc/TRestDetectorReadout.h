@@ -6,6 +6,7 @@
 #include <limits>
 #include <map>
 #include <memory>
+#include <mutex>
 #include <set>
 #include <string>
 #include <unordered_map>
@@ -376,6 +377,22 @@ class TRestDetectorReadout : public TRestMetadata {
     TGeoManager* GetGeoManager() const { return fGeoManager; }
 
    protected:
+    /// \brief Navigation of a readout geometry (FindNode, cd and the current node) while the object lives:
+    /// TGeo uses the navigator of gGeoManager (TGeoShapeAssembly::Contains, the top volume is an assembly),
+    /// so gGeoManager is the geometry navigated, with the lock of the geometries
+    /// (TRestTools::GetGeometryMutex): the threads of restManager share the readouts and gGeoManager.
+    class NavigationScope {
+       public:
+        explicit NavigationScope(TGeoManager* geometry);
+        ~NavigationScope();
+        NavigationScope(const NavigationScope&) = delete;
+        NavigationScope& operator=(const NavigationScope&) = delete;
+
+       private:
+        std::lock_guard<std::recursive_mutex> fLock;
+        TGeoManager* fPrevious;
+    };
+
     /// \brief DAQ channel of a node found by fGeoManager->FindNode (its path or unique ID), -1 if none.
     int CurrentNodeChannel(const TGeoNode* node) const;
 

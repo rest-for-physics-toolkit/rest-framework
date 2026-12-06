@@ -7,8 +7,8 @@
 #include <filesystem>
 #include <memory>
 #include <mutex>
+#include <set>
 #include <stdexcept>
-#include <string_view>
 #include <thread>
 
 #include "TRestAnalysisPlot.h"
@@ -223,6 +223,24 @@ void TRestManager::RunMultithreaded(unsigned int nThreads) {
         ranges[t] = {t * chunk, (t == nThreads - 1) ? totalEntries : (t + 1) * chunk};
     }
 
+    // The configuration of the threads: the scalars of the manager and the sections that are their own (the
+    // run, the pipeline, and the cuts, compiled against the analysis tree of each run). The other metadata
+    // (readouts, media...) are those of this manager, shared read only, not created again for each thread
+    const std::set<std::string> threadClasses = {"TRestRun", "TRestEventProcessManager", "TRestCut"};
+    YAML::Node threadTemplate(YAML::NodeType::Map);
+    for (const auto& element : fNode) {
+        const YAML::Node& value = element.second;
+        const bool section = value && value.IsMap();
+        if (section && !(value["class"] && threadClasses.count(value["class"].as<std::string>()) > 0)) {
+            continue;
+        }
+        threadTemplate[element.first.as<std::string>()] = YAML::Clone(value);
+    }
+    std::vector<TRestMetadata*> sharedMetadata;
+    for (const auto& meta : fMetaObjects) {
+        if (threadClasses.count(meta->GetClassName()) == 0) sharedMetadata.push_back(meta.get());
+    }
+
     std::vector<std::string> threadOutputs(nThreads);
     // Entries saved by each thread (their runs fill, not this one), and the exception of each thread: an
     // exception escaping a std::thread would terminate the program
@@ -235,10 +253,15 @@ void TRestManager::RunMultithreaded(unsigned int nThreads) {
         threadOutputs[t] = (dir.empty() ? "" : dir + "/") + stem + ".thread" + std::to_string(t) + ext;
         if (nullOutput) threadOutputs[t] = baseOutput;
 
-        workers.emplace_back([this, t, &ranges, &threadOutputs, &threadEntriesSaved, &threadErrors] {
+        workers.emplace_back([this, t, &ranges, &threadOutputs, &threadEntriesSaved, &threadErrors,
+                              &threadTemplate, &sharedMetadata] {
             std::unique_ptr<TRestManager> threadManager;
             try {
-                YAML::Node threadManagerNode = YAML::Clone(fNode);
+                YAML::Node threadManagerNode;
+                {
+                    const std::lock_guard<std::recursive_mutex> clone(TRestTools::GetGeometryMutex());
+                    threadManagerNode = YAML::Clone(threadTemplate);
+                }
 
                 auto [runKey, runNode] = TRestYAMLUtils::GetMetadataClass(threadManagerNode, "TRestRun");
                 auto [pipeKey, pipeNode] =
@@ -253,11 +276,11 @@ void TRestManager::RunMultithreaded(unsigned int nThreads) {
                 TRestYAMLUtils::OverrideParam(pipeNode, "nThreads", std::string("1"));
 
                 {
-                    // The metadata of the threads (readouts, media, geometries, response files) are read in
-                    // turns: ROOT and TGeo keep global state (gGeoManager); the processes are initialized
-                    // in turns too (TRestEventProcessManager::Run)
+                    // Created in turns (ROOT keeps global state), as the processes are initialized
+                    // (TRestEventProcessManager::Run: response files of the drift, the avalanche...)
                     const std::lock_guard<std::recursive_mutex> setup(TRestTools::GetGeometryMutex());
                     threadManager = std::make_unique<TRestManager>(GetName(), threadManagerNode);
+                    threadManager->fSharedMetadata = sharedMetadata;
                 }
 
                 auto* threadRun = threadManager->GetRunInfo();
@@ -280,7 +303,7 @@ void TRestManager::RunMultithreaded(unsigned int nThreads) {
                 // The other threads stop at their next entry
                 RequestStop();
             }
-            // Deleted in turns as well (its geometries and files)
+            // Deleted in turns as well (its files and the objects of its processes)
             const std::lock_guard<std::recursive_mutex> end(TRestTools::GetGeometryMutex());
             threadManager.reset();
         });
@@ -323,10 +346,11 @@ void TRestManager::RunMultithreaded(unsigned int nThreads) {
 
     if (nullOutput) return;
 
+    // Entry by entry (not fast): the trees of the threads end with partial baskets, a fast merge would keep
+    // them (one basket per branch and thread, a larger file). No merge options: TTree::Merge takes any
+    // option containing "fast" (also "no-fast") as the fast method
     TFileMerger merger(kFALSE);
     merger.SetFastMethod(kFALSE);
-
-    merger.SetMergeOptions(std::string_view("no-fast unbosom"));
     merger.OutputFile(baseOutput.c_str(), "RECREATE");
     for (unsigned int t = 0; t < nThreads; ++t) merger.AddFile(threadOutputs[t].c_str());
     if (!merger.Merge()) {

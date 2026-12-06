@@ -81,7 +81,8 @@ std::string Input(const std::string& name, const std::string& linkName = "") {
 }
 
 /// restManager in the work directory with a configuration of the repository (path from its root), one
-/// thread (the order of the events) and other options; true if it succeeds
+/// thread (the order of the events; another --j in the options replaces it) and other options; true if it
+/// succeeds
 bool RestManager(const std::string& config, const std::string& input, const std::string& options = "") {
     // Without display (ROOT in batch mode) and without terminal input: the plots with previewPlot do not
     // open a window nor wait for Enter (TRestAnalysisPlot)
@@ -387,6 +388,16 @@ TEST(Pipelines, AlphaCAMMSimulatedCalibration) {
     CompareWithReference(Output("Run00001_Am241_calibration_AlphaCAMM_RAW\\.root"), "Geant4ToRaw");
     ASSERT_TRUE(RestManager("libraries/connectors/examples/Geant4ToDriftHits.yaml", input));
     CompareWithReference(Output("Run00001_Am241_calibration_AlphaCAMM_DRIFT\\.root"), "Geant4ToDriftHits");
+}
+
+// The same raw signals with 4 threads: the readout and the medium of the main manager shared by the threads,
+// the seeds of each event (TRestEvent::EventSeed) and the outputs of the threads merged in order give the
+// values of one thread (the same reference)
+TEST(Pipelines, AlphaCAMMSimulatedCalibrationThreads) {
+    const std::string input = Input("Run00001_Am241_calibration_AlphaCAMM.root");
+    ASSERT_TRUE(RestManager("libraries/connectors/examples/Geant4ToRaw.yaml", input,
+                            "--j 4 --o Threads_Am241_calibration_AlphaCAMM_RAW.root"));
+    CompareWithReference(Output("Threads_Am241_calibration_AlphaCAMM_RAW\\.root"), "Geant4ToRaw");
 }
 
 // Dataset chain of IAXO-D1 (calibration Run00229 and background Run00228, whole runs of FemDAQToTracks.yaml

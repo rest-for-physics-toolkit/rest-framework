@@ -42,7 +42,6 @@
 #include <TRestManager.h>
 #include <TRestMicromegasReadout.h>
 #include <TRestRun.h>
-#include <TRestTools.h>
 #include <TTree.h>
 #include <gtest/gtest.h>
 #include <yaml-cpp/yaml.h>
@@ -55,7 +54,6 @@
 #include <limits>
 #include <map>
 #include <memory>
-#include <mutex>
 #include <set>
 #include <stdexcept>
 #include <string>
@@ -581,9 +579,9 @@ TEST(DetectorReadout, ExportAndImportWithManager) {
 }
 
 TEST(DetectorReadout, PositionToChannelFromSeveralThreads) {
-    // Each thread with its copy of the readout (as the threads of restManager), loaded and deleted in turns
-    // (TRestTools::GetGeometryMutex), the positions looked up at the same time: TGeo uses the navigator of
-    // gGeoManager (TGeoShapeAssembly::Contains), shared by the threads
+    // One readout shared by the threads (as the threads of restManager share the metadata of the main
+    // manager), the positions looked up at the same time: TGeo uses the navigator of gGeoManager
+    // (TGeoShapeAssembly::Contains), so each lookup takes the lock of the geometries (NavigationScope)
     ROOT::EnableThreadSafety();
     const std::string fileName = std::string(TESTS_WORK_DIR) + "/detector_test_readout_threads.root";
     {
@@ -592,33 +590,24 @@ TEST(DetectorReadout, PositionToChannelFromSeveralThreads) {
         ASSERT_TRUE(file && !file->IsZombie());
         ASSERT_TRUE(readout->Export(file.get(), "mmTest", "nominal"));
     }
-    const YAML::Node node = YAML::Load(
-        "readouts:\n  - {instanceName: mmTest, decodingName: nominal, "
-        "inputFileName: \"" +
-        fileName + "\"}\n");
+    TRestDetectorReadoutManager manager("readouts",
+                                        YAML::Load("readouts:\n  - {instanceName: mmTest, decodingName: "
+                                                   "nominal, inputFileName: \"" +
+                                                   fileName + "\"}\n"));
+    manager.LoadReadout();
+    ASSERT_TRUE(manager.HasReadout("mmTest"));
+    const TRestDetectorReadout* readout = manager.GetReadout("mmTest");
 
     constexpr int kThreads = 8;
-    std::vector<std::unique_ptr<TRestDetectorReadoutManager>> managers(kThreads);
     std::vector<int> wrong(kThreads, 0);
     std::vector<std::thread> threads;
     for (int t = 0; t < kThreads; t++) {
-        threads.emplace_back([&managers, &wrong, &node, t] {
-            {
-                const std::lock_guard<std::recursive_mutex> setup(TRestTools::GetGeometryMutex());
-                managers[t] = std::make_unique<TRestDetectorReadoutManager>("readouts", node);
-                managers[t]->LoadReadout();
-            }
-            const TRestDetectorReadout* readout =
-                managers[t]->HasReadout("mmTest") ? managers[t]->GetReadout("mmTest") : nullptr;
-            if (!readout) {
-                wrong[t] = -1;
-                return;
-            }
+        threads.emplace_back([readout, &wrong, t] {
             for (int repeat = 0; repeat < 50; repeat++) {
                 for (int n = 0; n < kNChannels; n++) {
-                    const auto x = XStripPixel(n, repeat % kNChannels);
+                    const auto x = XStripPixel(n, (repeat + t) % kNChannels);
                     if (readout->GetChannelFromPosition(x.X(), x.Y(), x.Z()) != XStrip(n)) wrong[t]++;
-                    const auto y = YStripPixel(n, repeat % kNChannels);
+                    const auto y = YStripPixel(n, (repeat + t) % kNChannels);
                     if (readout->GetChannelFromPosition(y.X(), y.Y(), y.Z()) != YStrip(n)) wrong[t]++;
                 }
             }
@@ -626,9 +615,6 @@ TEST(DetectorReadout, PositionToChannelFromSeveralThreads) {
     }
     for (auto& thread : threads) thread.join();
     for (int t = 0; t < kThreads; t++) EXPECT_EQ(wrong[t], 0) << "thread " << t;
-
-    const std::lock_guard<std::recursive_mutex> end(TRestTools::GetGeometryMutex());
-    managers.clear();
 }
 
 TEST(DetectorReadout, AddDecodingToAFile) {

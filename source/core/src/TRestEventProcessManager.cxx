@@ -131,9 +131,9 @@ void TRestEventProcessManager::Run() {
         return;
     }
 
-    // The setup (output file, processes initialized: readouts, geometries, response files of the drift, the
-    // avalanche, the light...) with the lock of the geometries, released before the event loop: the threads
-    // of restManager (TRestManager::RunMultithreaded) are set up in turns, ROOT and TGeo keep global state
+    // The setup (output file, processes initialized: response files of the drift, the avalanche, the
+    // light...) with the lock of the geometries, released before the event loop: the threads of restManager
+    // (TRestManager::RunMultithreaded) are set up in turns, ROOT keeps global state
     std::unique_lock<std::recursive_mutex> setupLock(TRestTools::GetGeometryMutex());
 
     // Without inputAnalysisStorage the output analysis tree does not copy the observables of the input
