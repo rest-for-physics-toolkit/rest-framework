@@ -61,8 +61,8 @@
 /// medium (name of the TRestDetectorMedium with `light`; empty: the only one with `light`, needed for
 /// attenuation), captureProbability, maxDistance and wlsMedium (localCapture), collectionEfficiency (1,
 /// attenuation), quantumEfficiency (1), seed
-/// (0: random seed; otherwise the generator is re-seeded at each event from the seed and the event and
-/// subevent IDs).
+/// (0: random seed; otherwise the generator is re-seeded at each event from the seed, the process name and
+/// the event and subevent IDs).
 ///
 /// Differences with the previous version of restv2: the times and charges of the photoelectrons were given
 /// by TRestDetectorLightToSignalProcess (removed), now TRestDetectorHitsToSignalProcess as for the charge;
@@ -424,7 +424,7 @@ bool TRestDetectorLightCollectionProcess::ProcessEvent(const TRestEvent& input, 
 
     outputEvent->Initialize();
     outputEvent->SetEventInfo(inputEvent);
-    if (fSeed != 0) fRandom.SetSeed(TRestEvent::EventSeed(fSeed, *inputEvent));
+    if (fSeed != 0) fRandom.SetSeed(TRestEvent::EventSeed(fSeed, *inputEvent, GetName()));
     fNPhotoelectrons = 0;
     fNHitsWithoutChannel = 0;
 

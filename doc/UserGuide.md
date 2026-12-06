@@ -456,9 +456,12 @@ observables; processes that change the event type (e.g. `TRestDetectorSignalToHi
 event of the output type.
 
 **Random numbers.** The processes with randomness (`TRestDetectorHitsDriftProcess`,
-`TRestDetectorAvalancheProcess`, `TRestDetectorHitsSmearingProcess`) have a `seed` key: 0 is a random seed;
-otherwise the generator is re-seeded at each event from the seed and the event and subevent IDs, so the result
-does not depend on the number of threads.
+`TRestDetectorAvalancheProcess`, `TRestDetectorHitsSmearingProcess`, the light processes,
+`TRestRawSignalAddNoiseProcess`) have a `seed` key: 0 (the default) is a random seed; otherwise the generator
+is re-seeded at each event from the seed, the name of the process and the event and subevent IDs, so the
+result does not depend on the number of threads. All the processes of a pipeline can take the same seed (e.g.
+a parameter `seed: 0`, fixed with `--set seed=1` to check the reproducibility): with their names mixed in,
+they do not draw the same numbers. Renaming a process changes its random numbers.
 
 ### 4.2 The pipeline (`TRestEventProcessManager`)
 
@@ -522,10 +525,19 @@ Example with a type change:
 ### 4.4 Multithreading
 
 With `nThreads > 1` (or `restManager --j n`) the entries are split in `n` consecutive ranges, each processed
-by a copy of the manager in its own thread and written to `<output>.thread<i>.root`; at the end these files
+in its own thread and written to `<output>.thread<i>.root`; at the end these files
 are merged in order into the output file and removed. The result has the same entries, in the same order, as
 a single-thread processing (with fixed seeds, the same values). With a process that reads an external file
 (no input event) the pipeline runs single-thread, with a warning.
+
+Each thread has its own run (input and output files), pipeline (the processes) and cuts (compiled against
+the analysis tree of its run); the other metadata of the manager (readouts, media...) are created once and
+shared by the threads, read only. The threads are set up in turns before their event loops (the
+initialization of the processes reads their response files: drift, avalanche, light...), and end in turns
+after them (end of the processes, closing of the files), since ROOT keeps global state. During the event
+loop the readouts look up the channel of a position and the position of a channel one thread at a time (TGeo
+navigates with the navigator of `gGeoManager`); the rest of the processing runs in parallel. The outputs of
+the threads are merged entry by entry, so the file has the size of a single-thread one.
 
 SIGINT (CTRL-C), SIGTERM, SIGHUP and SIGQUIT stop the processing cleanly: the entries processed are written.
 

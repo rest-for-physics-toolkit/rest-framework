@@ -57,6 +57,7 @@
 #include <set>
 #include <stdexcept>
 #include <string>
+#include <thread>
 #include <vector>
 
 using ROOT::Math::XYZVector;
@@ -242,15 +243,17 @@ TEST(DetectorHitsEvent, SortAndEventSeed) {
     EXPECT_DOUBLE_EQ(event.GetZ(2), 2);
     EXPECT_EQ(event.GetParticleID(2), 2212);
 
-    // The seed of an event: deterministic, never 0, different for other events
+    // The seed of an event: deterministic, never 0, different for other events, seeds and processes (one
+    // seed shared by the processes of a pipeline)
     TRestDetectorHitsEvent other;
     event.SetID(1);
     other.SetID(2);
-    const auto seed = TRestEvent::EventSeed(17, event);
-    EXPECT_EQ(seed, TRestEvent::EventSeed(17, event));
+    const auto seed = TRestEvent::EventSeed(17, event, "hitsDrift");
+    EXPECT_EQ(seed, TRestEvent::EventSeed(17, event, "hitsDrift"));
     EXPECT_NE(seed, 0u);
-    EXPECT_NE(seed, TRestEvent::EventSeed(17, other));
-    EXPECT_NE(seed, TRestEvent::EventSeed(18, event));
+    EXPECT_NE(seed, TRestEvent::EventSeed(17, other, "hitsDrift"));
+    EXPECT_NE(seed, TRestEvent::EventSeed(18, event, "hitsDrift"));
+    EXPECT_NE(seed, TRestEvent::EventSeed(17, event, "hitsSmearing"));
 }
 
 TEST(DetectorSignalEvent, AddRemoveAndAccess) {
@@ -575,6 +578,59 @@ TEST(DetectorReadout, ExportAndImportWithManager) {
 
     std::string missing = "other";
     EXPECT_THROW(manager.SelectReadout(missing, "test"), std::runtime_error);
+}
+
+TEST(DetectorReadout, PositionToChannelFromSeveralThreads) {
+    // One readout shared by the threads (as the threads of restManager share the metadata of the main
+    // manager), the channels of positions and the positions of channels looked up at the same time: TGeo
+    // uses the navigator of gGeoManager (TGeoShapeAssembly::Contains, cd), so each lookup takes the lock of
+    // the geometries (GeometryLock)
+    ROOT::EnableThreadSafety();
+    const std::string fileName = std::string(TESTS_WORK_DIR) + "/detector_test_readout_threads.root";
+    {
+        const auto readout = BuildReadout();
+        std::unique_ptr<TFile> file(TFile::Open(fileName.c_str(), "RECREATE"));
+        ASSERT_TRUE(file && !file->IsZombie());
+        ASSERT_TRUE(readout->Export(file.get(), "mmTest", "nominal"));
+    }
+    TRestDetectorReadoutManager manager("readouts",
+                                        YAML::Load("readouts:\n  - {instanceName: mmTest, decodingName: "
+                                                   "nominal, inputFileName: \"" +
+                                                   fileName + "\"}\n"));
+    manager.LoadReadout();
+    ASSERT_TRUE(manager.HasReadout("mmTest"));
+    const TRestDetectorReadout* readout = manager.GetReadout("mmTest");
+    // The positions of the channels from one thread: the volumes in the geometry (cd and current matrix, as
+    // the GDML readouts; TRestMicromegasReadout gives the nominal strip positions, without geometry)
+    const auto position = [readout](int daqID) {
+        return readout->TRestDetectorReadout::GetPositionFromChannel(daqID);
+    };
+    std::vector<ROOT::Math::XYZVector> positions;
+    for (int n = 0; n < kNChannels; n++) {
+        positions.push_back(position(XStrip(n)));
+        positions.push_back(position(YStrip(n)));
+    }
+    for (const auto& p : positions) ASSERT_FALSE(std::isnan(p.X()) || std::isnan(p.Y()) || std::isnan(p.Z()));
+
+    constexpr int kThreads = 8;
+    std::vector<int> wrong(kThreads, 0);
+    std::vector<std::thread> threads;
+    for (int t = 0; t < kThreads; t++) {
+        threads.emplace_back([readout, &position, &positions, &wrong, t] {
+            for (int repeat = 0; repeat < 50; repeat++) {
+                for (int n = 0; n < kNChannels; n++) {
+                    const auto x = XStripPixel(n, (repeat + t) % kNChannels);
+                    if (readout->GetChannelFromPosition(x.X(), x.Y(), x.Z()) != XStrip(n)) wrong[t]++;
+                    const auto y = YStripPixel(n, (repeat + t) % kNChannels);
+                    if (readout->GetChannelFromPosition(y.X(), y.Y(), y.Z()) != YStrip(n)) wrong[t]++;
+                    if (position(XStrip(n)) != positions[2 * n]) wrong[t]++;
+                    if (position(YStrip(n)) != positions[2 * n + 1]) wrong[t]++;
+                }
+            }
+        });
+    }
+    for (auto& thread : threads) thread.join();
+    for (int t = 0; t < kThreads; t++) EXPECT_EQ(wrong[t], 0) << "thread " << t;
 }
 
 TEST(DetectorReadout, AddDecodingToAFile) {

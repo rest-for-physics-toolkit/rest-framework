@@ -271,16 +271,21 @@ void TRestGDMLReadout::BuildGeometry() {
 }
 
 ROOT::Math::XYZVector TRestGDMLReadout::GetReadoutPosition(int daqID) const {
-    if (fReadoutPositions.empty() && fGeoManager) {
-        // Origin of each readout volume in the global frame
-        for (const auto& [physicalID, path] : fPhysicalIDToReadoutPath) {
-            if (!fGeoManager->cd(path.c_str())) continue;
-            const TGeoMatrix* matrix = fGeoManager->GetCurrentMatrix();
-            if (!matrix) continue;
-            const double local[3] = {0, 0, 0};
-            double global[3] = {0, 0, 0};
-            matrix->LocalToMaster(local, global);
-            fReadoutPositions[physicalID] = {global[0], global[1], global[2]};
+    // Filled once, at the first call, with the lock of the geometries (the threads of restManager share the
+    // readout); afterwards it is only read
+    if (fGeoManager) {
+        const GeometryLock lock(fGeoManager);
+        if (fReadoutPositions.empty()) {
+            // Origin of each readout volume in the global frame
+            for (const auto& [physicalID, path] : fPhysicalIDToReadoutPath) {
+                if (!fGeoManager->cd(path.c_str())) continue;
+                const TGeoMatrix* matrix = fGeoManager->GetCurrentMatrix();
+                if (!matrix) continue;
+                const double local[3] = {0, 0, 0};
+                double global[3] = {0, 0, 0};
+                matrix->LocalToMaster(local, global);
+                fReadoutPositions[physicalID] = {global[0], global[1], global[2]};
+            }
         }
     }
     const auto it = fReadoutPositions.find(GetPhysicalID(daqID));

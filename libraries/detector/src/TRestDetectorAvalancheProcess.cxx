@@ -41,8 +41,8 @@
 ///
 /// Parameters: amplificationVoltage and gap, or responseFile; medium (empty: the only one with `charge`),
 /// table (""), readout (with a response with the map of the cell; empty: the data readout), seed (0:
-/// random seed; otherwise the generator is re-seeded at each event from the seed and the event and subevent
-/// IDs, TRestEvent::EventSeed, so the result does not depend on the number of threads).
+/// random seed; otherwise the generator is re-seeded at each event from the seed, the process name and the
+/// event and subevent IDs, TRestEvent::EventSeed, so the result does not depend on the number of threads).
 ///
 /// Example:
 ///
@@ -269,7 +269,7 @@ bool TRestDetectorAvalancheProcess::ProcessEvent(const TRestEvent& input, TRestE
 
     outputEvent->Initialize();
     outputEvent->SetEventInfo(inputEvent);
-    if (fSeed != 0) fRandom.SetSeed(TRestEvent::EventSeed(fSeed, *inputEvent));
+    if (fSeed != 0) fRandom.SetSeed(TRestEvent::EventSeed(fSeed, *inputEvent, GetName()));
 
     const double wValue = fCharge->GetWValue();
     for (size_t n = 0; n < inputEvent->GetNumberOfHits(); n++) {

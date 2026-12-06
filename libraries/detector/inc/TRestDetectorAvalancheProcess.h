@@ -56,7 +56,7 @@ class TRestDetectorAvalancheProcess : public TRestEventProcess {
     /// with a response with the map of the cell. It can be omitted if the manager contains a single readout.
     std::string fReadoutName = "";
     /// Seed of the random generator (0: random seed). Otherwise the generator is re-seeded at each event
-    /// with TRestEvent::EventSeed (seed, event and subevent IDs): independent of the threads.
+    /// with TRestEvent::EventSeed (seed, process name, event and subevent IDs): independent of the threads.
     unsigned long fSeed = 0;
 
     /// Written with the values used (not inputs): mean gain and Polya parameter at the field (or of the
