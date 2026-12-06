@@ -585,7 +585,12 @@ How each parameter is obtained:
 1. What is written in the configuration always wins.
 2. A parameter not given is taken from the input file name if `inputFormat` has its tag (`[runNumber]`,
    `[runTag]`, `[runInfo.key]`...; each tag matches a part of the name without `_`, directories and extension
-   are ignored). This is needed when the input is not a REST file (e.g. raw data).
+   are ignored). This is needed when the input is not a REST file (e.g. raw data). A name that does not
+   match can have `_` in one text tag (not `[runNumber]` nor `[subRunNumber]`), taken only if a single tag
+   gives a match: `Run[runNumber]_[runTag]_AlphaCAMM_[runType]_[subRunNumber].root` reads
+   `Run00058_OpenLoopRings_AlphaCAMM_241Am_Calibration_001.root` (run type `241Am_Calibration`); with
+   `[experimentName]` instead of `AlphaCAMM` the `_` could be in the tag or in the type, and nothing is taken
+   (a warning). Write the known parts literally.
 3. Otherwise, with `inheritInputRun: true`, from the `TRestRun` of the input file.
 4. `startTime`, `endTime`, `mergedSubRuns` and `runInfo` always come from the input run (the `runInfo` keys of
    the configuration are added to it or replace its values); a process reading raw data sets the times again.

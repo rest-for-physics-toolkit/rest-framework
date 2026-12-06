@@ -630,8 +630,8 @@ std::map<std::string, std::string> TRestRun::ParseInputFormat() const {
     std::map<std::string, std::string> parameters;
     if (fInputFormat.empty() || fInputFileName.empty() || fInputFileName == "Null") return parameters;
 
-    // The pattern of the file name (without directories nor the extension of the file) as a regex: each
-    // [tag] a part without "_", the rest literal
+    // The pattern of the file name (without directories nor the extension of the file): its [tags] and the
+    // literal parts around them (escaped for a regex)
     std::string pattern = std::filesystem::path(fInputFormat).filename().string();
     const std::string extension = std::filesystem::path(fInputFileName).extension().string();
     if (!extension.empty() && pattern.size() > extension.size() &&
@@ -640,7 +640,7 @@ std::map<std::string, std::string> TRestRun::ParseInputFormat() const {
     const std::regex bracketRe(R"(\[([\w.]+)\])");
     const std::regex special(R"([.^$|()\[\]{}*+?\\])");
     std::vector<std::string> tags;
-    std::string regexStr;
+    std::vector<std::string> literals;  // literals[i] before tags[i], the last one after the last tag
     std::string rest = pattern;
     std::smatch m;
     while (std::regex_search(rest, m, bracketRe)) {
@@ -652,16 +652,47 @@ std::map<std::string, std::string> TRestRun::ParseInputFormat() const {
                                      "runTag, runDescription, experimentName) nor runInfo.key");
         }
         tags.push_back(tag);
-        regexStr += std::regex_replace(m.prefix().str(), special, R"(\$&)") + "([^_]+)";
+        literals.push_back(std::regex_replace(m.prefix().str(), special, R"(\$&)"));
         rest = m.suffix().str();
     }
-    regexStr += std::regex_replace(rest, special, R"(\$&)");
+    literals.push_back(std::regex_replace(rest, special, R"(\$&)"));
+
+    // The regex with each [tag] a part without "_", except the tag `withUnderscore` (an index of tags), any
+    // text
+    const auto buildRegex = [&tags, &literals](size_t withUnderscore) {
+        std::string regexStr;
+        for (size_t i = 0; i < tags.size(); ++i)
+            regexStr += literals[i] + (i == withUnderscore ? "(.+)" : "([^_]+)");
+        return std::regex(regexStr + literals.back());
+    };
 
     const std::string filenameBase = std::filesystem::path(fInputFileName).stem().string();
     std::smatch matches;
-    // Not an error: the input file can have another name (e.g. a tag with "_"), the parameters keep their
-    // values
-    if (!std::regex_match(filenameBase, matches, std::regex(regexStr))) {
+    bool matched = std::regex_match(filenameBase, matches, buildRegex(tags.size()));
+    // A name with "_" in a text tag (e.g. a run type 241Am_Calibration): the tags tried one by one with
+    // "_", taken only if one of them matches (otherwise the split is ambiguous: literal parts in inputFormat,
+    // e.g. the experiment name, remove it). The run numbers have no "_"
+    if (!matched) {
+        size_t nMatches = 0;
+        for (size_t i = 0; i < tags.size(); ++i) {
+            if (tags[i] == "runNumber" || tags[i] == "subRunNumber") continue;
+            std::smatch candidate;
+            if (std::regex_match(filenameBase, candidate, buildRegex(i))) {
+                ++nMatches;
+                matches = candidate;
+            }
+        }
+        matched = nMatches == 1;
+        if (nMatches > 1) {
+            RESTWarning << "TRestRun: the input " << fInputFileName << " matches the inputFormat \""
+                        << fInputFormat << "\" in several ways (\"_\" in more than one of its parts): "
+                        << "no run parameters taken from its name (write the known parts literally)"
+                        << RESTendl;
+            return parameters;
+        }
+    }
+    // Not an error: the input file can have another name, the parameters keep their values
+    if (!matched) {
         RESTWarning << "TRestRun: the input " << fInputFileName << " does not match the inputFormat \""
                     << fInputFormat << "\": no run parameters taken from its name" << RESTendl;
         return parameters;

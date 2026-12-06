@@ -6,6 +6,9 @@ releases); the notes of the GitHub release list its pull requests.
 
 ## Unreleased
 
+- TRestRun `inputFormat`: a name that does not match can have `_` in one text tag (not the run numbers),
+  taken if only one tag gives a match (e.g. a run type `241Am_Calibration`). Before, the parameters of such
+  a name were not read (run -1, output names repeated for every run).
 - Viewers: the drawing is tested in batch mode (no display), the DrawEvent of the raw, detector signal,
   hits, Geant4 and track events, TRestHits::DrawGraphs/DrawHistograms and TRestEventViewer. The logic of the
   windows is taken out of them to be tested: TRestRawPulsesViewer::DrawASICs (the signals by ASIC in any

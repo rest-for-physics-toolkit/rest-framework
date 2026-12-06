@@ -91,6 +91,25 @@ TEST(Run, ParametersFromInputFileName) {
     EXPECT_EQ(parameters.at("runNumber"), "00042");
     EXPECT_EQ(parameters.at("runInfo.meshVoltage"), "350");
 
+    // "_" in one text parameter: taken when only one of them gives a match
+    const fs::path underscore = dir / "Run00058_OpenLoopRings_AlphaCAMM_241Am_Calibration_002.dat";
+    TestUtils::WriteFile(underscore, "raw data");
+    YAML::Node literal = YAML::Load(
+        "class: TRestRun\n"
+        "inputFormat: \"Run[runNumber]_[runTag]_AlphaCAMM_[runType]_[subRunNumber].dat\"\n");
+    literal["inputFileName"] = underscore.string();
+    TRestRun withUnderscore("run", literal);
+    EXPECT_EQ(withUnderscore.GetRunNumber(), 58);
+    EXPECT_EQ(withUnderscore.GetSubRunNumber(), 2);
+    EXPECT_EQ(withUnderscore.GetRunTag(), "OpenLoopRings");
+    EXPECT_EQ(withUnderscore.GetRunType(), "241Am_Calibration");
+    // Ambiguous ("_" in the tag or in the type): nothing taken
+    YAML::Node ambiguous = YAML::Load(
+        "class: TRestRun\n"
+        "inputFormat: \"Run[runNumber]_[runTag]_[experimentName]_[runType]_[subRunNumber].dat\"\n");
+    ambiguous["inputFileName"] = underscore.string();
+    EXPECT_TRUE(TRestRun("run", ambiguous).ParseInputFormat().empty());
+
     // A [parameter] that is not of the run
     YAML::Node wrong = YAML::Load("class: TRestRun\ninputFormat: \"R[runNumber]_[detector].dat\"\n");
     wrong["inputFileName"] = input.string();

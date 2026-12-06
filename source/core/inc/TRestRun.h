@@ -152,8 +152,10 @@ class TRestRun : public TRestRunInfo {
 
     /// \brief Parameters in the name of the input file, from the [parameter] of inputFormat (its file name,
     /// without directories nor extension; each [parameter] matches a part without "_", the rest is
-    /// literal). Throws if a [parameter] is not a run parameter nor runInfo.key; if the name of the input
-    /// file does not match, a warning is printed and nothing is returned.
+    /// literal; if the name does not match, one text parameter, not a run number, may have "_" when only
+    /// one of them gives a match). Throws if a [parameter] is not a run parameter nor runInfo.key; if the
+    /// name of the input file does not match (or matches in several ways), a warning is printed and nothing
+    /// is returned.
     /// \return Parameter name (e.g. runNumber, runInfo.meshVoltage) and value as written in the name.
     std::map<std::string, std::string> ParseInputFormat() const;
 
