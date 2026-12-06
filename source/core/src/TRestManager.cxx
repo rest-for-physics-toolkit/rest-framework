@@ -224,21 +224,26 @@ void TRestManager::RunMultithreaded(unsigned int nThreads) {
     }
 
     // The configuration of the threads: the scalars of the manager and the sections that are their own (the
-    // run, the pipeline, and the cuts, compiled against the analysis tree of each run). The other metadata
-    // (readouts, media...) are those of this manager, shared read only, not created again for each thread
-    const std::set<std::string> threadClasses = {"TRestRun", "TRestEventProcessManager", "TRestCut"};
-    YAML::Node threadTemplate(YAML::NodeType::Map);
-    for (const auto& element : fNode) {
-        const YAML::Node& value = element.second;
-        const bool section = value && value.IsMap();
-        if (section && !(value["class"] && threadClasses.count(value["class"].as<std::string>()) > 0)) {
-            continue;
-        }
-        threadTemplate[element.first.as<std::string>()] = YAML::Clone(value);
-    }
+    // run, the pipeline, and the cuts, compiled against the analysis tree of each run; by type, also derived
+    // classes). The other metadata (readouts, media...) are those of this manager, shared read only, not
+    // created again for each thread. The sections are named as their metadata (CreateChildMetadata)
+    std::set<std::string> threadSections;
     std::vector<TRestMetadata*> sharedMetadata;
     for (const auto& meta : fMetaObjects) {
-        if (threadClasses.count(meta->GetClassName()) == 0) sharedMetadata.push_back(meta.get());
+        const TRestMetadata* object = meta.get();
+        if (dynamic_cast<const TRestRun*>(object) || dynamic_cast<const TRestEventProcessManager*>(object) ||
+            dynamic_cast<const TRestCut*>(object)) {
+            threadSections.insert(meta->GetName());
+        } else {
+            sharedMetadata.push_back(meta.get());
+        }
+    }
+    YAML::Node threadTemplate(YAML::NodeType::Map);
+    for (const auto& element : fNode) {
+        const auto key = element.first.as<std::string>();
+        const YAML::Node& value = element.second;
+        if (value && value.IsMap() && threadSections.count(key) == 0) continue;
+        threadTemplate[key] = YAML::Clone(value);
     }
 
     std::vector<std::string> threadOutputs(nThreads);
@@ -296,16 +301,21 @@ void TRestManager::RunMultithreaded(unsigned int nThreads) {
                 threadPipeline->SetManager(threadManager.get());
                 threadPipeline->Run();
 
+                // Closed and deleted in turns, as created (ROOT keeps global state: writing the last
+                // baskets and the metadata, closing the files, the objects of the processes)
+                const std::lock_guard<std::recursive_mutex> end(TRestTools::GetGeometryMutex());
                 threadEntriesSaved[t] = threadRun->GetEntriesSaved();
                 threadRun->CloseFiles();
+                threadManager.reset();
             } catch (...) {
                 threadErrors[t] = std::current_exception();
                 // The other threads stop at their next entry
                 RequestStop();
             }
-            // Deleted in turns as well (its files and the objects of its processes)
-            const std::lock_guard<std::recursive_mutex> end(TRestTools::GetGeometryMutex());
-            threadManager.reset();
+            if (threadManager) {
+                const std::lock_guard<std::recursive_mutex> end(TRestTools::GetGeometryMutex());
+                threadManager.reset();
+            }
         });
     }
 
