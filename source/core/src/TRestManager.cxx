@@ -242,7 +242,7 @@ void TRestManager::RunMultithreaded(unsigned int nThreads) {
     for (const auto& element : fNode) {
         const auto key = element.first.as<std::string>();
         const YAML::Node& value = element.second;
-if (value && value.IsMap() && threadSections.count(key) == 0 &&
+        if (value && value.IsMap() && threadSections.count(key) == 0 &&
             (!value["name"] || threadSections.count(value["name"].as<std::string>()) == 0))
             continue;
         threadTemplate[key] = YAML::Clone(value);
