@@ -42,6 +42,7 @@
 #include <TRestManager.h>
 #include <TRestMicromegasReadout.h>
 #include <TRestRun.h>
+#include <TRestTools.h>
 #include <TTree.h>
 #include <gtest/gtest.h>
 #include <yaml-cpp/yaml.h>
@@ -54,9 +55,11 @@
 #include <limits>
 #include <map>
 #include <memory>
+#include <mutex>
 #include <set>
 #include <stdexcept>
 #include <string>
+#include <thread>
 #include <vector>
 
 using ROOT::Math::XYZVector;
@@ -575,6 +578,57 @@ TEST(DetectorReadout, ExportAndImportWithManager) {
 
     std::string missing = "other";
     EXPECT_THROW(manager.SelectReadout(missing, "test"), std::runtime_error);
+}
+
+TEST(DetectorReadout, PositionToChannelFromSeveralThreads) {
+    // Each thread with its copy of the readout (as the threads of restManager), loaded and deleted in turns
+    // (TRestTools::GetGeometryMutex), the positions looked up at the same time: TGeo uses the navigator of
+    // gGeoManager (TGeoShapeAssembly::Contains), shared by the threads
+    ROOT::EnableThreadSafety();
+    const std::string fileName = std::string(TESTS_WORK_DIR) + "/detector_test_readout_threads.root";
+    {
+        const auto readout = BuildReadout();
+        std::unique_ptr<TFile> file(TFile::Open(fileName.c_str(), "RECREATE"));
+        ASSERT_TRUE(file && !file->IsZombie());
+        ASSERT_TRUE(readout->Export(file.get(), "mmTest", "nominal"));
+    }
+    const YAML::Node node = YAML::Load(
+        "readouts:\n  - {instanceName: mmTest, decodingName: nominal, "
+        "inputFileName: \"" +
+        fileName + "\"}\n");
+
+    constexpr int kThreads = 8;
+    std::vector<std::unique_ptr<TRestDetectorReadoutManager>> managers(kThreads);
+    std::vector<int> wrong(kThreads, 0);
+    std::vector<std::thread> threads;
+    for (int t = 0; t < kThreads; t++) {
+        threads.emplace_back([&managers, &wrong, &node, t] {
+            {
+                const std::lock_guard<std::recursive_mutex> setup(TRestTools::GetGeometryMutex());
+                managers[t] = std::make_unique<TRestDetectorReadoutManager>("readouts", node);
+                managers[t]->LoadReadout();
+            }
+            const TRestDetectorReadout* readout =
+                managers[t]->HasReadout("mmTest") ? managers[t]->GetReadout("mmTest") : nullptr;
+            if (!readout) {
+                wrong[t] = -1;
+                return;
+            }
+            for (int repeat = 0; repeat < 50; repeat++) {
+                for (int n = 0; n < kNChannels; n++) {
+                    const auto x = XStripPixel(n, repeat % kNChannels);
+                    if (readout->GetChannelFromPosition(x.X(), x.Y(), x.Z()) != XStrip(n)) wrong[t]++;
+                    const auto y = YStripPixel(n, repeat % kNChannels);
+                    if (readout->GetChannelFromPosition(y.X(), y.Y(), y.Z()) != YStrip(n)) wrong[t]++;
+                }
+            }
+        });
+    }
+    for (auto& thread : threads) thread.join();
+    for (int t = 0; t < kThreads; t++) EXPECT_EQ(wrong[t], 0) << "thread " << t;
+
+    const std::lock_guard<std::recursive_mutex> end(TRestTools::GetGeometryMutex());
+    managers.clear();
 }
 
 TEST(DetectorReadout, AddDecodingToAFile) {

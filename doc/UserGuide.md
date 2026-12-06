@@ -527,6 +527,12 @@ are merged in order into the output file and removed. The result has the same en
 a single-thread processing (with fixed seeds, the same values). With a process that reads an external file
 (no input event) the pipeline runs single-thread, with a warning.
 
+The copies are set up in turns, before their event loops: their metadata (readouts, media, geometries) and
+the initialization of their processes (response files of the drift, the avalanche, the light...), since ROOT
+and TGeo keep global state (`gGeoManager`); they are also deleted in turns. During the event loop the
+readouts look up the channel of a position one thread at a time (TGeo navigates with the navigator of
+`gGeoManager`); the rest of the processing runs in parallel.
+
 SIGINT (CTRL-C), SIGTERM, SIGHUP and SIGQUIT stop the processing cleanly: the entries processed are written.
 
 ## 5. TRestRun and the REST file

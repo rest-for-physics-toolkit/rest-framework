@@ -11,6 +11,7 @@
 #include <algorithm>
 #include <fstream>
 #include <iostream>
+#include <mutex>
 #include <sstream>
 
 #include "TDirectory.h"
@@ -27,6 +28,25 @@ namespace {
 const char* kReadoutsDir = "Readouts";
 const char* kGeometryKey = "Geometry";
 const char* kDecodingsDir = "Decodings";
+
+/// \brief Navigation of a readout geometry (FindNode and the current node): TGeo uses the navigator of
+/// gGeoManager (TGeoShapeAssembly::Contains, the top volume is an assembly), so gGeoManager is the geometry
+/// navigated, with the lock of the geometries (TRestTools::GetGeometryMutex), as long as the object lives:
+/// the threads of restManager share gGeoManager, each one with the copies of its readouts.
+class NavigationScope {
+   public:
+    explicit NavigationScope(TGeoManager* geometry)
+        : fLock(TRestTools::GetGeometryMutex()), fPrevious(gGeoManager) {
+        gGeoManager = geometry;
+    }
+    ~NavigationScope() { gGeoManager = fPrevious; }
+    NavigationScope(const NavigationScope&) = delete;
+    NavigationScope& operator=(const NavigationScope&) = delete;
+
+   private:
+    std::lock_guard<std::recursive_mutex> fLock;
+    TGeoManager* fPrevious;
+};
 
 /// \brief Returns parent/name, or nullptr if missing.
 TDirectory* GetSubDirectory(TDirectory* parent, const char* name) {
@@ -409,6 +429,7 @@ std::pair<ROOT::Math::XYZVector, ROOT::Math::XYZVector> TRestDetectorReadout::Ge
 int TRestDetectorReadout::GetChannelFromPosition(double x, double y, double z) const {
     if (!fGeoManager || fPhysicalToDAQMap.empty()) return -1;
 
+    const NavigationScope navigation(fGeoManager);
     TGeoNode* node = fGeoManager->FindNode(x, y, z);
     if (!node || node == fGeoManager->GetTopNode()) return -1;
     return CurrentNodeChannel(node);
@@ -434,6 +455,7 @@ bool TRestDetectorReadout::GetPixelPosition(const ROOT::Math::XYZVector& positio
                                             PixelPosition& pixel) const {
     pixel = PixelPosition();
     if (!fGeoManager) return false;
+    const NavigationScope navigation(fGeoManager);
     TGeoNode* node = fGeoManager->FindNode(position.X(), position.Y(), position.Z());
     if (!node || node == fGeoManager->GetTopNode()) return false;
     const auto* box = dynamic_cast<const TGeoBBox*>(node->GetVolume()->GetShape());

@@ -4,6 +4,7 @@
 #include <chrono>
 #include <cstdio>
 #include <limits>
+#include <mutex>
 #include <set>
 #include <stdexcept>
 
@@ -129,6 +130,11 @@ void TRestEventProcessManager::Run() {
     if (fProcessChain.empty()) {
         return;
     }
+
+    // The setup (output file, processes initialized: readouts, geometries, response files of the drift, the
+    // avalanche, the light...) with the lock of the geometries, released before the event loop: the threads
+    // of restManager (TRestManager::RunMultithreaded) are set up in turns, ROOT and TGeo keep global state
+    std::unique_lock<std::recursive_mutex> setupLock(TRestTools::GetGeometryMutex());
 
     // Without inputAnalysisStorage the output analysis tree does not copy the observables of the input
     fRunInfo->SetInputAnalysisStorage(fInputAnalysisStorage);
@@ -268,6 +274,8 @@ void TRestEventProcessManager::Run() {
         else
             RESTProgress.Reset(loopEnd - loopStart);
     }
+
+    setupLock.unlock();
 
     long long acceptedCount = 0;
     long long rejectedCount = 0;

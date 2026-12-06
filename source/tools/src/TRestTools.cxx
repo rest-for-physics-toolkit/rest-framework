@@ -238,8 +238,9 @@ bool TRestTools::isDataSet(const std::string& filename) {
 
 namespace {
 /// Reading a TGeoManager deletes gGeoManager (TGeoManager::Init) and makes it the current one: the readings
-/// are serialized and gGeoManager is kept
-std::mutex gGeometryMutex;
+/// are serialized and gGeoManager is kept. Recursive: also held around the navigation of a geometry and the
+/// setup of the threads of restManager (GetGeometryMutex), which read geometries
+std::recursive_mutex gGeometryMutex;
 
 /// Reads the geometry with gGeoManager kept (it becomes the geometry read only if there was none); the
 /// caller holds gGeometryMutex
@@ -288,7 +289,7 @@ void TRestTools::CopyDirectory(TDirectory* source, TDirectory* target) {
         if (type->InheritsFrom(TGeoManager::Class())) {
             // Reading a geometry deletes gGeoManager (TGeoManager::Init) and makes it the current one: read
             // and deleted with the geometry lock, gGeoManager and gGeoIdentity kept
-            std::lock_guard<std::mutex> lock(gGeometryMutex);
+            std::lock_guard<std::recursive_mutex> lock(gGeometryMutex);
             TGeoManager* currentGeometry = gGeoManager;
             TGeoIdentity* currentIdentity = gGeoIdentity;
             gGeoManager = nullptr;
@@ -349,7 +350,7 @@ TGeoManager* TRestTools::ReadGeometry(TDirectory* folder, const std::string& key
     static std::map<std::string, TGeoManager*> geometries;
     // The path includes the file name (file.root:/folder)
     const std::string id = std::string(folder->GetPath()) + "/" + key;
-    std::lock_guard<std::mutex> lock(gGeometryMutex);
+    std::lock_guard<std::recursive_mutex> lock(gGeometryMutex);
     const auto it = geometries.find(id);
     if (it != geometries.end()) return it->second;
     TGeoManager* geometry = ReadGeometryLocked(folder, key);
@@ -359,7 +360,7 @@ TGeoManager* TRestTools::ReadGeometry(TDirectory* folder, const std::string& key
 
 TGeoManager* TRestTools::ReadGeometryCopy(TDirectory* folder, const std::string& key) {
     if (!folder || !folder->GetKey(key.c_str())) return nullptr;
-    std::lock_guard<std::mutex> lock(gGeometryMutex);
+    std::lock_guard<std::recursive_mutex> lock(gGeometryMutex);
     return ReadGeometryLocked(folder, key);
 }
 
@@ -373,9 +374,11 @@ std::string TRestTools::ReadGeometryHash(TDirectory* folder, const std::string& 
     return geometry ? GetGeometryHash(geometry.get()) : "";
 }
 
+std::recursive_mutex& TRestTools::GetGeometryMutex() { return gGeometryMutex; }
+
 void TRestTools::DeleteGeometry(TGeoManager* geometry) {
     if (!geometry) return;
-    std::lock_guard<std::mutex> lock(gGeometryMutex);
+    std::lock_guard<std::recursive_mutex> lock(gGeometryMutex);
     DeleteGeometryLocked(geometry);
 }
 

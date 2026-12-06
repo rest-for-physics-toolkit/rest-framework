@@ -5,6 +5,8 @@
 
 #include <exception>
 #include <filesystem>
+#include <memory>
+#include <mutex>
 #include <stdexcept>
 #include <string_view>
 #include <thread>
@@ -234,6 +236,7 @@ void TRestManager::RunMultithreaded(unsigned int nThreads) {
         if (nullOutput) threadOutputs[t] = baseOutput;
 
         workers.emplace_back([this, t, &ranges, &threadOutputs, &threadEntriesSaved, &threadErrors] {
+            std::unique_ptr<TRestManager> threadManager;
             try {
                 YAML::Node threadManagerNode = YAML::Clone(fNode);
 
@@ -249,11 +252,17 @@ void TRestManager::RunMultithreaded(unsigned int nThreads) {
                 TRestYAMLUtils::OverrideParam(runNode, "outputFileName", threadOutputs[t]);
                 TRestYAMLUtils::OverrideParam(pipeNode, "nThreads", std::string("1"));
 
-                TRestManager threadManager(GetName(), threadManagerNode);
+                {
+                    // The metadata of the threads (readouts, media, geometries, response files) are read in
+                    // turns: ROOT and TGeo keep global state (gGeoManager); the processes are initialized
+                    // in turns too (TRestEventProcessManager::Run)
+                    const std::lock_guard<std::recursive_mutex> setup(TRestTools::GetGeometryMutex());
+                    threadManager = std::make_unique<TRestManager>(GetName(), threadManagerNode);
+                }
 
-                auto* threadRun = threadManager.GetRunInfo();
+                auto* threadRun = threadManager->GetRunInfo();
                 auto* threadPipeline = dynamic_cast<TRestEventProcessManager*>(
-                    threadManager.GetMetadataClass("TRestEventProcessManager"));
+                    threadManager->GetMetadataClass("TRestEventProcessManager"));
                 if (!threadRun || !threadPipeline) {
                     throw std::runtime_error(
                         "TRestManager::RunMultithreaded - cannot retrieve the TRestRun or the "
@@ -261,7 +270,7 @@ void TRestManager::RunMultithreaded(unsigned int nThreads) {
                 }
 
                 threadPipeline->SetEntryRange(ranges[t].first, ranges[t].second);
-                threadPipeline->SetManager(&threadManager);
+                threadPipeline->SetManager(threadManager.get());
                 threadPipeline->Run();
 
                 threadEntriesSaved[t] = threadRun->GetEntriesSaved();
@@ -271,6 +280,9 @@ void TRestManager::RunMultithreaded(unsigned int nThreads) {
                 // The other threads stop at their next entry
                 RequestStop();
             }
+            // Deleted in turns as well (its geometries and files)
+            const std::lock_guard<std::recursive_mutex> end(TRestTools::GetGeometryMutex());
+            threadManager.reset();
         });
     }
 
