@@ -6,6 +6,8 @@
 #include <TEveStraightLineSet.h>
 #include <TEveText.h>
 
+#include <set>
+
 #include "TRestGeant4Event.h"
 #include "TRestGeant4Metadata.h"
 #include "TRestGeant4Track.h"
@@ -44,6 +46,7 @@ TEveLine* TRestGeant4EventViewer::GetHitConnector(int trkID) const {
     return it->second;
 }
 
+namespace {
 struct TrackVisualConfiguration {
     Color_t fColor = kWhite;
     Style_t fLineStyle = 1;
@@ -94,38 +97,6 @@ TrackVisualConfiguration GetTrackVisualConfiguration(const TRestGeant4Track& tra
     return config;
 }
 
-TEveStraightLineSet* GetTrackEveDrawable(const TRestGeant4Track& track, double geomScale) {
-    auto lineSet = new TEveStraightLineSet(
-        TRestTools::Format("ID %d | %s | Created by %s | KE: %s", track.GetTrackID(),
-                           track.GetParticleName().c_str(), track.GetCreatorProcess().c_str(),
-                           REST_Units::FormatAs(track.GetInitialEnergy(), REST_Units::Energy).c_str())
-            .c_str());
-
-    const size_t nHits = track.GetNumberOfHits();
-
-    if (nHits > 1) {
-        for (size_t i = 0; i < nHits - 1; ++i) {
-            const auto posCurrent = track.GetHitPosition(i);
-            const auto posNext = track.GetHitPosition(i + 1);
-
-            lineSet->AddLine(
-                static_cast<float>(geomScale * posCurrent.X()),
-                static_cast<float>(geomScale * posCurrent.Y()),
-                static_cast<float>(geomScale * posCurrent.Z()), static_cast<float>(geomScale * posNext.X()),
-                static_cast<float>(geomScale * posNext.Y()), static_cast<float>(geomScale * posNext.Z()));
-        }
-    }
-
-    const auto config = GetTrackVisualConfiguration(track);
-
-    lineSet->SetMainColor(config.fColor);
-    lineSet->SetLineColor(config.fColor);
-    lineSet->SetLineStyle(config.fLineStyle);
-    lineSet->SetLineWidth(config.fLineWidth);
-
-    return lineSet;
-}
-
 struct HitsVisualConfiguration {
     Color_t fColor = kBlack;
     Style_t fMarkerStyle = 1;
@@ -159,6 +130,67 @@ HitsVisualConfiguration GetHitsVisualConfiguration(const std::string& processNam
     return config;
 }
 
+}  // namespace
+
+TRestGeant4EventViewer::Scene TRestGeant4EventViewer::GetScene(const TRestGeant4Event& event,
+                                                               const TRestGeant4PhysicsInfo& physicsInfo,
+                                                               double geomScale) {
+    Scene scene;
+    std::set<int> drawnTracks;
+    std::map<std::string, size_t> groupOfProcess;
+    const int nTracks = event.GetNumberOfTracks();
+    for (int i = 0; i < nTracks; ++i) {
+        const auto track = event.GetTrack(i);
+        if (track.GetInitialEnergy() < 1.0 || track.GetLength() < 0.1) continue;
+
+        TrackLine line;
+        line.trackID = track.GetTrackID();
+        line.parentID = drawnTracks.count(track.GetParentID()) ? track.GetParentID() : 0;
+        line.title =
+            TRestTools::Format("ID %d | %s | Created by %s | KE: %s", track.GetTrackID(),
+                               track.GetParticleName().c_str(), track.GetCreatorProcess().c_str(),
+                               REST_Units::FormatAs(track.GetInitialEnergy(), REST_Units::Energy).c_str());
+        const auto config = GetTrackVisualConfiguration(track);
+        line.color = config.fColor;
+        line.lineStyle = config.fLineStyle;
+        line.lineWidth = config.fLineWidth;
+
+        for (size_t j = 0; j < track.GetNumberOfHits(); ++j) {
+            const XYZVector position = geomScale * track.GetHitPosition(j);
+            line.points.push_back(position);
+
+            const auto processName = physicsInfo.GetProcessName(track.GetHitProcess(j));
+            auto group = groupOfProcess.find(processName);
+            if (group == groupOfProcess.end()) {
+                HitGroup hits;
+                hits.process = processName;
+                hits.type = physicsInfo.GetProcessType(processName);
+                const auto hitsConfig = GetHitsVisualConfiguration(hits.process, hits.type);
+                hits.color = hitsConfig.fColor;
+                hits.markerStyle = hitsConfig.fMarkerStyle;
+                hits.markerSize = hitsConfig.fMarkerSize;
+                group = groupOfProcess.emplace(processName, scene.hits.size()).first;
+                scene.hits.push_back(hits);
+            }
+            scene.hits[group->second].points.push_back(position);
+        }
+        drawnTracks.insert(line.trackID);
+        scene.tracks.push_back(std::move(line));
+    }
+
+    if (nTracks > 0) {
+        scene.textPosition = event.GetTrack(0).GetInitialPosition();
+        const std::string subID =
+            event.GetSubID() > 0 ? TRestTools::Format(" (SubID: %d)", event.GetSubID()) : "";
+        scene.text = TRestTools::Format("Event ID: %d%s | Primary origin: (%4.2lf, %4.2lf, %4.2lf) mm",
+                                        event.GetID(), subID.c_str(), scene.textPosition.X(),
+                                        scene.textPosition.Y(), scene.textPosition.Z());
+    } else {
+        scene.text = TRestTools::Format("Event ID: %d | No tracks found", event.GetID());
+    }
+    return scene;
+}
+
 void TRestGeant4EventViewer::AddEvent(TRestEvent* event) {
     DeleteCurrentEvent();
 
@@ -170,96 +202,58 @@ void TRestGeant4EventViewer::AddEvent(TRestEvent* event) {
     fG4Event = static_cast<TRestGeant4Event*>(event);
     fEvent = fG4Event;
     fG4Metadata = fG4Event->GetGeant4Metadata();
-
     if (fG4Metadata == nullptr) {
         RESTError << "TRestGeant4EventViewer::AddEvent. No TRestGeant4Metadata found." << RESTendl;
         return;
     }
-
     // The geometry of the simulation (gGeoManager, given by the browser, may be another one, e.g. a readout)
     if (auto* geometry = fG4Metadata->GetGeant4GeometryInfo().GetGeometry()) SetGeometry(geometry);
 
-    const int nTracks = fG4Event->GetNumberOfTracks();
-
-    map<int, TEveStraightLineSet*> linesSet;
-    map<std::string, TEvePointSet*> hitsPoints;
-    map<std::string, TEveElementList*> hitsType;
+    const auto scene = GetScene(*fG4Event, fG4Metadata->GetGeant4PhysicsInfo(), fGeomScale);
 
     auto trackList = new TEveElementList("Tracks");
     gEve->AddElement(trackList);
-
     auto hitsList = new TEveElementList("Hits");
     gEve->AddElement(hitsList);
 
-    const auto& physicsInfo = fG4Metadata->GetGeant4PhysicsInfo();
-
-    for (int i = 0; i < nTracks; ++i) {
-        const auto track = fG4Event->GetTrack(i);
-
-        if (track.GetInitialEnergy() < 1.0 || track.GetLength() < 0.1) {
-            continue;
+    // Each track nested under the line of its parent
+    std::map<int, TEveStraightLineSet*> lines;
+    for (const auto& track : scene.tracks) {
+        auto lineSet = new TEveStraightLineSet(track.title.c_str());
+        for (size_t i = 0; i + 1 < track.points.size(); ++i) {
+            const auto& from = track.points[i];
+            const auto& to = track.points[i + 1];
+            lineSet->AddLine(static_cast<float>(from.X()), static_cast<float>(from.Y()),
+                             static_cast<float>(from.Z()), static_cast<float>(to.X()),
+                             static_cast<float>(to.Y()), static_cast<float>(to.Z()));
         }
-
-        auto line = GetTrackEveDrawable(track, fGeomScale);
-        linesSet[track.GetTrackID()] = line;
-
-        TEveElement* parentLine = trackList;
-
-        if (linesSet.count(track.GetParentID())) {
-            parentLine = linesSet.at(track.GetParentID());
-        }
-
-        gEve->AddElement(line, parentLine);
-
-        const size_t nTrackHits = track.GetNumberOfHits();
-
-        for (size_t j = 0; j < nTrackHits; ++j) {
-            const auto processName = physicsInfo.GetProcessName(track.GetHitProcess(j));
-
-            const auto processType = physicsInfo.GetProcessType(processName);
-
-            const XYZVector position = track.GetHitPosition(j);
-
-            if (hitsType.count(processType) == 0) {
-                hitsType[processType] = new TEveElementList(processType.c_str());
-
-                gEve->AddElement(hitsType[processType], hitsList);
-            }
-
-            if (hitsPoints.count(processName) == 0) {
-                hitsPoints[processName] = new TEvePointSet(processName.c_str());
-
-                auto hitPoints = hitsPoints.at(processName);
-
-                auto hitsVisualConfig = GetHitsVisualConfiguration(processName, processType);
-
-                hitPoints->SetMarkerColor(hitsVisualConfig.fColor);
-                hitPoints->SetMarkerStyle(hitsVisualConfig.fMarkerStyle);
-                hitPoints->SetMarkerSize(hitsVisualConfig.fMarkerSize);
-
-                gEve->AddElement(hitPoints, hitsType[processType]);
-            }
-
-            hitsPoints.at(processName)
-                ->SetNextPoint(fGeomScale * position.X(), fGeomScale * position.Y(),
-                               fGeomScale * position.Z());
-        }
+        lineSet->SetMainColor(track.color);
+        lineSet->SetLineColor(track.color);
+        lineSet->SetLineStyle(track.lineStyle);
+        lineSet->SetLineWidth(track.lineWidth);
+        lines[track.trackID] = lineSet;
+        const auto parent = lines.find(track.parentID);
+        gEve->AddElement(lineSet, track.parentID != 0 && parent != lines.end()
+                                      ? static_cast<TEveElement*>(parent->second)
+                                      : static_cast<TEveElement*>(trackList));
     }
 
-    if (nTracks > 0) {
-        const auto firstTrack = fG4Event->GetTrack(0);
-
-        const XYZVector position = firstTrack.GetInitialPosition();
-
-        const std::string subID =
-            fG4Event->GetSubID() > 0 ? TRestTools::Format(" (SubID: %d)", fG4Event->GetSubID()) : "";
-        AddText(
-            TRestTools::Format("Event ID: %d%s | Primary origin: (%4.2lf, %4.2lf, %4.2lf) mm",
-                               fG4Event->GetID(), subID.c_str(), position.X(), position.Y(), position.Z()),
-            position);
-    } else {
-        AddText(TRestTools::Format("Event ID: %d | No tracks found", fG4Event->GetID()), XYZVector(0, 0, 0));
+    // The hits of each process, in a list per process type
+    std::map<std::string, TEveElementList*> hitsType;
+    for (const auto& group : scene.hits) {
+        if (hitsType.count(group.type) == 0) {
+            hitsType[group.type] = new TEveElementList(group.type.c_str());
+            gEve->AddElement(hitsType[group.type], hitsList);
+        }
+        auto hitPoints = new TEvePointSet(group.process.c_str());
+        hitPoints->SetMarkerColor(group.color);
+        hitPoints->SetMarkerStyle(group.markerStyle);
+        hitPoints->SetMarkerSize(group.markerSize);
+        for (const auto& point : group.points) hitPoints->SetNextPoint(point.X(), point.Y(), point.Z());
+        gEve->AddElement(hitPoints, hitsType[group.type]);
     }
+
+    AddText(scene.text, scene.textPosition);
 
     Update();
 }

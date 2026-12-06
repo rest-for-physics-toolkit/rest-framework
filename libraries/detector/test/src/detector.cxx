@@ -1,13 +1,20 @@
 /// Unit tests of the detector library (GoogleTest, BUILD_TESTING): the hits and signal events, a Micromegas
 /// readout built in memory (with a decoding file written in the work directory) and its export/import, a
 /// GDML readout of a small geometry, the medium with fixed transport parameters or a gain table, a drift
-/// response built by hand, and the hits and signal processes fed with events built by hand.
+/// response built by hand, and the hits and signal processes fed with events built by hand. The events are
+/// also drawn (DrawEvent) in a canvas in batch mode.
 /// The processes that need a readout or a medium get them from a TRestManager created from a YAML string,
 /// with the readout added to its TRestDetectorReadoutManager; the observables are read from an in-memory
 /// analysis tree given to the process through a TRestRun.
 
+#include <TCanvas.h>
 #include <TFile.h>
+#include <TGraph.h>
+#include <TH1.h>
+#include <TMultiGraph.h>
 #include <TObjString.h>
+#include <TPad.h>
+#include <TPolyMarker3D.h>
 #include <TROOT.h>
 #include <TRandom3.h>
 #include <TRestDataSet.h>
@@ -314,6 +321,117 @@ TEST(DetectorSignalEvent, SignalOperations) {
 
     const TGraph graph = second.GetGraph();
     EXPECT_EQ(graph.GetN(), 2);
+}
+
+namespace {
+
+/// Canvas in batch mode (no display) where the events draw their pads
+struct BatchCanvas {
+    TCanvas* canvas = nullptr;
+    BatchCanvas() {
+        gROOT->SetBatch(true);
+        canvas = new TCanvas("drawEventTest", "drawEventTest", 800, 600);
+    }
+    ~BatchCanvas() { delete canvas; }
+};
+
+/// Objects of class T drawn in a pad and in its sub-pads, in drawing order
+template <class T>
+std::vector<T*> Drawn(TVirtualPad* pad) {
+    std::vector<T*> objects;
+    for (auto* object : *pad->GetListOfPrimitives()) {
+        if (auto* subPad = dynamic_cast<TVirtualPad*>(object)) {
+            const auto inside = Drawn<T>(subPad);
+            objects.insert(objects.end(), inside.begin(), inside.end());
+        } else if (auto* typed = dynamic_cast<T*>(object)) {
+            objects.push_back(typed);
+        }
+    }
+    return objects;
+}
+
+/// Number of sub-pads of a pad (its divisions)
+size_t NumberOfPads(TVirtualPad* pad) {
+    size_t n = 0;
+    for (auto* object : *pad->GetListOfPrimitives()) n += object->InheritsFrom(TVirtualPad::Class());
+    return n;
+}
+
+}  // namespace
+
+// Drawing in a canvas in batch mode: all the signals in one TMultiGraph
+TEST(DetectorSignalEvent, DrawEvent) {
+    BatchCanvas batch;
+    TRestDetectorSignalEvent event;
+    event.SetID(2);
+    EXPECT_EQ(event.DrawEvent(), nullptr);  // no signals
+
+    event.AddSignal(10, {{0, 1}, {1, 2}, {2, 3}});
+    event.AddSignal(85, {{0, 4}, {1, 5}});
+    TPad* pad = event.DrawEvent();
+    ASSERT_NE(pad, nullptr);
+    EXPECT_EQ(gPad, batch.canvas);  // the current pad is restored
+    const auto graphs = Drawn<TMultiGraph>(pad);
+    ASSERT_EQ(graphs.size(), 1u);
+    EXPECT_STREQ(graphs[0]->GetTitle(), "Event ID 2;Time;Amplitude / Charge");  // with the axis titles
+    ASSERT_EQ(graphs[0]->GetListOfGraphs()->GetSize(), 2);
+    const auto* second = static_cast<TGraph*>(graphs[0]->GetListOfGraphs()->At(1));
+    EXPECT_EQ(second->GetN(), 2);
+    EXPECT_DOUBLE_EQ(second->GetPointY(1), 5);
+    EXPECT_EQ(second->GetLineColor(), 85 % 72 + 1);
+
+    // Drawn again in the same pad, cleared
+    EXPECT_EQ(event.DrawEvent(), pad);
+    EXPECT_EQ(Drawn<TMultiGraph>(pad).size(), 1u);
+}
+
+// Drawing in a canvas in batch mode: one row of pads per option
+TEST(DetectorHitsEvent, DrawEvent) {
+    BatchCanvas batch;
+    TRestDetectorHitsEvent event;
+    event.SetID(4);
+    EXPECT_EQ(event.DrawEvent(), nullptr);  // no hits
+
+    for (int i = 0; i < 4; i++) event.AddHit(i, 1 + i, 2 + i, 1 + i, 0);
+    auto histogram = [](TVirtualPad* pad, const std::string& name) -> TH1* {
+        for (auto* hist : Drawn<TH1>(pad)) {
+            if (hist->GetName() == name) return hist;
+        }
+        return nullptr;
+    };
+
+    // Default hist: the projections, the 3D view and the distributions weighted by energy
+    TPad* pad = event.DrawEvent();
+    ASSERT_NE(pad, nullptr);
+    EXPECT_EQ(gPad, batch.canvas);  // the current pad is restored
+    EXPECT_EQ(NumberOfPads(pad), 1u);
+    ASSERT_NE(histogram(pad, "XZ"), nullptr);
+    EXPECT_DOUBLE_EQ(histogram(pad, "XZ")->Integral(), 10);
+    EXPECT_EQ(histogram(pad, "XYZ")->GetEntries(), 4);
+
+    // Two options, print and an empty one skipped; the graphs of the three projections
+    pad = event.DrawEvent("graph::print:hist(colz)[2]");
+    EXPECT_EQ(NumberOfPads(pad), 2u);
+    EXPECT_EQ(Drawn<TGraph>(pad).size(), 3u);
+    EXPECT_DOUBLE_EQ(histogram(pad, "X")->GetXaxis()->GetBinWidth(1), 2);  // pitch in brackets
+
+    // An unknown option keeps its (empty) row
+    pad = event.DrawEvent("unknown");
+    EXPECT_EQ(NumberOfPads(pad), 1u);
+    EXPECT_TRUE(Drawn<TH1>(pad).empty());
+
+    // markers: the 3D view of the strips as markers, without lines
+    event.Initialize();
+    event.AddHit(0, kNaN, 0, 1, 0, HitType::XZ);
+    event.AddHit(kNaN, 5, 0, 1, 0, HitType::YZ);
+    pad = event.DrawEvent("markers");
+    const auto markers = Drawn<TPolyMarker3D>(pad);
+    ASSERT_EQ(markers.size(), 1u);
+    double x, y, z;
+    markers[0]->GetPoint(0, x, y, z);
+    EXPECT_DOUBLE_EQ(x, 0);
+    EXPECT_DOUBLE_EQ(y, 5);
+    EXPECT_DOUBLE_EQ(z, 0);
 }
 
 // ============================================================================

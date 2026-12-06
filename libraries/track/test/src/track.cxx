@@ -1,8 +1,17 @@
 /// Unit tests of the track library (GoogleTest, BUILD_TESTING): TRestTrackEvent and TRestTrack built by hand,
 /// and the reduction, path minimization, linearization and analysis processes on tracks of known geometry
 /// (straight lines of hits with a known length and direction). The observables are read from an in-memory
-/// analysis tree given to the process through a TRestRun.
+/// analysis tree given to the process through a TRestRun. The event is also drawn (DrawEvent) in a canvas in
+/// batch mode.
 
+#include <TCanvas.h>
+#include <TGraph.h>
+#include <TH1.h>
+#include <TMarker.h>
+#include <TPad.h>
+#include <TPolyLine3D.h>
+#include <TPolyMarker3D.h>
+#include <TROOT.h>
 #include <TRestRun.h>
 #include <TRestTrack.h>
 #include <TRestTrackAnalysisProcess.h>
@@ -569,6 +578,102 @@ TEST(TrackLineAnalysisProcess, Projections) {
 
 // A copied event (copy constructor and assignment) has its own storage: changing the original after the
 // copy does not change the copy (its track views do not point to the storage of the original)
+namespace {
+
+/// Canvas in batch mode (no display) where the events draw their pads
+struct BatchCanvas {
+    TCanvas* canvas = nullptr;
+    BatchCanvas() {
+        gROOT->SetBatch(true);
+        canvas = new TCanvas("drawEventTest", "drawEventTest", 800, 600);
+    }
+    ~BatchCanvas() { delete canvas; }
+};
+
+/// Objects of class T drawn in a pad and in its sub-pads, in drawing order
+template <class T>
+std::vector<T*> Drawn(TVirtualPad* pad) {
+    std::vector<T*> objects;
+    for (auto* object : *pad->GetListOfPrimitives()) {
+        if (auto* subPad = dynamic_cast<TVirtualPad*>(object)) {
+            const auto inside = Drawn<T>(subPad);
+            objects.insert(objects.end(), inside.begin(), inside.end());
+        } else if (auto* typed = dynamic_cast<T*>(object)) {
+            objects.push_back(typed);
+        }
+    }
+    return objects;
+}
+
+/// Number of sub-pads of a pad (its divisions)
+size_t NumberOfPads(TVirtualPad* pad) {
+    size_t n = 0;
+    for (auto* object : *pad->GetListOfPrimitives()) n += object->InheritsFrom(TVirtualPad::Class());
+    return n;
+}
+
+}  // namespace
+
+// Drawing in a canvas in batch mode: one row of pads per option
+TEST(TrackEvent, DrawEvent) {
+    BatchCanvas batch;
+    TRestTrackEvent event;
+    event.SetID(7);
+    EXPECT_EQ(event.DrawEvent(), nullptr);  // no tracks
+
+    AddLine(event, 1, 5, {0, 0, 0}, {1, 1, 1}, Constant);
+    AddLine(event, 2, 5, {10, 0, 0}, {0, 1, 2}, [](int i) { return 1. + i; });
+
+    // Default tracks: the XZ, YZ and XY projections and the 3D view, a marker per hit and a line per track
+    TPad* pad = event.DrawEvent();
+    ASSERT_NE(pad, nullptr);
+    EXPECT_EQ(gPad, batch.canvas);  // the current pad is restored
+    ASSERT_EQ(NumberOfPads(pad), 1u);
+    EXPECT_EQ(NumberOfPads(pad->GetPad(1)), 4u);
+    const auto markers = Drawn<TMarker>(pad);
+    ASSERT_EQ(markers.size(), 30u);
+    EXPECT_EQ(markers.front()->GetMarkerColor(), 2);  // a colour per track
+    EXPECT_EQ(markers.back()->GetMarkerColor(), 3);
+    EXPECT_EQ(Drawn<TGraph>(pad).size(), 6u);
+    EXPECT_EQ(Drawn<TPolyMarker3D>(pad).size(), 10u);
+    EXPECT_EQ(Drawn<TPolyLine3D>(pad).size(), 2u);
+
+    // tracks and hits: the hits of all the tracks as histograms weighted by energy (5 + 15)
+    pad = event.DrawEvent("tracks:print:hits(colz)");
+    EXPECT_EQ(NumberOfPads(pad), 2u);
+    TH1* xz = nullptr;
+    for (auto* hist : Drawn<TH1>(pad->GetPad(2))) {
+        if (std::string(hist->GetName()) == "XZ") xz = hist;
+    }
+    ASSERT_NE(xz, nullptr);
+    EXPECT_DOUBLE_EQ(xz->Integral(), 20);
+
+    // An unknown option keeps its (empty) row
+    pad = event.DrawEvent("unknown");
+    EXPECT_EQ(NumberOfPads(pad), 1u);
+    EXPECT_TRUE(Drawn<TMarker>(pad).empty());
+
+    // Strips: only the XZ and YZ projections, no 3D view
+    event.Initialize();
+    AddLine(event, 1, 5, {0, 0, 0}, {1, 0, 1}, Constant, HitType::XZ);
+    AddLine(event, 2, 5, {0, 0, 0}, {0, 1, 1}, Constant, HitType::YZ);
+    pad = event.DrawEvent();
+    EXPECT_EQ(NumberOfPads(pad->GetPad(1)), 2u);
+    EXPECT_EQ(Drawn<TMarker>(pad).size(), 10u);
+    EXPECT_EQ(Drawn<TGraph>(pad).size(), 2u);
+    EXPECT_TRUE(Drawn<TPolyMarker3D>(pad).empty());
+
+    // 1D hits: the energy against the defined coordinate
+    event.Initialize();
+    AddLine(event, 1, 5, {0, 0, 0}, {1, 0, 0}, Constant, HitType::X);
+    pad = event.DrawEvent();
+    EXPECT_EQ(NumberOfPads(pad->GetPad(1)), 1u);
+    EXPECT_EQ(Drawn<TMarker>(pad).size(), 5u);
+    const auto frames = Drawn<TH1>(pad);
+    ASSERT_EQ(frames.size(), 1u);
+    EXPECT_STREQ(frames[0]->GetYaxis()->GetTitle(), "Energy");
+}
+
 TEST(TrackEvent, CopyHasItsOwnStorage) {
     TRestTrackEvent original;
     original.AddTrack(1, 0);

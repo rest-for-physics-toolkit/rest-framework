@@ -6,6 +6,15 @@ releases); the notes of the GitHub release list its pull requests.
 
 ## Unreleased
 
+- Viewers: the drawing is tested in batch mode (no display), the DrawEvent of the raw, detector signal,
+  hits, Geant4 and track events, TRestHits::DrawGraphs/DrawHistograms and TRestEventViewer. The logic of the
+  windows is taken out of them to be tested: TRestRawPulsesViewer::DrawASICs (the signals by ASIC in any
+  pad), TRestGeant4EventViewer::GetScene (the tracks and hits drawn, without TEve) and the new class
+  TRestDAQMonitor (connectors), the histograms of TRestDAQViewer without GUI.
+- TRestDAQViewer: a configuration that is not valid keeps the previous one. Before, an error in the
+  spectrum binning of a readout (`spectrumMax_<readout>` <= `spectrumMin_<readout>`) came after the readouts
+  were replaced, and the views kept pointing to the deleted ones.
+
 - TRestDataSetLogOdds: each term is −log(p / w), minus the logarithm of the probability density (w the bin
   width), instead of log(1 − p) − log(p): the values do not depend on the bin width (p = 1, a single bin,
   gave −1000). `nBins` is optional: without it the bins are computed from the reference entries in the
