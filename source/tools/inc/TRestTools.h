@@ -75,10 +75,10 @@ std::string ReadGeometryHash(TDirectory* folder, const std::string& key = "Geome
 /// nullptr does nothing. Use it instead of `delete` (or a std::unique_ptr) for any TGeoManager.
 void DeleteGeometry(TGeoManager* geometry);
 /// \brief The lock of the geometries (recursive), held by ReadGeometry, ReadGeometryCopy and DeleteGeometry.
-/// Also to be held around the navigation of a geometry (FindNode...): TGeo uses the navigator of gGeoManager
-/// (e.g. TGeoShapeAssembly::Contains), which must be the geometry navigated and is shared by the threads;
-/// and by restManager around the setup of each thread (its run, its processes and their initialization,
-/// which reads response files) and its end.
+/// Also to be held around the navigation of a geometry (FindNode, cd...): TGeo uses the navigator of
+/// gGeoManager (e.g. TGeoShapeAssembly::Contains), which must be the geometry navigated and is shared by the
+/// threads; and by restManager around the setup of each thread (its run, its processes and their
+/// initialization, which reads response files) and its end.
 std::recursive_mutex& GetGeometryMutex();
 /// \brief Local copy of a URL (curl), cached in $REST_HOME/.rest/download (or $HOME) and reused if it is
 /// already there; throws if it cannot be downloaded or if the URL has characters that are not safe in a

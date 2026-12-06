@@ -377,16 +377,17 @@ class TRestDetectorReadout : public TRestMetadata {
     TGeoManager* GetGeoManager() const { return fGeoManager; }
 
    protected:
-    /// \brief Navigation of a readout geometry (FindNode, cd and the current node) while the object lives:
-    /// TGeo uses the navigator of gGeoManager (TGeoShapeAssembly::Contains, the top volume is an assembly),
-    /// so gGeoManager is the geometry navigated, with the lock of the geometries
-    /// (TRestTools::GetGeometryMutex): the threads of restManager share the readouts and gGeoManager.
-    class NavigationScope {
+    /// \brief Lock of a readout geometry while the object lives: the lock of the geometries
+    /// (TRestTools::GetGeometryMutex) taken and gGeoManager set to the geometry (restored at the end).
+    /// Every method that navigates or iterates the geometry (FindNode, cd, the current node or matrix,
+    /// TGeoIterator) takes it: TGeo uses the navigator of gGeoManager (TGeoShapeAssembly::Contains, the top
+    /// volume is an assembly), and the threads of restManager share the readouts and gGeoManager.
+    class GeometryLock {
        public:
-        explicit NavigationScope(TGeoManager* geometry);
-        ~NavigationScope();
-        NavigationScope(const NavigationScope&) = delete;
-        NavigationScope& operator=(const NavigationScope&) = delete;
+        explicit GeometryLock(TGeoManager* geometry);
+        ~GeometryLock();
+        GeometryLock(const GeometryLock&) = delete;
+        GeometryLock& operator=(const GeometryLock&) = delete;
 
        private:
         std::lock_guard<std::recursive_mutex> fLock;

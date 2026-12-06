@@ -582,8 +582,9 @@ TEST(DetectorReadout, ExportAndImportWithManager) {
 
 TEST(DetectorReadout, PositionToChannelFromSeveralThreads) {
     // One readout shared by the threads (as the threads of restManager share the metadata of the main
-    // manager), the positions looked up at the same time: TGeo uses the navigator of gGeoManager
-    // (TGeoShapeAssembly::Contains), so each lookup takes the lock of the geometries (NavigationScope)
+    // manager), the channels of positions and the positions of channels looked up at the same time: TGeo
+    // uses the navigator of gGeoManager (TGeoShapeAssembly::Contains, cd), so each lookup takes the lock of
+    // the geometries (GeometryLock)
     ROOT::EnableThreadSafety();
     const std::string fileName = std::string(TESTS_WORK_DIR) + "/detector_test_readout_threads.root";
     {
@@ -599,18 +600,31 @@ TEST(DetectorReadout, PositionToChannelFromSeveralThreads) {
     manager.LoadReadout();
     ASSERT_TRUE(manager.HasReadout("mmTest"));
     const TRestDetectorReadout* readout = manager.GetReadout("mmTest");
+    // The positions of the channels from one thread: the volumes in the geometry (cd and current matrix, as
+    // the GDML readouts; TRestMicromegasReadout gives the nominal strip positions, without geometry)
+    const auto position = [readout](int daqID) {
+        return readout->TRestDetectorReadout::GetPositionFromChannel(daqID);
+    };
+    std::vector<ROOT::Math::XYZVector> positions;
+    for (int n = 0; n < kNChannels; n++) {
+        positions.push_back(position(XStrip(n)));
+        positions.push_back(position(YStrip(n)));
+    }
+    for (const auto& p : positions) ASSERT_FALSE(std::isnan(p.X()) || std::isnan(p.Y()) || std::isnan(p.Z()));
 
     constexpr int kThreads = 8;
     std::vector<int> wrong(kThreads, 0);
     std::vector<std::thread> threads;
     for (int t = 0; t < kThreads; t++) {
-        threads.emplace_back([readout, &wrong, t] {
+        threads.emplace_back([readout, &position, &positions, &wrong, t] {
             for (int repeat = 0; repeat < 50; repeat++) {
                 for (int n = 0; n < kNChannels; n++) {
                     const auto x = XStripPixel(n, (repeat + t) % kNChannels);
                     if (readout->GetChannelFromPosition(x.X(), x.Y(), x.Z()) != XStrip(n)) wrong[t]++;
                     const auto y = YStripPixel(n, (repeat + t) % kNChannels);
                     if (readout->GetChannelFromPosition(y.X(), y.Y(), y.Z()) != YStrip(n)) wrong[t]++;
+                    if (position(XStrip(n)) != positions[2 * n]) wrong[t]++;
+                    if (position(YStrip(n)) != positions[2 * n + 1]) wrong[t]++;
                 }
             }
         });

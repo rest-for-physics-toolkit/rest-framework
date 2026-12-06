@@ -274,7 +274,7 @@ ROOT::Math::XYZVector TRestGDMLReadout::GetReadoutPosition(int daqID) const {
     // Filled once, at the first call, with the lock of the geometries (the threads of restManager share the
     // readout); afterwards it is only read
     if (fGeoManager) {
-        const NavigationScope navigation(fGeoManager);
+        const GeometryLock lock(fGeoManager);
         if (fReadoutPositions.empty()) {
             // Origin of each readout volume in the global frame
             for (const auto& [physicalID, path] : fPhysicalIDToReadoutPath) {

@@ -64,12 +64,12 @@ TRestDetectorReadout::TRestDetectorReadout(const std::string& fileName, const st
     LoadConfig();
 }
 
-TRestDetectorReadout::NavigationScope::NavigationScope(TGeoManager* geometry)
+TRestDetectorReadout::GeometryLock::GeometryLock(TGeoManager* geometry)
     : fLock(TRestTools::GetGeometryMutex()), fPrevious(gGeoManager) {
     gGeoManager = geometry;
 }
 
-TRestDetectorReadout::NavigationScope::~NavigationScope() { gGeoManager = fPrevious; }
+TRestDetectorReadout::GeometryLock::~GeometryLock() { gGeoManager = fPrevious; }
 
 /// \brief Destructor: deletes its geometry (ReleaseGeometry).
 TRestDetectorReadout::~TRestDetectorReadout() { ReleaseGeometry(); }
@@ -218,6 +218,7 @@ void TRestDetectorReadout::GetViewItems(std::vector<ViewItem>& items,
 void TRestDetectorReadout::CollectViewItems(const std::set<int>& activeIDs,
                                             std::vector<ViewItem>& items) const {
     const bool usePathNavigation = !fPathToPhysicalIDMap.empty();
+    const GeometryLock lock(fGeoManager);
 
     auto add = [&](TGeoNode* n, const TGeoMatrix* m, int physID) {
         if (!n || !m || !n->GetVolume() || !n->GetVolume()->GetShape()) return;
@@ -322,6 +323,7 @@ void TRestDetectorReadout::DrawViewItems(std::vector<ViewItem>& items, TGeoManag
 
 ROOT::Math::XYZVector TRestDetectorReadout::GetPositionFromChannel(int daqID) const {
     if (!fGeoManager) return ROOT::Math::XYZVector(REST_nan, REST_nan, REST_nan);
+    const GeometryLock lock(fGeoManager);
 
     const int targetPhysicalID = GetPhysicalID(daqID);
     if (targetPhysicalID < 0) return ROOT::Math::XYZVector(REST_nan, REST_nan, REST_nan);
@@ -375,6 +377,7 @@ std::pair<ROOT::Math::XYZVector, ROOT::Math::XYZVector> TRestDetectorReadout::Ge
     double minimum[3] = {inf, inf, inf}, maximum[3] = {-inf, -inf, -inf};
     bool found = false;
     if (fGeoManager) {
+        const GeometryLock lock(fGeoManager);
         // The nodes of the channels: by path (fPathToPhysicalIDMap) or by unique ID, as
         // GetPositionFromChannel
         TGeoIterator it(fGeoManager->GetTopVolume());
@@ -417,7 +420,7 @@ std::pair<ROOT::Math::XYZVector, ROOT::Math::XYZVector> TRestDetectorReadout::Ge
 int TRestDetectorReadout::GetChannelFromPosition(double x, double y, double z) const {
     if (!fGeoManager || fPhysicalToDAQMap.empty()) return -1;
 
-    const NavigationScope navigation(fGeoManager);
+    const GeometryLock lock(fGeoManager);
     TGeoNode* node = fGeoManager->FindNode(x, y, z);
     if (!node || node == fGeoManager->GetTopNode()) return -1;
     return CurrentNodeChannel(node);
@@ -443,7 +446,7 @@ bool TRestDetectorReadout::GetPixelPosition(const ROOT::Math::XYZVector& positio
                                             PixelPosition& pixel) const {
     pixel = PixelPosition();
     if (!fGeoManager) return false;
-    const NavigationScope navigation(fGeoManager);
+    const GeometryLock lock(fGeoManager);
     TGeoNode* node = fGeoManager->FindNode(position.X(), position.Y(), position.Z());
     if (!node || node == fGeoManager->GetTopNode()) return false;
     const auto* box = dynamic_cast<const TGeoBBox*>(node->GetVolume()->GetShape());

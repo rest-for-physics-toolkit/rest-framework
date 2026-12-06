@@ -534,8 +534,9 @@ Each thread has its own run (input and output files), pipeline (the processes) a
 the analysis tree of its run); the other metadata of the manager (readouts, media...) are created once and
 shared by the threads, read only. The threads are set up in turns, before their event loops (the
 initialization of the processes reads their response files: drift, avalanche, light...), since ROOT keeps
-global state. During the event loop the readouts look up the channel of a position one thread at a time
-(TGeo navigates with the navigator of `gGeoManager`); the rest of the processing runs in parallel. The
+global state. During the event loop the readouts look up the channel of a position and the position of a
+channel one thread at a time (TGeo navigates with the navigator of `gGeoManager`); the rest of the
+processing runs in parallel. The
 outputs of the threads are merged entry by entry, so the file has the size of a single-thread one.
 
 SIGINT (CTRL-C), SIGTERM, SIGHUP and SIGQUIT stop the processing cleanly: the entries processed are written.
