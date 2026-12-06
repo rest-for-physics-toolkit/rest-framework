@@ -107,8 +107,11 @@ void TRestDAQMonitor::LoadConfig(const std::string& fileName) {
     if (readouts.second.IsMap()) {
         readoutManager = std::make_unique<TRestDetectorReadoutManager>(readouts.first, readouts.second);
         readoutManager->LoadReadout();
-        for (const auto& info : readoutManager->fReadoutInfo)
+        for (const auto& info : readoutManager->fReadoutInfo) {
+            if (!readoutManager->GetReadout(info.fInstanceName))
+                throw std::runtime_error("readout '" + info.fInstanceName + "' could not be loaded");
             spectrumOfReadout[info.fInstanceName] = readBinning("_" + info.fInstanceName, defaultSpectrum);
+        }
     }
 
     // Pulses drawn: all (default) or only the signals
