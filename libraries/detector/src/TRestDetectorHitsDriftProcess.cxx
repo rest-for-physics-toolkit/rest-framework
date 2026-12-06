@@ -45,8 +45,8 @@
 /// Parameters: readout (empty: the data readout of the TRestDetectorReadoutManager), medium (empty:
 /// the only one with `charge`), fluctuations ("fano", "poisson" or "none"), maxHits (1000, 0: no
 /// limit), diffusion (true), responseFile (empty: the uniform drift field of the medium), seed (0: random
-/// seed; otherwise the generator is re-seeded at each event from the seed and the event and subevent IDs,
-/// TRestEvent::EventSeed, so the result does not depend on the number of threads).
+/// seed; otherwise the generator is re-seeded at each event from the seed, the process name and the event
+/// and subevent IDs, TRestEvent::EventSeed, so the result does not depend on the number of threads).
 ///
 /// Example:
 ///
@@ -195,7 +195,7 @@ bool TRestDetectorHitsDriftProcess::ProcessEvent(const TRestEvent& input, TRestE
 
     outputEvent->Initialize();
     outputEvent->SetEventInfo(inputEvent);
-    if (fSeed != 0) fRandom.SetSeed(TRestEvent::EventSeed(fSeed, *inputEvent));
+    if (fSeed != 0) fRandom.SetSeed(TRestEvent::EventSeed(fSeed, *inputEvent, GetName()));
 
     double totalEnergy = 0;
     for (size_t n = 0; n < inputEvent->GetNumberOfHits(); n++) {

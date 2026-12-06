@@ -456,9 +456,12 @@ observables; processes that change the event type (e.g. `TRestDetectorSignalToHi
 event of the output type.
 
 **Random numbers.** The processes with randomness (`TRestDetectorHitsDriftProcess`,
-`TRestDetectorAvalancheProcess`, `TRestDetectorHitsSmearingProcess`) have a `seed` key: 0 is a random seed;
-otherwise the generator is re-seeded at each event from the seed and the event and subevent IDs, so the result
-does not depend on the number of threads.
+`TRestDetectorAvalancheProcess`, `TRestDetectorHitsSmearingProcess`, the light processes,
+`TRestRawSignalAddNoiseProcess`) have a `seed` key: 0 (the default) is a random seed; otherwise the generator
+is re-seeded at each event from the seed, the name of the process and the event and subevent IDs, so the
+result does not depend on the number of threads. All the processes of a pipeline can take the same seed (e.g.
+a parameter `seed: 0`, fixed with `--set seed=1` to check the reproducibility): with their names mixed in,
+they do not draw the same numbers. Renaming a process changes its random numbers.
 
 ### 4.2 The pipeline (`TRestEventProcessManager`)
 

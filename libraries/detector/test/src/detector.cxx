@@ -243,15 +243,17 @@ TEST(DetectorHitsEvent, SortAndEventSeed) {
     EXPECT_DOUBLE_EQ(event.GetZ(2), 2);
     EXPECT_EQ(event.GetParticleID(2), 2212);
 
-    // The seed of an event: deterministic, never 0, different for other events
+    // The seed of an event: deterministic, never 0, different for other events, seeds and processes (one
+    // seed shared by the processes of a pipeline)
     TRestDetectorHitsEvent other;
     event.SetID(1);
     other.SetID(2);
-    const auto seed = TRestEvent::EventSeed(17, event);
-    EXPECT_EQ(seed, TRestEvent::EventSeed(17, event));
+    const auto seed = TRestEvent::EventSeed(17, event, "hitsDrift");
+    EXPECT_EQ(seed, TRestEvent::EventSeed(17, event, "hitsDrift"));
     EXPECT_NE(seed, 0u);
-    EXPECT_NE(seed, TRestEvent::EventSeed(17, other));
-    EXPECT_NE(seed, TRestEvent::EventSeed(18, event));
+    EXPECT_NE(seed, TRestEvent::EventSeed(17, other, "hitsDrift"));
+    EXPECT_NE(seed, TRestEvent::EventSeed(18, event, "hitsDrift"));
+    EXPECT_NE(seed, TRestEvent::EventSeed(17, event, "hitsSmearing"));
 }
 
 TEST(DetectorSignalEvent, AddRemoveAndAccess) {

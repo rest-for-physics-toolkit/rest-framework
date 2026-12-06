@@ -773,7 +773,7 @@ TEST(RawAddNoise, ReproducibleWithSeed) {
     input.AddSignal(1, Flat(512, 500));
     input.AddSignal(2, Flat(512, 500));
 
-    // The same event gives the same noise (re-seeded from the seed and the event IDs), whatever gRandom
+    // The same event gives the same noise (re-seeded from the seed, name and event IDs), whatever gRandom
     ASSERT_TRUE(process->ProcessEvent(input, first));
     gRandom->SetSeed(1);
     ASSERT_TRUE(process->ProcessEvent(input, second));
@@ -783,12 +783,18 @@ TEST(RawAddNoise, ReproducibleWithSeed) {
     input.SetID(6);
     ASSERT_TRUE(process->ProcessEvent(input, other));
     EXPECT_NE(first.GetSignal(0).GetData(), other.GetSignal(0).GetData());
-    // Another process with the same seed: the same noise
+    // Another process with the same seed and name: the same noise
     auto copy = MakeProcess<TRestRawSignalAddNoiseProcess>("noise", noise + "seed: 777\n");
     copy->Initialize();
     TRestRawSignalEvent again;
     ASSERT_TRUE(copy->ProcessEvent(input, again));
     EXPECT_EQ(other.GetSignal(0).GetData(), again.GetSignal(0).GetData());
+    // The same seed in a process with another name (one seed for a whole pipeline): another noise
+    auto renamed = MakeProcess<TRestRawSignalAddNoiseProcess>("noise2", noise + "seed: 777\n");
+    renamed->Initialize();
+    TRestRawSignalEvent different;
+    ASSERT_TRUE(renamed->ProcessEvent(input, different));
+    EXPECT_NE(other.GetSignal(0).GetData(), different.GetSignal(0).GetData());
 }
 
 TEST(RawAddNoise, SinNoiseBounded) {

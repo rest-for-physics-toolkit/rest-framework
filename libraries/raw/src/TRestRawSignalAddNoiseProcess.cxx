@@ -103,7 +103,7 @@ bool TRestRawSignalAddNoiseProcess::ProcessEvent(const TRestEvent& input, TRestE
     if (!inEvent || !signalEvent) {
         throw std::runtime_error("TRestRawSignalAddNoiseProcess: input/output is not a TRestRawSignalEvent");
     }
-    if (fSeed != 0) fRandom.SetSeed(TRestEvent::EventSeed(fSeed, *inEvent));
+    if (fSeed != 0) fRandom.SetSeed(TRestEvent::EventSeed(fSeed, *inEvent, GetName()));
 
     std::vector<short> noiseData;
     for (const auto& noisePar : fNoiseParams) {

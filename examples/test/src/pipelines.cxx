@@ -392,8 +392,13 @@ TEST(Pipelines, AlphaCAMMSimulatedCalibration) {
 
 // The same raw signals with 4 threads: the readout and the medium of the main manager shared by the threads,
 // the seeds of each event (TRestEvent::EventSeed) and the outputs of the threads merged in order give the
-// values of one thread (the same reference)
+// values of one thread (the same reference). It never writes the reference: with REST_UPDATE_REFERENCE=1
+// it would write it at the same time as AlphaCAMMSimulatedCalibration (ctest in parallel)
 TEST(Pipelines, AlphaCAMMSimulatedCalibrationThreads) {
+    const char* update = std::getenv("REST_UPDATE_REFERENCE");
+    if (update && std::string(update) == "1") {
+        GTEST_SKIP() << "the reference Geant4ToRaw is written by AlphaCAMMSimulatedCalibration";
+    }
     const std::string input = Input("Run00001_Am241_calibration_AlphaCAMM.root");
     ASSERT_TRUE(RestManager("libraries/connectors/examples/Geant4ToRaw.yaml", input,
                             "--j 4 --o Threads_Am241_calibration_AlphaCAMM_RAW.root"));

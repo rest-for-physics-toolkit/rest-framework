@@ -34,7 +34,8 @@
 /// gainSpread (0), darkCountRate (0, per channel, e.g. "100 kHz"), darkCountWindow (needed with
 /// darkCountRate), crosstalkProbability (0), afterpulseProbability (0), afterpulseDelay, afterpulseSpread
 /// (0: exponential delay), cells (0: no saturation), cellRecoveryTime (0), seed (0: random seed; otherwise
-/// the generator is re-seeded at each event from the seed and the event and subevent IDs).
+/// the generator is re-seeded at each event from the seed, the process name and the event and subevent
+/// IDs).
 /// crosstalkProbability + afterpulseProbability must be below 1 (a finite number of avalanches).
 ///
 /// Examples:
@@ -237,7 +238,7 @@ bool TRestDetectorPhotosensorProcess::ProcessEvent(const TRestEvent& input, TRes
 
     outputEvent->Initialize();
     outputEvent->SetEventInfo(inputEvent);
-    if (fSeed != 0) fRandom.SetSeed(TRestEvent::EventSeed(fSeed, *inputEvent));
+    if (fSeed != 0) fRandom.SetSeed(TRestEvent::EventSeed(fSeed, *inputEvent, GetName()));
     fNAvalanches = 0;
     fNDarkCounts = 0;
     fNCrosstalk = 0;

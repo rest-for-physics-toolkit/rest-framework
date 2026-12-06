@@ -42,8 +42,8 @@ class TRestNoiseParameters : public TRestMetadata {
 ///   signals of the event, and a slowly modulated random envelope of maximum `amplitude`.
 ///
 /// `seed`: seed of the random generator (0, the default: a random seed). Otherwise the generator is
-/// re-seeded at each event from the seed and the event and subevent IDs (TRestEvent::EventSeed), so the
-/// noise does not depend on the number of threads.
+/// re-seeded at each event from the seed, the process name and the event and subevent IDs
+/// (TRestEvent::EventSeed), so the noise does not depend on the number of threads.
 ///
 /// No observables. Example:
 /// \code

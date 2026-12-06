@@ -13,8 +13,8 @@
 /// Observable NPhotons: the photons of the event. Events without photons are rejected.
 ///
 /// Parameters: medium (name of the TRestDetectorMedium with `light` and its lightYield; empty: the only
-/// one with `light`), seed (0: random seed; otherwise the generator is re-seeded at each event from the seed
-/// and the event and subevent IDs).
+/// one with `light`), seed (0: random seed; otherwise the generator is re-seeded at each event from the seed,
+/// the process name and the event and subevent IDs).
 ///
 /// Example:
 ///
@@ -115,7 +115,7 @@ bool TRestDetectorScintillationProcess::ProcessEvent(const TRestEvent& input, TR
 
     outputEvent->Initialize();
     outputEvent->SetEventInfo(inputEvent);
-    if (fSeed != 0) fRandom.SetSeed(TRestEvent::EventSeed(fSeed, *inputEvent));
+    if (fSeed != 0) fRandom.SetSeed(TRestEvent::EventSeed(fSeed, *inputEvent, GetName()));
     fNPhotons = 0;
 
     const double lightYield = fLight->GetLightYield();
