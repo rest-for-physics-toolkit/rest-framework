@@ -91,6 +91,7 @@ jobs:
           source "$INSTALL_DIR/thisREST.sh"
           restRoot -b -q
           command -v restManager restG4 restGarfield femclient
+          python3 -c "import REST; REST.TRestRun(); print(REST.TRestTools.GetFullPath(str(REST.REST_PATH)))"
 
       - name: Documentation
         run: cmake --build "$BUILD_DIR" --target doc 2>&1 | tee doxygen.log && ! grep -i "error:" doxygen.log
@@ -297,6 +298,7 @@ jobs:
           source "$INSTALL_DIR/thisREST.sh"
           restRoot -b -q
           command -v restManager
+          python3 -c "import REST; REST.TRestRun(); print(REST.TRestTools.GetFullPath(str(REST.REST_PATH)))"
 
       - name: Unit tests
         run: cd "$BUILD_DIR" && ctest -j "$(sysctl -n hw.ncpu)" --output-on-failure

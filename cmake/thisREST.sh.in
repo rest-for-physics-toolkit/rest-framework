@@ -19,18 +19,29 @@ fi
 
 # Strip the entries of any previous REST (e.g. a legacy installation) from the paths, so that its
 # headers and libraries are never picked instead of (or in addition to) the ones of this REST
-_rest_strip() { echo ":$1:" | sed -e "s#:$2:#:#g" -e 's#^:##' -e 's#:$##'; }
+# (literal text, not a regular expression: a path with "." or "#"; repeated until no entry is left)
+_rest_strip() {
+    local paths=":$1:"
+    while [[ "$paths" == *":$2:"* ]]; do paths="${paths//":$2:"/:}"; done
+    paths="${paths#:}"
+    echo "${paths%:}"
+}
 _PATH="$PATH"
 _LD="$LD_LIBRARY_PATH"
 _DYLD="$DYLD_LIBRARY_PATH"
 _LIB="$LIBRARY_PATH"
 _INC="$ROOT_INCLUDE_PATH"
+_PY="$PYTHONPATH"
 if [[ -n "${REST_PATH}" ]]; then
     _PATH=$(_rest_strip "$_PATH" "${REST_PATH}/bin")
     _LD=$(_rest_strip "$_LD" "${REST_PATH}/lib")
     _DYLD=$(_rest_strip "$_DYLD" "${REST_PATH}/lib")
     _LIB=$(_rest_strip "$_LIB" "${REST_PATH}/lib")
     _INC=$(_rest_strip "$_INC" "${REST_PATH}/include")
+    _INC=$(_rest_strip "$_INC" "@thisYAMLINC@")
+    # Its Python module: python (python-bindings in legacy REST)
+    _PY=$(_rest_strip "$_PY" "${REST_PATH}/python")
+    _PY=$(_rest_strip "$_PY" "${REST_PATH}/python-bindings")
 fi
 unset -f _rest_strip
 
@@ -42,11 +53,14 @@ fi
 
 export REST_SOURCE="@CMAKE_SOURCE_DIR@"
 export REST_PATH="${thisdir}"
-export ROOT_INCLUDE_PATH="$REST_PATH/include${_INC:+:$_INC}"
+# With the headers of yaml-cpp (included by those of REST) if not in a system directory
+_YAML="@thisYAMLINC@"
+export ROOT_INCLUDE_PATH="$REST_PATH/include${_YAML:+:$_YAML}${_INC:+:$_INC}"
 export PATH="$REST_PATH/bin${_PATH:+:$_PATH}"
 export LD_LIBRARY_PATH="$REST_PATH/lib${_LD:+:$_LD}"
 export DYLD_LIBRARY_PATH="$REST_PATH/lib${_DYLD:+:$_DYLD}"
 export LIBRARY_PATH="$REST_PATH/lib${_LIB:+:$_LIB}"
-unset _PATH _LD _DYLD _LIB _INC
+export PYTHONPATH="$REST_PATH/python${_PY:+:$_PY}"
+unset _PATH _LD _DYLD _LIB _INC _PY _YAML
 
 echo "REST @PROJECT_VERSION@ loaded from ${thisdir}"

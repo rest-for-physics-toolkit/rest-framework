@@ -55,6 +55,7 @@ the REST libraries and macros loaded.
 | [source/analysis](source/analysis/README.md) | Pulse shape analysis and other generic analysis functions. |
 | [source/macros](source/macros/README.md) | Macros of `restRoot`. |
 | [source/bin](source/bin/README.md) | Executables: `restManager`, `restRoot`... |
+| [source/python](source/python/README.md) | Python module `REST` (PyROOT with the REST libraries and macros). |
 | [scripts](scripts/README.md) | Installer (`install.sh`: dependencies of a server, an LCG view of CVMFS or built) and `restSubmit` (jobs of HTCondor or Slurm). |
 | [libraries/raw](libraries/raw/README.md) | Raw signal events (DAQ data), their processes and viewers. |
 | [libraries/detector](libraries/detector/README.md) | Hits and detector signals, readouts, medium, response and their processes. |
@@ -147,6 +148,7 @@ installed, e.g. `cmake .. -DREST_G4=OFF -DREST_GARFIELD=OFF` (`REST_CRY` depends
 restManager --c config.yaml --i input.root --o output.root   # processing chain of a YAML configuration
 restG4 simulation.yaml                                        # Geant4 simulation
 restRoot                                                      # ROOT with the REST libraries and macros
+python3 -c "import REST; REST.TRestRun('R01234_ANA.root')"     # the same in Python (PyROOT)
 restSubmit g4 simulation.yaml --jobs 100 --merge              # jobs of HTCondor or Slurm
 ```
 
