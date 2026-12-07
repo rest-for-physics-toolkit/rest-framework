@@ -111,7 +111,7 @@ this repository (public, or Package settings, Manage Actions access).
 
 | Workflow | When | What |
 |---|---|---|
-| `validation.yml` | Pull requests to master, pushes to master, releases, by hand | Build (all the packages, compiler warnings as errors, install, `restRoot`, Doxygen), unit tests (a step per component), restG4 examples, format (pre-commit). |
+| `validation.yml` | Pull requests to master, pushes to master, releases, by hand | Build (all the packages, compiler warnings as errors, install, `restRoot`, `import REST` in Python, Doxygen), unit tests (a step per component), restG4 examples, format (pre-commit). |
 | `docs.yml` | Pushes to master, release tags `vX.Y.Z`, by hand | Doxygen documentation in GitHub Pages, a folder per version (`master/`, `vX.Y.Z/`) with a version selector; the site opens the newest release. |
 
 The documentation site is the `gh-pages` branch, written by `.github/scripts/publish-docs.sh` (a single
@@ -156,6 +156,9 @@ The checks can only be selected once they have run at least once (open a first p
   definitions starting at column 0. `restRoot` loads the libraries and declares that header, so the macros
   are available at start-up and run compiled. The `.C` files are installed as reference but are not in the
   macro path (`.x`/`.L` would redefine the declared functions); after changing a macro, rebuild and install.
+  `REST_Macros.h` also includes the headers of the namespaces of functions (a header named as its namespace,
+  e.g. `TRestTools.h`, or with a `REST_` namespace, e.g. `TRestSystemOfUnits.h`), if installed: a dictionary
+  autoloads classes, not the functions of a namespace. A new such header needs re-running `cmake`.
 
 ## Publishing a package in its own repository
 

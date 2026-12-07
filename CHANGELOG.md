@@ -6,6 +6,13 @@ releases); the notes of the GitHub release list its pull requests.
 
 ## Unreleased
 
+- Python module `REST` (source/python, installed in `$REST_PATH/python`, in `PYTHONPATH` with
+  thisREST.sh): `import REST` loads in PyROOT the REST libraries, headers and compiled macros, as restRoot;
+  `REST.TRestRun` is `ROOT.TRestRun`. The CI imports it after the installation.
+- restRoot (and the Python module): the functions of the namespaces (`TRestTools`, `TRestConstants`,
+  `REST_Units`, `REST_Particles`, `TRestPeakFit`...) can be called. Before, "'TRestTools' is not a class,
+  namespace, or enumeration": the dictionaries autoload classes only; `REST_Macros.h` now includes the
+  headers of those namespaces.
 - TRestRun `inputFormat`: a name that does not match can have `_` in one text tag (not the run numbers),
   taken if only one tag gives a match (e.g. a run type `241Am_Calibration`). Before, the parameters of such
   a name were not read (run -1, output names repeated for every run).

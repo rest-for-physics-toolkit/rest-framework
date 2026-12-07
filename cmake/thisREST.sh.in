@@ -25,12 +25,16 @@ _LD="$LD_LIBRARY_PATH"
 _DYLD="$DYLD_LIBRARY_PATH"
 _LIB="$LIBRARY_PATH"
 _INC="$ROOT_INCLUDE_PATH"
+_PY="$PYTHONPATH"
 if [[ -n "${REST_PATH}" ]]; then
     _PATH=$(_rest_strip "$_PATH" "${REST_PATH}/bin")
     _LD=$(_rest_strip "$_LD" "${REST_PATH}/lib")
     _DYLD=$(_rest_strip "$_DYLD" "${REST_PATH}/lib")
     _LIB=$(_rest_strip "$_LIB" "${REST_PATH}/lib")
     _INC=$(_rest_strip "$_INC" "${REST_PATH}/include")
+    # Its Python module: python (python-bindings in legacy REST)
+    _PY=$(_rest_strip "$_PY" "${REST_PATH}/python")
+    _PY=$(_rest_strip "$_PY" "${REST_PATH}/python-bindings")
 fi
 unset -f _rest_strip
 
@@ -47,6 +51,7 @@ export PATH="$REST_PATH/bin${_PATH:+:$_PATH}"
 export LD_LIBRARY_PATH="$REST_PATH/lib${_LD:+:$_LD}"
 export DYLD_LIBRARY_PATH="$REST_PATH/lib${_DYLD:+:$_DYLD}"
 export LIBRARY_PATH="$REST_PATH/lib${_LIB:+:$_LIB}"
-unset _PATH _LD _DYLD _LIB _INC
+export PYTHONPATH="$REST_PATH/python${_PY:+:$_PY}"
+unset _PATH _LD _DYLD _LIB _INC _PY
 
 echo "REST @PROJECT_VERSION@ loaded from ${thisdir}"

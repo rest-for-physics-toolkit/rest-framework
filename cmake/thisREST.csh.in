@@ -21,5 +21,8 @@ if ( $?DYLD_LIBRARY_PATH == 0 ) setenv DYLD_LIBRARY_PATH ''
 setenv DYLD_LIBRARY_PATH "${REST_PATH}/lib:${DYLD_LIBRARY_PATH}"
 if ( $?LIBRARY_PATH == 0 ) setenv LIBRARY_PATH ''
 setenv LIBRARY_PATH "${REST_PATH}/lib:${LIBRARY_PATH}"
+# Python module REST (import REST)
+if ( $?PYTHONPATH == 0 ) setenv PYTHONPATH ''
+setenv PYTHONPATH "${REST_PATH}/python:${PYTHONPATH}"
 
 echo "REST @PROJECT_VERSION@ loaded from ${REST_PATH}"

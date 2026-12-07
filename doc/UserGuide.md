@@ -16,7 +16,7 @@ package. It is written for the users of REST; the build and installation are des
 6. [Cuts, selection and plots](#6-cuts-selection-and-plots)
 7. [Datasets](#7-datasets)
 8. [Detector, simulation and data taking](#8-detector-simulation-and-data-taking)
-9. [Logging, restRoot and macros](#9-logging-restroot-and-macros)
+9. [Logging, restRoot, macros and Python](#9-logging-restroot-macros-and-python)
 
 ## 1. Overview
 
@@ -116,7 +116,7 @@ Every section accepts, besides the keys of its class:
 |---|---|
 | `class` | Class of the metadata (required). |
 | `name` | Instance name (default: the key of the section). Used to find the metadata (e.g. the `medium` or `readout` of a process), as prefix of the observables of a process and as key in the `RESTMetadataStore`. |
-| `verbose` | `silent`, `error`, `warning`, `info` or `debug` (see [section 9](#9-logging-restroot-and-macros)). |
+| `verbose` | `silent`, `error`, `warning`, `info` or `debug` (see [section 9](#9-logging-restroot-macros-and-python)). |
 
 **Only registered keys are accepted.** Each class reads a fixed list of keys (its registered fields, those of
 its base classes included); an unknown key (e.g. a misspelling, or the legacy `verboseLevel`) or a value that
@@ -1043,7 +1043,7 @@ AFTER/AGET electronics (ARC, FEMINOS, DCC, TCM): `femclient restDAQ.yaml`, with 
 processes of the [raw library](../libraries/raw/README.md) (`TRestRawMultiFEMINOSToSignalProcess`,
 `TRestRawFeminosRootToSignalProcess`, `TRestRawFemDAQToSignalProcess`).
 
-## 9. Logging, restRoot and macros
+## 9. Logging, restRoot, macros and Python
 
 ### 9.1 Verbose levels
 
@@ -1067,6 +1067,8 @@ processes of the [raw library](../libraries/raw/README.md) (`TRestRawMultiFEMINO
 `restRoot` is ROOT with the REST libraries, their headers and the compiled macros loaded: the `REST_*` macros
 are called directly (do not `.L` or `.x` them). A REST file given as argument is opened (`_run`, `_ev` or
 `_dataSet`).
+The functions of the REST namespaces are also available, e.g.
+`TRestTools::GetFullPath("file.root")`, `REST_Units::ParseValueWithUnits("5 keV")`.
 
 | Macro | Use |
 |---|---|
@@ -1080,3 +1082,24 @@ The list is in [source/macros/README.md](../source/macros/README.md). The librar
 macros (e.g. `REST_Raw_PulsesViewer`, `REST_DAQViewer`, `REST_Detector_ViewMicromegasReadout`,
 `REST_Geant4_ReadEvents`, `REST_Geant4_ViewGeometry`, `REST_Track_ViewTrackLine`, `REST_Garfield_DrawMedium`),
 described in their READMEs.
+
+### 9.3 Python
+
+`import REST` (PyROOT) loads what `restRoot` loads: the REST classes and the `REST_*` macros are those of
+ROOT (`REST.TRestRun` is `ROOT.TRestRun`). `thisREST.sh` adds the module to `PYTHONPATH`; ROOT must be built
+with Python and used with its interpreter. A template argument goes in `[]`:
+
+```python
+import REST
+import ROOT
+
+run = REST.TRestRun("R01234_HITS.root")
+hits = run.GetEvent["TRestDetectorHitsEvent"]("TRestDetectorHitsEvent")
+for entry in range(run.GetEntries()):
+    run.GetEntry(entry)
+    print(hits.GetID(), hits.GetNumberOfHits())
+energy = ROOT.RDataFrame("AnalysisTree", "R01234_HITS.root").AsNumpy(["hitsAna_Energy"])
+```
+
+The observables are read as columns (RDataFrame, `AsNumpy`, also of a dataset). Details in
+[source/python](../source/python/README.md).

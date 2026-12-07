@@ -168,7 +168,8 @@ configuration (and geometry), not the parameters.
 | | new: `--set name=value`, `--r process=dataset` (reference of a dataset process), `--maxRepeated`, `--repeatedInterval` |
 
 `restRoot` opens a REST file given as argument (`_run` and `_ev`, or `_dataSet` for a dataset) and loads
-the compiled macros. Renamed or replaced legacy macros:
+the compiled macros. In Python, `import REST` as in legacy (module installed in `$REST_PATH/python`, not
+`python-bindings`); it also loads the macros and forwards to ROOT the other names (`REST.TRestRun`). Renamed or replaced legacy macros:
 
 | Legacy macro | restv2 |
 |--------------|--------|
