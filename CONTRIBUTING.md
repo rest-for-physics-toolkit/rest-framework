@@ -156,8 +156,8 @@ The checks can only be selected once they have run at least once (open a first p
   definitions starting at column 0. `restRoot` loads the libraries and declares that header, so the macros
   are available at start-up and run compiled. The `.C` files are installed as reference but are not in the
   macro path (`.x`/`.L` would redefine the declared functions); after changing a macro, rebuild and install.
-  `REST_Macros.h` also includes the headers of the namespaces of functions (a header named as its namespace,
-  e.g. `TRestTools.h`, or with a `REST_` namespace, e.g. `TRestSystemOfUnits.h`), if installed: a dictionary
+  `REST_Macros.h` also includes the headers with a namespace of functions named `TRest*` or `REST_*` (e.g.
+  `TRestTools.h`, `TRestSystemOfUnits.h`, `TRestHits.h` with `TRestHitsUtils`), if installed: a dictionary
   autoloads classes, not the functions of a namespace. A new such header needs re-running `cmake`.
 
 ## Publishing a package in its own repository

@@ -3,8 +3,9 @@
 `REST` is the Python interface of rest-for-physics-toolkit, through PyROOT: `import REST` loads into ROOT
 what `restRoot` loads, so the REST classes and the `REST_*` macros are used from Python as in a macro.
 
-- Installed in `$REST_PATH/python/REST`; `thisREST.sh` (and `thisREST.csh`) adds `$REST_PATH/python` to
-  `PYTHONPATH` (and removes the `python` and legacy `python-bindings` folders of a previous REST).
+- Installed in `$REST_PATH/python/REST`; `thisREST.sh` and `thisREST.csh` add `$REST_PATH/python` to
+  `PYTHONPATH` (`thisREST.sh` also removes the `python` and legacy `python-bindings` folders of a REST
+  loaded before, as it does with its other paths).
 - It loads every `$REST_PATH/lib/libRest*.so` (`.dylib` on macOS, except libRestG4), adds
   `$REST_PATH/include` to the include paths, loads the compiled macros (`$REST_PATH/macros/lib*_C.so`) and
   their declarations (`REST_Macros.h`), and sets the geometry units of REST, as `restRoot`.
