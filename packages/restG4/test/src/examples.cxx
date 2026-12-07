@@ -1,8 +1,11 @@
 /// The restG4 examples as tests (GoogleTest, BUILD_TESTING): each test copies examples/ into its own work
-/// directory, runs the restG4 (and restManager) executables there as a user would (from the directory of
-/// the example, with fewer events than the example) and checks the output with the REST classes. The
-/// statistical checks use the legacy Validate*.C references with tolerances for the number of events.
+/// directory, runs the restG4 (restG4Optics, restManager) executables there as a user would (from the
+/// directory of the example, with fewer events than the example) and checks the output with the REST classes.
+/// The statistical checks use the legacy Validate*.C references with tolerances for the number of events.
 
+#include <TFile.h>
+#include <TGraph.h>
+#include <TH2D.h>
 #include <TRestGeant4Event.h>
 #include <TRestGeant4Metadata.h>
 #include <TRestGeant4Track.h>
@@ -53,6 +56,11 @@ bool Run(const std::string& example, const std::string& command) {
 /// restG4 with a configuration of an example and options (e.g. "-n 1000 -o output.root")
 bool RestG4(const std::string& example, const std::string& config, const std::string& options = "") {
     return Run(example, std::string(RESTG4_EXECUTABLE) + " " + config + " " + options);
+}
+
+/// restG4Optics with a configuration of an example and options (e.g. "--set photons=500")
+bool RestG4Optics(const std::string& example, const std::string& config, const std::string& options = "") {
+    return Run(example, std::string(RESTG4OPTICS_EXECUTABLE) + " " + config + " " + options);
 }
 
 /// restManager with a configuration of an example, its input and its output
@@ -572,4 +580,63 @@ TEST(restG4Examples, DetectorResponse) {
     // Legacy: 0.91 (150000 events)
     const double efficiency = double(*frame.Filter("g4Ana_totalEdep > 0").Count()) / events;
     EXPECT_NEAR(efficiency, 0.91, 0.03);
+}
+
+TEST(restG4Examples, OpticalResponse) {
+    const std::string example = "15.OpticalResponse";
+
+    // Fibre: a node every (30 - 0.5) / 30 mm from the surface of the fibre, the capture decreasing with the
+    // distance
+    ASSERT_TRUE(RestG4Optics(example, "FibreCapture.yaml", "--set photons=500"));
+    {
+        TFile file(Path(example, "FibreCapture.root").c_str());
+        const auto* capture = file.Get<TGraph>("fibreVolume");
+        ASSERT_NE(capture, nullptr);
+        ASSERT_EQ(capture->GetN(), 30);
+        EXPECT_NEAR(capture->GetX()[0], 0.5 + 0.5 * 29.5 / 30, 1e-9);
+        double near = 0, far = 0;
+        for (int i = 0; i < 5; i++) {
+            near += capture->GetY()[i];
+            far += capture->GetY()[25 + i];
+        }
+        EXPECT_GT(near, 0);
+        EXPECT_GT(near, far);
+        for (int i = 0; i < capture->GetN(); i++) {
+            EXPECT_GE(capture->GetY()[i], 0);
+            EXPECT_LE(capture->GetY()[i], 1);
+        }
+        EXPECT_NE(file.Get<TH2D>("fibreVolume_time"), nullptr);
+        const YAML::Node metadata = TRestMetadata::ReadMetadata(&file, "fibreVolume");
+        EXPECT_EQ(metadata["response"].as<std::string>(), "fibre");
+        EXPECT_DOUBLE_EQ(metadata["geometry"]["radius"].as<double>(), 0.5);
+    }
+
+    // NaI crystal: the same response serial and with 2 threads (seeds per event)
+    ASSERT_TRUE(RestG4Optics(example, "NaICollection.yaml", "--set points=200"));
+    ASSERT_TRUE(RestG4Optics(example, "NaICollection.yaml",
+                             "--set points=200 --set responseFile=NaIThreads.root --threads 2"));
+    {
+        TFile serialFile(Path(example, "NaICollection.root").c_str());
+        TFile threadsFile(Path(example, "NaIThreads.root").c_str());
+        const auto* serial = serialFile.Get<TGraph>("crystal");
+        const auto* threads = threadsFile.Get<TGraph>("crystal");
+        ASSERT_NE(serial, nullptr);
+        ASSERT_NE(threads, nullptr);
+        ASSERT_GT(serial->GetN(), 0);
+        ASSERT_EQ(serial->GetN(), threads->GetN());
+        double mean = 0;
+        for (int i = 0; i < serial->GetN(); i++) {
+            EXPECT_DOUBLE_EQ(serial->GetX()[i], threads->GetX()[i]);
+            EXPECT_DOUBLE_EQ(serial->GetY()[i], threads->GetY()[i]);
+            mean += serial->GetY()[i] / serial->GetN();
+        }
+        // A wrapped crystal collects a good part of its light
+        EXPECT_GT(mean, 0.05);
+        EXPECT_LE(mean, 1);
+    }
+
+    // A response already in the response file is not computed again
+    const auto written = fs::last_write_time(Path(example, "NaICollection.root"));
+    ASSERT_TRUE(RestG4Optics(example, "NaICollection.yaml", "--set points=200"));
+    EXPECT_EQ(fs::last_write_time(Path(example, "NaICollection.root")), written);
 }

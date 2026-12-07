@@ -19,3 +19,4 @@ List of examples found on this directory:
 12.Generators
 13.IAXO
 14.DetectorResponse
+15.OpticalResponse (restG4Optics)

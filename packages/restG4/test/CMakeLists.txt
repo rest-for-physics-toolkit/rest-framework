@@ -1,7 +1,7 @@
 # ---------------------------------------------------------------------------
 # packages/restG4/test - the examples as tests (BUILD_TESTING): each test runs
-# restG4 (and restManager) on its own copy of examples/ with few events and
-# checks the output with the REST classes
+# restG4 (restG4Optics, restManager) on its own copy of examples/ with few
+# events and checks the output with the REST classes
 # ---------------------------------------------------------------------------
 
 add_executable(restG4Examples src/examples.cxx)
@@ -16,8 +16,9 @@ target_compile_definitions(
   PRIVATE EXAMPLES_SOURCE_DIR="${CMAKE_CURRENT_SOURCE_DIR}/../examples"
           TESTS_WORK_DIR="${CMAKE_CURRENT_BINARY_DIR}/work"
           RESTG4_EXECUTABLE="$<TARGET_FILE:restG4>"
+          RESTG4OPTICS_EXECUTABLE="$<TARGET_FILE:restG4Optics>"
           RESTMANAGER_EXECUTABLE="$<TARGET_FILE:restManager>")
-add_dependencies(restG4Examples restG4 restManager)
+add_dependencies(restG4Examples restG4 restG4Optics restManager)
 if(TARGET rest_tests)
   add_dependencies(rest_tests restG4Examples)
 endif()

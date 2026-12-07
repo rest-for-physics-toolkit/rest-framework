@@ -11,6 +11,7 @@ releases); the notes of the GitHub release list its pull requests.
   fibre is captured and guided to its ends (`captureProbability` of TRestDetectorLightCollectionProcess), or
   `scintillator`, the probability that a photon reaches the readout volume versus the distance to it
   (`collectionProbability`), for any shape. The same result with any number of threads.
+  Example 15.OpticalResponse (a WLS fibre in an opaque scintillator, a NaI crystal with its PMT), tested.
 - restG4 CMakeLists: comments in English.
 - TRestDetectorLightCollectionProcess, model `attenuation`: `collectionProbability`, the probability that a
   photon reaches the readout versus its distance to it (a formula or `"file.root:name"`, e.g. a graph of an

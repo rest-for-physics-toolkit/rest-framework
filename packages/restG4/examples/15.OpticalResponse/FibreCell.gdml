@@ -1,0 +1,139 @@
+<?xml version="1.0" encoding="utf-8" standalone="no" ?>
+<!-- ##VERSION REST Example 15.OpticalResponse Version 1.0## -->
+<!-- A WLS fibre (Y11-like, 1 mm, single cladding) in an opaque scintillator (LiquidO-like:
+     LAB with a scattering length of 5 mm), the cell of FibreCapture.yaml.
+     Optical properties: <matrix> of (photon energy, value), the energies in MeV (Geant4 units: 3.0e-6 is
+     3.0 eV, 413 nm) and the lengths in mm; illustrative values, not measured ones. -->
+
+<gdml xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+      xsi:noNamespaceSchemaLocation="http://service-spi.web.cern.ch/service-spi/app/releases/GDML/schema/gdml.xsd">
+
+    <define>
+        <!-- mm: the fibre along z through the scintillator box (its ends on the faces of the box) -->
+        <constant name="cellSize" value="100"/>
+        <constant name="fibreRadius" value="0.5"/>
+        <constant name="coreRadius" value="0.49"/>
+        <!-- Opaque scintillator: refractive index, absorption and scattering lengths, emission spectrum -->
+        <matrix name="LAB_RINDEX" coldim="2"
+                values="2.0e-6 1.48 2.2e-6 1.48 2.3e-6 1.48 2.4e-6 1.48 2.5e-6 1.48 2.6e-6 1.48
+                        2.8e-6 1.48 2.9e-6 1.48 3.0e-6 1.48 3.1e-6 1.48 3.3e-6 1.48 3.5e-6 1.48"/>
+        <!-- absorption length (mm) -->
+        <matrix name="LAB_ABSLENGTH" coldim="2"
+                values="2.0e-6 5000 2.2e-6 5000 2.3e-6 5000 2.4e-6 5000 2.5e-6 5000 2.6e-6 5000
+                        2.8e-6 5000 2.9e-6 5000 3.0e-6 5000 3.1e-6 5000 3.3e-6 5000 3.5e-6 5000"/>
+        <!-- scattering length (mm): opaque -->
+        <matrix name="LAB_RAYLEIGH" coldim="2"
+                values="2.0e-6 5 2.2e-6 5 2.3e-6 5 2.4e-6 5 2.5e-6 5 2.6e-6 5
+                        2.8e-6 5 2.9e-6 5 3.0e-6 5 3.1e-6 5 3.3e-6 5 3.5e-6 5"/>
+        <!-- emission spectrum (PPO + bis-MSB, about 420 nm) -->
+        <matrix name="LAB_EMISSION" coldim="2"
+                values="2.0e-6 0 2.2e-6 0 2.3e-6 0 2.4e-6 0 2.5e-6 0 2.6e-6 0
+                        2.8e-6 0.3 2.9e-6 0.8 3.0e-6 1 3.1e-6 0.7 3.3e-6 0.1 3.5e-6 0"/>
+        <!-- Cladding -->
+        <matrix name="PMMA_RINDEX" coldim="2"
+                values="2.0e-6 1.49 2.2e-6 1.49 2.3e-6 1.49 2.4e-6 1.49 2.5e-6 1.49 2.6e-6 1.49
+                        2.8e-6 1.49 2.9e-6 1.49 3.0e-6 1.49 3.1e-6 1.49 3.3e-6 1.49 3.5e-6 1.49"/>
+        <!-- absorption length (mm) -->
+        <matrix name="PMMA_ABSLENGTH" coldim="2"
+                values="2.0e-6 10000 2.2e-6 10000 2.3e-6 10000 2.4e-6 10000 2.5e-6 10000 2.6e-6 10000
+                        2.8e-6 10000 2.9e-6 10000 3.0e-6 10000 3.1e-6 10000 3.3e-6 10000 3.5e-6 10000"/>
+        <!-- Core: polystyrene with the wavelength shifter -->
+        <matrix name="Y11_RINDEX" coldim="2"
+                values="2.0e-6 1.59 2.2e-6 1.59 2.3e-6 1.59 2.4e-6 1.59 2.5e-6 1.59 2.6e-6 1.59
+                        2.8e-6 1.59 2.9e-6 1.59 3.0e-6 1.59 3.1e-6 1.59 3.3e-6 1.59 3.5e-6 1.59"/>
+        <!-- absorption length (mm) -->
+        <matrix name="Y11_ABSLENGTH" coldim="2"
+                values="2.0e-6 3500 2.2e-6 3500 2.3e-6 3500 2.4e-6 3500 2.5e-6 3500 2.6e-6 3500
+                        2.8e-6 3500 2.9e-6 3500 3.0e-6 3500 3.1e-6 3500 3.3e-6 3500 3.5e-6 3500"/>
+        <!-- absorption length of the wavelength shifter (mm): blue absorbed, green not -->
+        <matrix name="Y11_WLSABSLENGTH" coldim="2"
+                values="2.0e-6 5000 2.2e-6 5000 2.3e-6 5000 2.4e-6 2000 2.5e-6 100 2.6e-6 1
+                        2.8e-6 0.3 2.9e-6 0.2 3.0e-6 0.2 3.1e-6 0.3 3.3e-6 0.5 3.5e-6 1"/>
+        <!-- re-emission spectrum (green, about 500 nm) -->
+        <matrix name="Y11_WLSCOMPONENT" coldim="2"
+                values="2.0e-6 0 2.2e-6 0.3 2.3e-6 0.8 2.4e-6 1 2.5e-6 0.5 2.6e-6 0.05
+                        2.8e-6 0 2.9e-6 0 3.0e-6 0 3.1e-6 0 3.3e-6 0 3.5e-6 0"/>
+        <!-- re-emission decay time (ns): a constant property is a matrix of one value -->
+        <matrix name="Y11_WLSTIMECONSTANT" coldim="1" values="8.8"/>
+    </define>
+
+    <materials>
+        <element name="Hydrogen" formula="H" Z="1"><atom value="1.008"/></element>
+        <element name="Carbon" formula="C" Z="6"><atom value="12.011"/></element>
+        <element name="Oxygen" formula="O" Z="8"><atom value="15.999"/></element>
+
+        <!-- Without optical properties: a photon reaching it is absorbed -->
+        <material name="Vacuum" state="gas">
+            <D value="1e-25" unit="g/cm3"/>
+            <fraction n="1" ref="Hydrogen"/>
+        </material>
+        <material name="LAB" state="liquid">
+            <property name="RINDEX" ref="LAB_RINDEX"/>
+            <property name="ABSLENGTH" ref="LAB_ABSLENGTH"/>
+            <property name="RAYLEIGH" ref="LAB_RAYLEIGH"/>
+            <property name="SCINTILLATIONCOMPONENT1" ref="LAB_EMISSION"/>
+            <D value="0.86" unit="g/cm3"/>
+            <composite n="18" ref="Carbon"/>
+            <composite n="30" ref="Hydrogen"/>
+        </material>
+        <material name="PMMA" state="solid">
+            <property name="RINDEX" ref="PMMA_RINDEX"/>
+            <property name="ABSLENGTH" ref="PMMA_ABSLENGTH"/>
+            <D value="1.19" unit="g/cm3"/>
+            <composite n="5" ref="Carbon"/>
+            <composite n="8" ref="Hydrogen"/>
+            <composite n="2" ref="Oxygen"/>
+        </material>
+        <material name="Y11" state="solid">
+            <property name="RINDEX" ref="Y11_RINDEX"/>
+            <property name="ABSLENGTH" ref="Y11_ABSLENGTH"/>
+            <property name="WLSABSLENGTH" ref="Y11_WLSABSLENGTH"/>
+            <property name="WLSCOMPONENT" ref="Y11_WLSCOMPONENT"/>
+            <property name="WLSTIMECONSTANT" ref="Y11_WLSTIMECONSTANT"/>
+            <D value="1.05" unit="g/cm3"/>
+            <composite n="8" ref="Carbon"/>
+            <composite n="8" ref="Hydrogen"/>
+        </material>
+    </materials>
+
+    <solids>
+        <box name="WorldSolid" x="2*cellSize" y="2*cellSize" z="2*cellSize" lunit="mm"/>
+        <box name="ScintillatorSolid" x="cellSize" y="cellSize" z="cellSize" lunit="mm"/>
+        <tube name="FibreSolid" rmax="fibreRadius" z="cellSize" deltaphi="360" aunit="deg" lunit="mm"/>
+        <tube name="CoreSolid" rmax="coreRadius" z="cellSize" deltaphi="360" aunit="deg" lunit="mm"/>
+    </solids>
+
+    <structure>
+        <volume name="CoreVolume">
+            <materialref ref="Y11"/>
+            <solidref ref="CoreSolid"/>
+        </volume>
+        <!-- The fibre: its cladding with the core inside -->
+        <volume name="FibreVolume">
+            <materialref ref="PMMA"/>
+            <solidref ref="FibreSolid"/>
+            <physvol name="fibreCore">
+                <volumeref ref="CoreVolume"/>
+            </physvol>
+        </volume>
+        <volume name="ScintillatorVolume">
+            <materialref ref="LAB"/>
+            <solidref ref="ScintillatorSolid"/>
+            <physvol name="fibreVolume">
+                <volumeref ref="FibreVolume"/>
+            </physvol>
+        </volume>
+        <volume name="World">
+            <materialref ref="Vacuum"/>
+            <solidref ref="WorldSolid"/>
+            <physvol name="scintillator">
+                <volumeref ref="ScintillatorVolume"/>
+            </physvol>
+        </volume>
+    </structure>
+
+    <setup name="Default" version="1.0">
+        <world ref="World"/>
+    </setup>
+
+</gdml>

@@ -305,7 +305,8 @@ optics:
 
 - **Geometry**: the GDML has the optical properties of the materials (`<matrix>` and `<property>`: `RINDEX`,
   `ABSLENGTH`, `RAYLEIGH`, `MIEHG`..., for the fibres `WLSABSLENGTH`, `WLSCOMPONENT`, `WLSTIMECONSTANT`) and the
-  optical surfaces (`<opticalsurface>`, `<skinsurface>`, `<bordersurface>`: wrapping, reflectors). The material of
+  optical surfaces (`<opticalsurface>`, `<skinsurface>`, `<bordersurface>`: wrapping, reflectors); a constant
+  property such as `WLSTIMECONSTANT` is a `<matrix>` of one value (`coldim="1"`). The material of
   the emission volume needs `RINDEX` and its emission spectrum, `SCINTILLATIONCOMPONENT1`; the photons are
   emitted with it, isotropic and randomly polarised. The parameters of the configuration replace the GDML
   constants and entities, as in `restG4`.
@@ -330,7 +331,7 @@ optics:
 
 ## Examples and tests
 
-`examples/` has a directory per example (`01.NLDBD` to `14.DetectorResponse`) with the configuration files and
+`examples/` has a directory per example (`01.NLDBD` to `15.OpticalResponse`, the last one for `restG4Optics`) with the configuration files and
 the geometry; run each one from its directory (e.g. `cd 08.Alphas; restG4 alphas.yaml`), see
 `examples/README.md`. They are installed in `examples/restG4`. With `BUILD_TESTING` the examples are tests
 (`test/`, ctest label `restG4`): each test runs restG4 (and restManager) on a copy of `examples/` with few events

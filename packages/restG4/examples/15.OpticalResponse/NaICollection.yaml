@@ -1,0 +1,21 @@
+# Probability that a photon of a NaI(Tl) crystal wrapped in PTFE reaches its PMT, versus the distance to the
+# PMT: the collectionProbability of TRestDetectorLightCollectionProcess (attenuation),
+# "NaICollection.root:crystal".
+#   restG4Optics NaICollection.yaml [--set points=10000] [--threads 4]
+
+parameters:
+  points: 2000
+  responseFile: "NaICollection.root"
+
+optics:
+  class: "TRestGeant4OpticsManager"
+  verbose: "info"
+  gdml: "NaI.gdml"
+  responseFile: "${PARAM:responseFile}"
+  seed: 1
+  scintillator:
+    volume: "crystal$"
+    readoutVolume: "pmt$"
+    points: ${PARAM:points}
+    photons: 100 # per point
+    distanceBins: 20

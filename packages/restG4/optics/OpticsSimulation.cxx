@@ -10,6 +10,7 @@
 #include <TRandom3.h>
 #include <TRestGDMLParser.h>
 
+#include <G4DecayPhysics.hh>
 #include <G4EmStandardPhysics.hh>
 #include <G4Event.hh>
 #include <G4GDMLParser.hh>
@@ -332,11 +333,14 @@ class DetectorConstruction : public G4VUserDetectorConstruction {
 };
 
 /// Optical photons only: the optical processes (absorption, Rayleigh and Mie scattering, boundaries,
-/// wavelength shifting), without Cherenkov and scintillation (the photons are the primaries)
+/// wavelength shifting), without Cherenkov and scintillation (the photons are the primaries). G4DecayPhysics
+/// only to construct all the particles (otherwise Geant4 warns of the decay channels of particles not
+/// defined)
 class PhysicsList : public G4VModularPhysicsList {
    public:
     PhysicsList() {
         SetVerboseLevel(0);
+        RegisterPhysics(new G4DecayPhysics(0));
         RegisterPhysics(new G4EmStandardPhysics(0));
         auto* optical = new G4OpticalPhysics(0);
 #ifdef GEANT4_VERSION_LESS_11_0_0

@@ -1,0 +1,145 @@
+<?xml version="1.0" encoding="utf-8" standalone="no" ?>
+<!-- ##VERSION REST Example 15.OpticalResponse Version 1.0## -->
+<!-- A NaI(Tl) crystal of 2 x 2 inches wrapped in a reflector (PTFE) and read by a PMT on one
+     face, the geometry of NaICollection.yaml.
+     Optical properties: <matrix> of (photon energy, value), the energies in MeV (Geant4 units: 3.0e-6 is
+     3.0 eV, 413 nm) and the lengths in mm; illustrative values, not measured ones. -->
+
+<gdml xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+      xsi:noNamespaceSchemaLocation="http://service-spi.web.cern.ch/service-spi/app/releases/GDML/schema/gdml.xsd">
+
+    <define>
+        <!-- mm -->
+        <constant name="crystalRadius" value="25.4"/>
+        <constant name="crystalLength" value="50.8"/>
+        <constant name="reflectorThickness" value="1"/>
+        <constant name="windowThickness" value="5"/>
+        <!-- NaI(Tl): refractive index, absorption length (mm), emission spectrum (about 415 nm) -->
+        <matrix name="NaI_RINDEX" coldim="2"
+                values="2.0e-6 1.85 2.2e-6 1.85 2.3e-6 1.85 2.4e-6 1.85 2.5e-6 1.85 2.6e-6 1.85
+                        2.8e-6 1.85 2.9e-6 1.85 3.0e-6 1.85 3.1e-6 1.85 3.3e-6 1.85 3.5e-6 1.85"/>
+        <!-- absorption length (mm) -->
+        <matrix name="NaI_ABSLENGTH" coldim="2"
+                values="2.0e-6 1000 2.2e-6 1000 2.3e-6 1000 2.4e-6 1000 2.5e-6 1000 2.6e-6 1000
+                        2.8e-6 1000 2.9e-6 1000 3.0e-6 1000 3.1e-6 1000 3.3e-6 1000 3.5e-6 1000"/>
+        <!-- emission spectrum -->
+        <matrix name="NaI_EMISSION" coldim="2"
+                values="2.0e-6 0 2.2e-6 0 2.3e-6 0 2.4e-6 0 2.5e-6 0 2.6e-6 0.05
+                        2.8e-6 0.5 2.9e-6 0.9 3.0e-6 1 3.1e-6 0.8 3.3e-6 0.3 3.5e-6 0"/>
+        <!-- Window of the PMT (the photocathode behind it) -->
+        <matrix name="Glass_RINDEX" coldim="2"
+                values="2.0e-6 1.5 2.2e-6 1.5 2.3e-6 1.5 2.4e-6 1.5 2.5e-6 1.5 2.6e-6 1.5
+                        2.8e-6 1.5 2.9e-6 1.5 3.0e-6 1.5 3.1e-6 1.5 3.3e-6 1.5 3.5e-6 1.5"/>
+        <!-- absorption length (mm) -->
+        <matrix name="Glass_ABSLENGTH" coldim="2"
+                values="2.0e-6 1000 2.2e-6 1000 2.3e-6 1000 2.4e-6 1000 2.5e-6 1000 2.6e-6 1000
+                        2.8e-6 1000 2.9e-6 1000 3.0e-6 1000 3.1e-6 1000 3.3e-6 1000 3.5e-6 1000"/>
+        <!-- Reflectivity of the wrapping -->
+        <matrix name="PTFE_REFLECTIVITY" coldim="2"
+                values="2.0e-6 0.95 2.2e-6 0.95 2.3e-6 0.95 2.4e-6 0.95 2.5e-6 0.95 2.6e-6 0.95
+                        2.8e-6 0.95 2.9e-6 0.95 3.0e-6 0.95 3.1e-6 0.95 3.3e-6 0.95 3.5e-6 0.95"/>
+    </define>
+
+    <materials>
+        <element name="Hydrogen" formula="H" Z="1"><atom value="1.008"/></element>
+        <element name="Carbon" formula="C" Z="6"><atom value="12.011"/></element>
+        <element name="Oxygen" formula="O" Z="8"><atom value="15.999"/></element>
+        <element name="Fluorine" formula="F" Z="9"><atom value="18.998"/></element>
+        <element name="Sodium" formula="Na" Z="11"><atom value="22.990"/></element>
+        <element name="Silicon" formula="Si" Z="14"><atom value="28.085"/></element>
+        <element name="Iodine" formula="I" Z="53"><atom value="126.904"/></element>
+        <!-- Without optical properties: a photon reaching it is absorbed -->
+        <material name="Vacuum" state="gas">
+            <D value="1e-25" unit="g/cm3"/>
+            <fraction n="1" ref="Hydrogen"/>
+        </material>
+        <material name="NaI" state="solid">
+            <property name="RINDEX" ref="NaI_RINDEX"/>
+            <property name="ABSLENGTH" ref="NaI_ABSLENGTH"/>
+            <property name="SCINTILLATIONCOMPONENT1" ref="NaI_EMISSION"/>
+            <D value="3.67" unit="g/cm3"/>
+            <composite n="1" ref="Sodium"/>
+            <composite n="1" ref="Iodine"/>
+        </material>
+        <material name="Glass" state="solid">
+            <property name="RINDEX" ref="Glass_RINDEX"/>
+            <property name="ABSLENGTH" ref="Glass_ABSLENGTH"/>
+            <D value="2.23" unit="g/cm3"/>
+            <composite n="1" ref="Silicon"/>
+            <composite n="2" ref="Oxygen"/>
+        </material>
+        <!-- The reflection is given by its optical surface -->
+        <material name="PTFE" state="solid">
+            <D value="2.2" unit="g/cm3"/>
+            <composite n="2" ref="Carbon"/>
+            <composite n="4" ref="Fluorine"/>
+        </material>
+    </materials>
+
+    <solids>
+        <box name="WorldSolid" x="200" y="200" z="200" lunit="mm"/>
+        <tube name="CrystalSolid" rmax="crystalRadius" z="crystalLength" deltaphi="360" aunit="deg"
+              lunit="mm"/>
+        <tube name="WindowSolid" rmax="crystalRadius" z="windowThickness" deltaphi="360" aunit="deg"
+              lunit="mm"/>
+        <tube name="ReflectorSideSolid" rmin="crystalRadius" rmax="crystalRadius+reflectorThickness"
+              z="crystalLength" deltaphi="360" aunit="deg" lunit="mm"/>
+        <tube name="ReflectorBackSolid" rmax="crystalRadius+reflectorThickness" z="reflectorThickness"
+              deltaphi="360" aunit="deg" lunit="mm"/>
+        <!-- Diffuse reflector (ground finish, unified model): the surfaces of the PTFE volumes -->
+        <opticalsurface name="PTFESurface" model="unified" finish="ground" type="dielectric_metal"
+                        value="0.2">
+            <property name="REFLECTIVITY" ref="PTFE_REFLECTIVITY"/>
+        </opticalsurface>
+    </solids>
+
+    <structure>
+        <volume name="CrystalVolume">
+            <materialref ref="NaI"/>
+            <solidref ref="CrystalSolid"/>
+        </volume>
+        <volume name="WindowVolume">
+            <materialref ref="Glass"/>
+            <solidref ref="WindowSolid"/>
+        </volume>
+        <volume name="ReflectorSideVolume">
+            <materialref ref="PTFE"/>
+            <solidref ref="ReflectorSideSolid"/>
+        </volume>
+        <volume name="ReflectorBackVolume">
+            <materialref ref="PTFE"/>
+            <solidref ref="ReflectorBackSolid"/>
+        </volume>
+        <volume name="World">
+            <materialref ref="Vacuum"/>
+            <solidref ref="WorldSolid"/>
+            <physvol name="crystal">
+                <volumeref ref="CrystalVolume"/>
+            </physvol>
+            <!-- The PMT on the +z face of the crystal (optically coupled: no gap) -->
+            <physvol name="pmt">
+                <volumeref ref="WindowVolume"/>
+                <position name="pmtPosition" unit="mm" x="0" y="0" z="(crystalLength+windowThickness)/2"/>
+            </physvol>
+            <physvol name="reflectorSide">
+                <volumeref ref="ReflectorSideVolume"/>
+            </physvol>
+            <physvol name="reflectorBack">
+                <volumeref ref="ReflectorBackVolume"/>
+                <position name="reflectorBackPosition" unit="mm" x="0" y="0"
+                          z="-(crystalLength+reflectorThickness)/2"/>
+            </physvol>
+        </volume>
+        <skinsurface name="ReflectorSideSkin" surfaceproperty="PTFESurface">
+            <volumeref ref="ReflectorSideVolume"/>
+        </skinsurface>
+        <skinsurface name="ReflectorBackSkin" surfaceproperty="PTFESurface">
+            <volumeref ref="ReflectorBackVolume"/>
+        </skinsurface>
+    </structure>
+
+    <setup name="Default" version="1.0">
+        <world ref="World"/>
+    </setup>
+
+</gdml>

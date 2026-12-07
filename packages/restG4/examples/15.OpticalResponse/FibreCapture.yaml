@@ -1,0 +1,19 @@
+# Probability that a photon of an opaque scintillator (LiquidO-like) is captured by a WLS fibre and guided
+# to its ends, versus the distance to the axis of the fibre: the captureProbability of
+# TRestDetectorLightCollectionProcess (localCapture with wlsMedium), "FibreCapture.root:fibreVolume".
+#   restG4Optics FibreCapture.yaml [--set photons=100000] [--threads 4]
+
+parameters:
+  photons: 10000 # per node
+
+optics:
+  class: "TRestGeant4OpticsManager"
+  verbose: "info"
+  gdml: "FibreCell.gdml"
+  responseFile: "FibreCapture.root"
+  seed: 1
+  fibre:
+    volume: "fibreVolume$"
+    maxDistance: 30 mm
+    nodes: 30
+    photons: ${PARAM:photons}
