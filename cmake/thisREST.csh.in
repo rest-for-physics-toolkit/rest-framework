@@ -13,6 +13,8 @@ setenv REST_PATH   "@CMAKE_INSTALL_PREFIX@"
 
 if ( $?ROOT_INCLUDE_PATH == 0 ) setenv ROOT_INCLUDE_PATH ''
 setenv ROOT_INCLUDE_PATH "${REST_PATH}/include:${ROOT_INCLUDE_PATH}"
+# The headers of yaml-cpp (included by those of REST) if not in a system directory
+if ( "@thisYAMLINC@" != "" ) setenv ROOT_INCLUDE_PATH "@thisYAMLINC@:${ROOT_INCLUDE_PATH}"
 setenv PATH              "${REST_PATH}/bin:${PATH}"
 if ( $?LD_LIBRARY_PATH == 0 ) setenv LD_LIBRARY_PATH ''
 setenv LD_LIBRARY_PATH   "${REST_PATH}/lib:${LD_LIBRARY_PATH}"

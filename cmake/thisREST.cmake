@@ -23,6 +23,26 @@ if(REST_G4
   set(thisCRYDATA "${CRY_DATA_DIR}")
 endif()
 
+# The headers of yaml-cpp, included by those of REST: in ROOT_INCLUDE_PATH for
+# restRoot and PyROOT (REST_Macros.h, the classes autoloaded), unless in a
+# system directory (e.g. the yaml-cpp built by scripts/install.sh in its deps
+# folder)
+set(thisYAMLINC "")
+set(_yamlIncludes "")
+if(TARGET yaml-cpp::yaml-cpp)
+  get_target_property(_yamlIncludes yaml-cpp::yaml-cpp
+                      INTERFACE_INCLUDE_DIRECTORIES)
+endif()
+# Some versions of yaml-cpp give it only in YAML_CPP_INCLUDE_DIR
+foreach(_dir IN LISTS _yamlIncludes YAML_CPP_INCLUDE_DIR)
+  if(_dir
+     AND NOT _dir MATCHES "^\\$<"
+     AND NOT _dir MATCHES "^/usr(/local)?/include/?$")
+    set(thisYAMLINC "${_dir}")
+    break()
+  endif()
+endforeach()
+
 # Generate the scripts into the build tree; install() copies them
 configure_file("${CMAKE_CURRENT_LIST_DIR}/thisREST.sh.in"
                "${CMAKE_BINARY_DIR}/thisREST.sh" @ONLY)
