@@ -15,10 +15,11 @@
 /// - TRestGeant4OpticsResponse: the photons emitted and detected per bin of the distance and the arrival
 ///   times, written to the response file.
 ///
-/// Response file: the TGraphErrors `<volume>` (probability versus distance in mm, binomial errors), the
-/// TH2D `<volume>_time` (arrival time in us versus distance) and, in RESTMetadataStore/`<volume>`, the
+/// Response file: the TGraphErrors `<name>` (probability versus distance in mm, binomial errors), the
+/// TH2D `<name>_time` (arrival time in us versus distance) and, in RESTMetadataStore/`<name>`, the
 /// configuration, the response kind, the geometry quantities used (e.g. the radius of the fibre) and the
-/// generator (program, date, code version), as the files of restGarfield.
+/// generator (program, date, code version), as the files of restGarfield. The name is that of the volume:
+/// the last level of its expression without the characters of regular expressions (GetResponseName).
 ///
 ///    optics:
 ///      class: "TRestGeant4OpticsManager"
@@ -44,6 +45,7 @@
 #include <TH2D.h>
 
 #include <algorithm>
+#include <cctype>
 #include <cmath>
 #include <cstdint>
 #include <stdexcept>
@@ -278,6 +280,11 @@ void TRestGeant4OpticsManager::LoadConfig() {
         fScintillator = std::make_unique<TRestGeant4OpticsScintillator>("scintillator", fScintillatorNode);
         fScintillator->CheckConfig();
     }
+    if (GetResponseName().empty()) {
+        throw std::runtime_error(prefix +
+                                 "the volume gives no name to the response (letters, digits, _ or - "
+                                 "in its last level)");
+    }
     UpdateYAMLFromParams<TRestGeant4OpticsManager>(fNode);
 }
 
@@ -290,9 +297,14 @@ void TRestGeant4OpticsManager::PrintMetadata() const {
 }
 
 std::string TRestGeant4OpticsManager::GetResponseName() const {
-    if (fFibre) return fFibre->fVolume;
-    if (fScintillator) return fScintillator->fVolume;
-    return "";
+    const std::string volume = fFibre ? fFibre->fVolume : (fScintillator ? fScintillator->fVolume : "");
+    // The last level of the expression, without the characters of the regular expressions: a name that
+    // "file.root:name" reads (e.g. "veto([0-9])/scintillator$" is "scintillator")
+    std::string name;
+    for (const char c : volume.substr(volume.rfind('/') + 1)) {
+        if (std::isalnum(static_cast<unsigned char>(c)) || c == '_' || c == '-') name += c;
+    }
+    return name;
 }
 
 unsigned long TRestGeant4OpticsManager::GetSeed(size_t index) const {

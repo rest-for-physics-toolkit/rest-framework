@@ -1256,6 +1256,11 @@ TEST(Geant4Optics, ManagerConfiguration) {
     EXPECT_EQ(scintillator.GetResponseName(), "crystal");
     EXPECT_EQ(scintillator.fScintillator->fPoints, 10000);
     EXPECT_EQ(scintillator.fScintillator->fDistanceBins, 30);
+    // The name of a response from a regular expression: its last level without the special characters
+    TRestGeant4OpticsManager veto("optics", YAML::Load("{gdml: a.gdml, responseFile: r.root, scintillator:"
+                                                       " {volume: \"veto([0-9])/scintillator$\","
+                                                       " readoutVolume: \"lightGuide$\"}}"));
+    EXPECT_EQ(veto.GetResponseName(), "scintillator");
 
     // Seeds per node or point: positive, different, a function of the seed and the index only
     EXPECT_GT(scintillator.GetSeed(0), 0u);
@@ -1278,6 +1283,8 @@ TEST(Geant4Optics, ManagerConfiguration) {
     EXPECT_ANY_THROW(TRestGeant4OpticsManager("o", YAML::Load("{" + files + ", fibre: {volume: f}}")));
     EXPECT_ANY_THROW(TRestGeant4OpticsManager(
         "o", YAML::Load("{" + files + ", scintillator: {volume: s, readoutVolume: s}}")));
+    EXPECT_ANY_THROW(TRestGeant4OpticsManager(
+        "o", YAML::Load("{" + files + ", scintillator: {volume: \"veto/$\", readoutVolume: p}}")));
     EXPECT_ANY_THROW(TRestGeant4OpticsManager(
         "o", YAML::Load("{" + files + ", scintillator: {volume: s, readoutVolume: p, points: 0}}")));
     // Unknown keys: readoutVolume is not a key of fibre; nor bar of the manager

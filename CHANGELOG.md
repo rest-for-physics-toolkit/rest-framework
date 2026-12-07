@@ -6,6 +6,12 @@ releases); the notes of the GitHub release list its pull requests.
 
 ## Unreleased
 
+- restG4Optics (packages/restG4): optical response tables with the optical physics of Geant4, configured by a
+  `TRestGeant4OpticsManager` (geant4 library): `fibre`, the probability that a photon at a distance from a
+  fibre is captured and guided to its ends (`captureProbability` of TRestDetectorLightCollectionProcess), or
+  `scintillator`, the probability that a photon reaches the readout volume versus the distance to it
+  (`collectionProbability`), for any shape. The same result with any number of threads.
+- restG4 CMakeLists: comments in English.
 - TRestDetectorLightCollectionProcess, model `attenuation`: `collectionProbability`, the probability that a
   photon reaches the readout versus its distance to it (a formula or `"file.root:name"`, e.g. a graph of an
   optical simulation), instead of `collectionEfficiency` and the attenuation of the medium: scintillators

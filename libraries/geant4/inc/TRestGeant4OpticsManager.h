@@ -158,8 +158,8 @@ class TRestGeant4OpticsResponse {
 /// \class TRestGeant4OpticsManager
 /// \brief Top section of a restG4Optics configuration (as TRestGeant4Manager for restG4): the geometry,
 /// the response file and one response, `fibre` (TRestGeant4OpticsFibre) or `scintillator`
-/// (TRestGeant4OpticsScintillator). The response is named as its volume (the graph `<volume>` and the
-/// histogram `<volume>_time` of the response file, see TRestGeant4OpticsResponse), e.g.
+/// (TRestGeant4OpticsScintillator). The response is named as its volume (GetResponseName: the graph
+/// `<name>` and the histogram `<name>_time` of the response file, see TRestGeant4OpticsResponse), e.g.
 /// `collectionProbability: "NaI_collection.root:crystal"`.
 ///
 /// The GDML has the optical properties of the materials (RINDEX, ABSLENGTH, RAYLEIGH, WLSABSLENGTH,
@@ -208,14 +208,15 @@ class TRestGeant4OpticsManager : public TRestMetadata {
     /// \brief Returns the class name, "TRestGeant4OpticsManager".
     std::string GetClassName() const override { return "TRestGeant4OpticsManager"; }
     /// \brief Creates the response; throws without gdml or responseFile, if seed or timeBins are not > 0,
-    /// or unless exactly one of fibre and scintillator is given.
+    /// unless exactly one of fibre and scintillator is given, or if its volume gives no name.
     void LoadConfig() override;
     /// \brief Nothing to initialise.
     void Initialize() override {}
     /// \brief Prints the configuration and that of the response.
     void PrintMetadata() const override;
 
-    /// \brief Name of the response: its volume.
+    /// \brief Name of the response: the last level of the expression of its volume, only its letters,
+    /// digits, _ and - (e.g. "scintillator" for "veto([0-9])/scintillator$").
     std::string GetResponseName() const;
     /// \brief Seed of the node or point index: a function of the seed and the index, the same on every
     /// platform and with any number of threads (> 0).
