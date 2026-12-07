@@ -21,7 +21,7 @@ class TRestDetectorReadout;
 /// scintillator: `localCapture` (opaque scintillator, the channels near the photons
 /// capture them with a probability that depends on the distance, e.g. the fibres of LiquidO) or
 /// `attenuation` (transparent scintillator, the photons reach the readout of their channel attenuated and
-/// delayed with the distance, e.g. a veto with its PMT).
+/// delayed with the distance, e.g. a veto or a NaI crystal with its PMT).
 ///
 /// The parameters (YAML keys), the observables and an example are described in the class documentation
 /// (TRestDetectorLightCollectionProcess.cxx).
@@ -35,7 +35,9 @@ class TRestDetectorLightCollectionProcess : public TRestEventProcess {
     const TRestDetectorWLSResponse* fWLS = nullptr;
     /// Capture probability versus the distance (mm), built from captureProbability (localCapture)
     std::function<double(double)> fCapture;  //!
-    TRandom3 fRandom;                        //!
+    /// Collection probability versus the distance (mm), built from collectionProbability (attenuation)
+    std::function<double(double)> fCollection;  //!
+    TRandom3 fRandom;                           //!
 
     /// Observables
     double fNPhotoelectrons = 0;   //!
@@ -92,6 +94,12 @@ class TRestDetectorLightCollectionProcess : public TRestEventProcess {
     /// of captureProbability.
     double fCollectionEfficiency = 1;
 
+    /// `collectionProbability` (attenuation): probability that a photon produced at a distance d (mm) from
+    /// the readout of its channel reaches it, a ROOT formula of x = d or a graph or histogram of a ROOT
+    /// file, "file.root:name" (e.g. from restG4Optics). It replaces collectionEfficiency exp(-d /
+    /// attenuationLength): the attenuation of the medium is then not applied. Empty: not used.
+    std::string fCollectionProbability = "";
+
     /// `quantumEfficiency`: probability that a photon reaching the photosensor (SiPM, PMT) of a channel gives
     /// a photoelectron
     double fQuantumEfficiency = 1;
@@ -108,8 +116,10 @@ class TRestDetectorLightCollectionProcess : public TRestEventProcess {
     TRestDetectorLightCollectionProcess(const std::string& fileName, const std::string& sectionName);
 
     /// \brief Reads the parameters; throws if the model is unknown, quantumEfficiency or
-    /// collectionEfficiency is not in [0, 1], or for localCapture if maxDistance is not positive,
-    /// captureProbability is not a valid formula or graph, or collectionEfficiency is given.
+    /// collectionEfficiency is not in [0, 1], for localCapture if maxDistance is not positive,
+    /// captureProbability is not a valid formula or graph, or collectionEfficiency or collectionProbability
+    /// is given, and for attenuation if collectionProbability is not a valid formula or graph or is given
+    /// with collectionEfficiency.
     void LoadConfig() override;
     /// \brief Gets the readout, the light response of the medium (needed for attenuation) and the wls
     /// response of wlsMedium, and registers the observables NPhotoelectrons and NHitsWithoutChannel.
@@ -123,6 +133,10 @@ class TRestDetectorLightCollectionProcess : public TRestEventProcess {
 
     /// \brief Capture probability at a distance (mm) from a channel (localCapture; 0 beyond maxDistance).
     double GetCaptureProbability(double distance) const;
+    /// \brief Probability that a photon at a distance (mm) from the readout of its channel reaches it
+    /// (attenuation): collectionProbability, else collectionEfficiency exp(-distance / attenuationLength)
+    /// with the light response of the medium (known after InitProcess). In [0, 1].
+    double GetCollectionProbability(double distance) const;
 
     /// \brief Input event type, "TRestDetectorHitsEvent".
     std::string GetInputEvent() const override { return "TRestDetectorHitsEvent"; }

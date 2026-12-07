@@ -6,6 +6,10 @@ releases); the notes of the GitHub release list its pull requests.
 
 ## Unreleased
 
+- TRestDetectorLightCollectionProcess, model `attenuation`: `collectionProbability`, the probability that a
+  photon reaches the readout versus its distance to it (a formula or `"file.root:name"`, e.g. a graph of an
+  optical simulation), instead of `collectionEfficiency` and the attenuation of the medium: scintillators
+  of any shape, such as a NaI crystal read by a PMT.
 - Python module `REST` (source/python, installed in `$REST_PATH/python`, in `PYTHONPATH` with
   thisREST.sh): `import REST` loads in PyROOT the REST libraries, headers and compiled macros, as restRoot;
   `REST.TRestRun` is `ROOT.TRestRun`. The CI imports it after the installation.

@@ -971,8 +971,10 @@ The [detector library](../libraries/detector/README.md) describes the detector:
   reaching each channel and their photoelectrons with the quantum efficiency: `localCapture` for opaque
   scintillators such as LiquidO, with `wlsMedium` the capture by the fibre, half of the light in each
   direction, attenuated and delayed along the fibre to its read end, the half going to an end not read
-  reflected with `endReflectivity`, `attenuation` for transparent ones read at an end such as the vetoes;
-  a hit per photoelectron, with its time from the scintillation profile of its particle and the
+  reflected with `endReflectivity`, `attenuation` for transparent ones read by a photosensor such as the
+  vetoes or a NaI crystal, with `collectionProbability` versus the distance to the readout instead of
+  `collectionEfficiency` and the attenuation of the medium, e.g. from restG4Optics; a hit per photoelectron,
+  with its time from the scintillation profile of its particle and the
   re-emission of the `wlsMedium`), `TRestDetectorPhotosensorProcess` (the response of the SiPM or PMT, a
   hit per avalanche: `timeJitter`, `gainSpread`, dark counts, crosstalk, afterpulses and the saturation of
   the cells of a SiPM), followed by the generic `TRestDetectorHitsToSignalProcess` and

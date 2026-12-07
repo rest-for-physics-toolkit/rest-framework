@@ -566,11 +566,51 @@ TEST(DetectorLightCollectionProcess, AttenuationToTheReadout) {
     ASSERT_TRUE(walls->ProcessEvent(photons, fewer));
     EXPECT_NEAR(fewer.GetNumberOfHits(), 0.1 * expected, 5 * std::sqrt(0.1 * expected));
 
+    // collectionProbability instead of collectionEfficiency exp(-d / attenuationLength): 0.2 at any distance,
+    // the delay of the medium kept
+    auto constant = MakeProcess<TRestDetectorLightCollectionProcess>(
+        detector, analysis, "lightCollection",
+        "{model: attenuation, readout: bar, collectionProbability: \"0.2+0*x\", seed: 3}");
+    TRestDetectorHitsEvent collectedConstant;
+    ASSERT_TRUE(constant->ProcessEvent(photons, collectedConstant));
+    EXPECT_NEAR(collectedConstant.GetNumberOfHits(), 2000, 5 * std::sqrt(2000 * 0.8));
+    EXPECT_NEAR(collectedConstant.GetTime(0), 1.5, 1e-6);
+    EXPECT_NEAR(walls->GetCollectionProbability(50), 0.1 * std::exp(-0.5), 1e-9);
+
     EXPECT_ANY_THROW(TRestDetectorLightCollectionProcess(
         "c", YAML::Load("{model: attenuation, collectionEfficiency: 1.5}")));
     // In localCapture the losses are part of captureProbability
     EXPECT_ANY_THROW(TRestDetectorLightCollectionProcess(
         "c", YAML::Load("{captureProbability: \"1\", maxDistance: 5mm, collectionEfficiency: 0.5}")));
+    EXPECT_ANY_THROW(TRestDetectorLightCollectionProcess(
+        "c", YAML::Load("{captureProbability: \"1\", maxDistance: 5mm, collectionProbability: \"0.5\"}")));
+    // collectionProbability includes the losses; a formula must be valid
+    EXPECT_ANY_THROW(TRestDetectorLightCollectionProcess(
+        "c", YAML::Load("{model: attenuation, collectionEfficiency: 0.5, collectionProbability: \"0.5\"}")));
+    EXPECT_ANY_THROW(TRestDetectorLightCollectionProcess(
+        "c", YAML::Load("{model: attenuation, collectionProbability: \"x*(\"}")));
+}
+
+TEST(DetectorLightCollectionProcess, CollectionProbabilityFromGraph) {
+    // A graph of the probability versus the distance to the readout, as written by restG4Optics
+    const std::string fileName = std::string(TESTS_WORK_DIR) + "/light_collection.root";
+    {
+        std::unique_ptr<TFile> file(TFile::Open(fileName.c_str(), "RECREATE"));
+        ASSERT_TRUE(file && !file->IsZombie());
+        TGraph graph(2);
+        graph.SetPoint(0, 0, 0.4);
+        graph.SetPoint(1, 100, 0.2);
+        graph.Write("crystal");
+        file->Close();
+    }
+    TRestDetectorLightCollectionProcess process(
+        "lightCollection",
+        YAML::Load("{model: attenuation, collectionProbability: \"" + fileName + ":crystal\"}"));
+    EXPECT_NEAR(process.GetCollectionProbability(0), 0.4, 1e-9);
+    EXPECT_NEAR(process.GetCollectionProbability(50), 0.3, 1e-9);
+
+    EXPECT_ANY_THROW(TRestDetectorLightCollectionProcess(
+        "c", YAML::Load("{model: attenuation, collectionProbability: \"" + fileName + ":missing\"}")));
 }
 
 TEST(DetectorLightCollectionProcess, QuantumEfficiency) {

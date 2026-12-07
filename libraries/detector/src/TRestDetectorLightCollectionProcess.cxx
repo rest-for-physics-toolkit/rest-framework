@@ -42,7 +42,8 @@
 ///   arrive at once (the transport in the fibre is then part of captureProbability, per channel). The output
 ///   hits are at the position given by the readout (for a fibre, its read end); their time is that of the
 ///   hit plus the delay in the fibre.
-/// - `attenuation`, transparent scintillator read at one end (e.g. a veto with a light guide and a PMT):
+/// - `attenuation`, transparent scintillator read by a photosensor (e.g. a veto with a light guide and a PMT,
+///   or a NaI crystal):
 ///   all the light goes to the channel of the hit (TRestDetectorReadout::GetChannelFromPosition), the
 ///   photons reaching its readout are Binomial(N, collectionEfficiency exp(-d / attenuationLength)) and they
 ///   arrive at t + d / effectiveLightSpeed, with d the distance to the readout of the channel
@@ -52,6 +53,11 @@
 ///   collectionEfficiency (1 by default) is the fraction of the photons that reach the photosensor apart
 ///   from the attenuation: the losses at the walls of the scintillator (reflections, wrapping) and in the
 ///   coupling to the photosensor (light guide); in localCapture they are part of captureProbability.
+///   collectionProbability replaces collectionEfficiency exp(-d / attenuationLength) by a function of d,
+///   the probability that a photon produced at that distance from the readout reaches it (attenuation,
+///   walls and coupling together, for any shape of the scintillator): a ROOT formula of x = d in mm or a
+///   graph or histogram of a ROOT file ("file.root:name", e.g. from restG4Optics, which uses the same
+///   distance to the readout volume); the attenuationLength of the medium is then not used.
 ///
 /// Hits without any channel collecting their light are counted in the observable NHitsWithoutChannel
 /// (their photons are lost); NPhotoelectrons is the total of the event. Events without photoelectrons are
@@ -59,8 +65,8 @@
 ///
 /// Parameters: model (localCapture), readout (empty: the data readout of the TRestDetectorReadoutManager),
 /// medium (name of the TRestDetectorMedium with `light`; empty: the only one with `light`, needed for
-/// attenuation), captureProbability, maxDistance and wlsMedium (localCapture), collectionEfficiency (1,
-/// attenuation), quantumEfficiency (1), seed
+/// attenuation), captureProbability, maxDistance and wlsMedium (localCapture), collectionEfficiency (1) and
+/// collectionProbability (attenuation, not together), quantumEfficiency (1), seed
 /// (0: random seed; otherwise the generator is re-seeded at each event from the seed, the process name and
 /// the event and subevent IDs).
 ///
@@ -97,6 +103,14 @@
 ///      medium: "BC408"
 ///      collectionEfficiency: 0.05  # losses at the walls and in the light guide
 ///      quantumEfficiency: 0.25  # PMT
+///
+///    # NaI crystal with a PMT, collection probability versus the distance to the PMT from restG4Optics
+///    lightCollection:
+///      class: "TRestDetectorLightCollectionProcess"
+///      model: "attenuation"
+///      medium: "NaI"
+///      collectionProbability: "NaI_collection.root:crystal"
+///      quantumEfficiency: 0.25
 ///
 /// The attenuation model replaces the legacy TRestDetectorLightAttenuationProcess (energy E exp(-d/λ) of the
 /// veto hits), now with photons; its parameters (vetoLightAttenuationLength, vetoEffectiveLightSpeed) are
@@ -177,6 +191,7 @@ static const bool TRestDetectorLightCollectionProcess_FieldsRegistered = []() {
     reg.RegisterField<P>("captureProbability", &P::fCaptureProbability);
     reg.RegisterField<P>("maxDistance", &P::fMaxDistance);
     reg.RegisterField<P>("collectionEfficiency", &P::fCollectionEfficiency);
+    reg.RegisterField<P>("collectionProbability", &P::fCollectionProbability);
     reg.RegisterField<P>("quantumEfficiency", &P::fQuantumEfficiency);
     reg.RegisterField<P>("seed", &P::fSeed);
     return true;
@@ -191,9 +206,10 @@ const bool kRegistered = []() {
     return true;
 }();
 
-/// Function of the distance (mm) from "file.root:name" (graph or histogram) or a formula of x
-std::function<double(double)> MakeCaptureFunction(const std::string& text, double maxDistance,
-                                                  const std::string& prefix) {
+/// Function of the distance (mm) from "file.root:name" (graph or histogram) or a formula of x, given by the
+/// parameter key (captureProbability or collectionProbability)
+std::function<double(double)> MakeDistanceFunction(const std::string& key, const std::string& text,
+                                                   double maxDistance, const std::string& prefix) {
     const auto separator = text.rfind(':');
     const auto extension = text.find(".root");
     if (separator != std::string::npos && extension != std::string::npos && separator > extension) {
@@ -215,9 +231,9 @@ std::function<double(double)> MakeCaptureFunction(const std::string& text, doubl
     }
     // Not added to the list of functions of ROOT (several processes may have the same formula)
     auto function =
-        std::make_shared<TF1>("lightCaptureProbability", text.c_str(), 0, maxDistance, TF1::EAddToList::kNo);
+        std::make_shared<TF1>(("light_" + key).c_str(), text.c_str(), 0, maxDistance, TF1::EAddToList::kNo);
     if (!function->IsValid()) {
-        throw std::runtime_error(prefix + "captureProbability '" + text + "' is not a valid formula of x");
+        throw std::runtime_error(prefix + key + " '" + text + "' is not a valid formula of x");
     }
     return [function](double r) { return function->Eval(r); };
 }
@@ -255,18 +271,27 @@ void TRestDetectorLightCollectionProcess::LoadConfig() {
         throw std::runtime_error(prefix + "collectionEfficiency must be in [0, 1]");
     }
     fCapture = nullptr;
+    fCollection = nullptr;
     if (fModel == "localCapture") {
-        if (fCollectionEfficiency != 1) {
+        if (fCollectionEfficiency != 1 || !fCollectionProbability.empty()) {
             throw std::runtime_error(
                 prefix +
-                "collectionEfficiency is for attenuation (in localCapture the losses are "
-                "part of captureProbability)");
+                "collectionEfficiency and collectionProbability are for attenuation (in localCapture the "
+                "losses are part of captureProbability)");
         }
         if (fMaxDistance <= 0) throw std::runtime_error(prefix + "localCapture needs maxDistance > 0");
         if (fCaptureProbability.empty()) {
             throw std::runtime_error(prefix + "localCapture needs captureProbability");
         }
-        fCapture = MakeCaptureFunction(fCaptureProbability, fMaxDistance, prefix);
+        fCapture = MakeDistanceFunction("captureProbability", fCaptureProbability, fMaxDistance, prefix);
+    } else if (!fCollectionProbability.empty()) {
+        if (fCollectionEfficiency != 1) {
+            throw std::runtime_error(prefix +
+                                     "collectionEfficiency and collectionProbability cannot be given "
+                                     "together (collectionProbability includes the losses)");
+        }
+        // The range of a formula only matters for drawing it: any distance to the readout
+        fCollection = MakeDistanceFunction("collectionProbability", fCollectionProbability, 1e9, prefix);
     }
     UpdateYAMLFromParams<TRestDetectorLightCollectionProcess>(fNode);
 }
@@ -274,6 +299,13 @@ void TRestDetectorLightCollectionProcess::LoadConfig() {
 double TRestDetectorLightCollectionProcess::GetCaptureProbability(double distance) const {
     if (!fCapture || distance > fMaxDistance) return 0;
     return std::max(0.0, fCapture(distance));
+}
+
+double TRestDetectorLightCollectionProcess::GetCollectionProbability(double distance) const {
+    if (fCollection) return std::clamp(fCollection(distance), 0.0, 1.0);
+    const double attenuationLength = fLight ? fLight->GetAttenuationLength() : 0;
+    const double attenuation = attenuationLength > 0 ? std::exp(-distance / attenuationLength) : 1.0;
+    return std::clamp(fCollectionEfficiency * attenuation, 0.0, 1.0);
 }
 
 void TRestDetectorLightCollectionProcess::InitProcess() {
@@ -405,10 +437,8 @@ void TRestDetectorLightCollectionProcess::Attenuate(const XYZVector& position, i
                                  std::to_string(channel) + " of readout " + fReadout->GetName() +
                                  " has no distance to its readout (e.g. no readoutVolume)");
     }
-    const double attenuationLength = fLight->GetAttenuationLength();
     const double lightSpeed = fLight->GetEffectiveLightSpeed();
-    const double survival =
-        fCollectionEfficiency * (attenuationLength > 0 ? std::exp(-distance / attenuationLength) : 1.0);
+    const double survival = GetCollectionProbability(distance);
     const int arriving = survival < 1 ? Binomial(fRandom, photons, survival) : photons;
     AddPhotoelectrons(position, Detect(arriving), lightSpeed > 0 ? time + distance / lightSpeed : time,
                       particleID, output);
