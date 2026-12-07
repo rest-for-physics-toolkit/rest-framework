@@ -34,6 +34,7 @@
 #include <G4VUserActionInitialization.hh>
 #include <G4VUserDetectorConstruction.hh>
 #include <G4VUserPrimaryGeneratorAction.hh>
+#include <G4Version.hh>
 #include <Randomize.hh>
 #include <algorithm>
 #include <cmath>
@@ -57,8 +58,9 @@ namespace {
 constexpr int kPhotonsPerEvent = 1000;
 /// Tolerance (mm) of the positions on the surfaces of the fibre
 constexpr double kTolerance = 1e-6;
-/// Name of the emission spectrum in the material properties
-#ifdef GEANT4_VERSION_LESS_11_0_0
+/// Name of the emission spectrum in the material properties (SCINTILLATIONCOMPONENT1 since Geant4 10.7, the
+/// name of rest-common-materials)
+#if G4VERSION_NUMBER < 1070
 const char* const kSpectrumProperty = "FASTCOMPONENT";
 #else
 const char* const kSpectrumProperty = "SCINTILLATIONCOMPONENT1";

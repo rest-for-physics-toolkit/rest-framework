@@ -97,7 +97,30 @@ class BarReadout : public TRestDetectorReadout {
     }
 };
 
-/// A TRestManager with the fibre readout (fibreTest) and the bar (bar) in its TRestDetectorReadoutManager
+/// Two bars along X read at their start, with the volumes of their channels (as a TRestGDMLReadout): DAQ
+/// channel 0 (physical ID 10, volume bar-long, x in [0, 100]) and 1 (11, bar-short, x in [200, 260]);
+/// distance to the readout x - start
+class TwoBarsReadout : public TRestDetectorReadout {
+   public:
+    TwoBarsReadout() : TRestDetectorReadout() {
+        fName = "bars";
+        fPathToPhysicalIDMap = {{"/World_1/bar-long_1", 10}, {"/World_1/bar-short_1", 11}};
+        SetDecodingMap({{10, 0}, {11, 1}});
+    }
+    void BuildGeometry() override {}
+    int GetChannelFromPosition(double x, double, double) const override {
+        if (x >= 0 && x <= 100) return 0;
+        return x >= 200 && x <= 260 ? 1 : -1;
+    }
+    using TRestDetectorReadout::GetDistanceToReadout;
+    double GetDistanceToReadout(int daqID, const XYZVector& position) const override {
+        if (daqID == 0) return position.X();
+        return daqID == 1 ? position.X() - 200 : std::numeric_limits<double>::quiet_NaN();
+    }
+};
+
+/// A TRestManager with the fibre readout (fibreTest), the bar (bar) and the two bars (bars) in its
+/// TRestDetectorReadoutManager
 /// and a scintillator medium with only `light` (no charge), plus the sections of `extra` (other media)
 struct Detector {
     std::unique_ptr<TRestManager> manager;
@@ -128,6 +151,7 @@ Detector MakeDetector(const std::string& light =
     detector.readout = readout.get();
     readouts->fReadoutMap["fibreTest"] = readout.release();  // owned by the readout manager
     readouts->fReadoutMap["bar"] = new BarReadout();
+    readouts->fReadoutMap["bars"] = new TwoBarsReadout();
     return detector;
 }
 
@@ -436,11 +460,17 @@ TEST(DetectorLightCollectionProcess, LocalCaptureByTheFibres) {
     ASSERT_EQ(collected.GetNumberOfHits(), static_cast<size_t>(total));
     EXPECT_NEAR(collected.GetTotalEnergy(), total, 1e-6);
     EXPECT_NEAR(total, 600, 5 * std::sqrt(600.));
-    std::set<int> channels;
+    // The photoelectrons of the hit (one binomial) shared among the channels with their probabilities
+    std::map<int, int> perChannel;
     for (size_t n = 0; n < collected.GetNumberOfHits(); n++) {
         EXPECT_DOUBLE_EQ(collected.GetTime(n), 2);
         const auto p = collected.GetPosition(n);
-        channels.insert(detector.readout->GetChannelFromPosition(p.X(), p.Y(), p.Z()));
+        perChannel[detector.readout->GetChannelFromPosition(p.X(), p.Y(), p.Z())]++;
+    }
+    std::set<int> channels;
+    for (const auto& [channel, count] : perChannel) {
+        channels.insert(channel);
+        EXPECT_NEAR(count, 200, 5 * std::sqrt(1000 * 0.2 * 0.8)) << channel;
     }
     EXPECT_EQ(channels, std::set<int>({7, 35, 36}));
 
@@ -592,7 +622,8 @@ TEST(DetectorLightCollectionProcess, AttenuationToTheReadout) {
 }
 
 TEST(DetectorLightCollectionProcess, CollectionProbabilityFromGraph) {
-    // A graph of the probability versus the distance to the readout, as written by restG4Optics
+    // A graph of the probability versus the distance to the readout and its metadata, as written by
+    // restG4Optics
     const std::string fileName = std::string(TESTS_WORK_DIR) + "/light_collection.root";
     {
         std::unique_ptr<TFile> file(TFile::Open(fileName.c_str(), "RECREATE"));
@@ -601,6 +632,8 @@ TEST(DetectorLightCollectionProcess, CollectionProbabilityFromGraph) {
         graph.SetPoint(0, 0, 0.4);
         graph.SetPoint(1, 100, 0.2);
         graph.Write("crystal");
+        TRestMetadata::WriteMetadata(file.get(), "crystal",
+                                     YAML::Load("{generator: {program: restG4Optics, date: 2026-12-07}}"));
         file->Close();
     }
     TRestDetectorLightCollectionProcess process(
@@ -609,8 +642,66 @@ TEST(DetectorLightCollectionProcess, CollectionProbabilityFromGraph) {
     EXPECT_NEAR(process.GetCollectionProbability(0), 0.4, 1e-9);
     EXPECT_NEAR(process.GetCollectionProbability(50), 0.3, 1e-9);
 
+    // The stored metadata keeps the curve read and the generator of the file
+    const YAML::Node responses = process.GetYAMLNode()["responses"];
+    ASSERT_TRUE(responses && responses.IsSequence());
+    ASSERT_EQ(responses.size(), 1u);
+    EXPECT_EQ(responses[0]["key"].as<std::string>(), "collectionProbability");
+    EXPECT_EQ(responses[0]["source"].as<std::string>(), fileName + ":crystal");
+    EXPECT_EQ(responses[0]["distance"].as<std::vector<double>>(), (std::vector<double>{0, 100}));
+    EXPECT_EQ(responses[0]["probability"].as<std::vector<double>>(), (std::vector<double>{0.4, 0.2}));
+    EXPECT_EQ(responses[0]["generator"]["program"].as<std::string>(), "restG4Optics");
+    // A formula is not a response read: no `responses`
+    TRestDetectorLightCollectionProcess formula(
+        "lightCollection", YAML::Load("{model: attenuation, collectionProbability: \"0.3+0*x\"}"));
+    EXPECT_FALSE(formula.GetYAMLNode()["responses"]);
+
     EXPECT_ANY_THROW(TRestDetectorLightCollectionProcess(
         "c", YAML::Load("{model: attenuation, collectionProbability: \"" + fileName + ":missing\"}")));
+}
+
+TEST(DetectorLightCollectionProcess, ChannelResponses) {
+    auto detector = MakeDetector();
+    AnalysisTree analysis;
+    // 0.5 for the long bar (collectionProbability), 0.1 for the short one (its volume)
+    auto process = MakeProcess<TRestDetectorLightCollectionProcess>(
+        detector, analysis, "lightCollection",
+        "{model: attenuation, readout: bars, collectionProbability: \"0.5+0*x\", seed: 3, channelResponses: "
+        "[{volume: \"bar-short\", collectionProbability: \"0.1+0*x\"}]}");
+    EXPECT_NEAR(process->GetCollectionProbability(0, 50), 0.5, 1e-9);
+    EXPECT_NEAR(process->GetCollectionProbability(1, 50), 0.1, 1e-9);
+
+    TRestDetectorHitsEvent photons;
+    photons.AddHit(50, 0, 0, 10000, 1);
+    photons.AddHit(250, 0, 0, 10000, 1);
+    TRestDetectorHitsEvent collected;
+    ASSERT_TRUE(process->ProcessEvent(photons, collected));
+    int inLong = 0, inShort = 0;
+    for (size_t n = 0; n < collected.GetNumberOfHits(); n++) (collected.GetX(n) < 150 ? inLong : inShort)++;
+    EXPECT_NEAR(inLong, 5000, 5 * std::sqrt(5000 * 0.5));
+    EXPECT_NEAR(inShort, 1000, 5 * std::sqrt(1000 * 0.9));
+
+    // An entry matching no channel, or a readout without the volumes of its channels
+    EXPECT_ANY_THROW(MakeProcess<TRestDetectorLightCollectionProcess>(
+        detector, analysis, "lightCollection",
+        "{model: attenuation, readout: bars, channelResponses: [{volume: \"bar-middle\", "
+        "collectionProbability: \"0.1\"}]}"));
+    EXPECT_ANY_THROW(MakeProcess<TRestDetectorLightCollectionProcess>(
+        detector, analysis, "lightCollection",
+        "{model: attenuation, readout: bar, channelResponses: [{volume: \"bar\", "
+        "collectionProbability: \"0.1\"}]}"));
+    // Not in localCapture; each entry with volume and collectionProbability only, a valid expression
+    EXPECT_ANY_THROW(TRestDetectorLightCollectionProcess(
+        "c", YAML::Load("{captureProbability: \"1\", maxDistance: 5mm, channelResponses: [{volume: a, "
+                        "collectionProbability: \"0.1\"}]}")));
+    EXPECT_ANY_THROW(TRestDetectorLightCollectionProcess(
+        "c", YAML::Load("{model: attenuation, channelResponses: [{volume: a}]}")));
+    EXPECT_ANY_THROW(TRestDetectorLightCollectionProcess(
+        "c", YAML::Load("{model: attenuation, channelResponses: [{volume: a, collectionProbability: \"0.1\", "
+                        "gain: 2}]}")));
+    EXPECT_ANY_THROW(TRestDetectorLightCollectionProcess(
+        "c", YAML::Load("{model: attenuation, channelResponses: [{volume: \"(\", collectionProbability: "
+                        "\"0.1\"}]}")));
 }
 
 TEST(DetectorLightCollectionProcess, QuantumEfficiency) {

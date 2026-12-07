@@ -307,8 +307,11 @@ optics:
   `ABSLENGTH`, `RAYLEIGH`, `MIEHG`..., for the fibres `WLSABSLENGTH`, `WLSCOMPONENT`, `WLSTIMECONSTANT`) and the
   optical surfaces (`<opticalsurface>`, `<skinsurface>`, `<bordersurface>`: wrapping, reflectors); a constant
   property such as `WLSTIMECONSTANT` is a `<matrix>` of one value (`coldim="1"`). The material of
-  the emission volume needs `RINDEX` and its emission spectrum, `SCINTILLATIONCOMPONENT1`; the photons are
-  emitted with it, isotropic and randomly polarised. The parameters of the configuration replace the GDML
+  the emission volume needs `RINDEX` and its emission spectrum, `SCINTILLATIONCOMPONENT1` (`FASTCOMPONENT`
+  before Geant4 10.7); the photons are emitted with it, isotropic and randomly polarised. The shared
+  materials of rest-common-materials (from v1.1) carry the optical properties of the usual scintillators,
+  light guides, fibres and windows (BC408, PMMA, NaI, glass, Y11, the LiquidO scintillators); the optical
+  surfaces stay in the geometry of each detector. The parameters of the configuration replace the GDML
   constants and entities, as in `restG4`.
 - **Volumes**: regular expressions searched in the paths of the volumes, as the `volume` and `readoutVolume`
   of a `TRestGDMLReadout` (e.g. `"scintillator$"`); exactly one match, and for `readoutVolume` exactly one in
@@ -317,14 +320,21 @@ optics:
   faces (`fibre`), or when it enters the readout volume or a volume inside it (`scintillator`); its arrival
   time includes the re-emission delays of the wavelength shifters. The cell of a fibre must be short compared
   with the attenuation length of the fibre (that attenuation is the `wls` response, not part of the capture).
-- **Output**: in `responseFile`, the `TGraphErrors` `<name>`, the last level of the `volume` expression without
-  the characters of regular expressions (e.g. `scintillator` for `"veto([0-9])/scintillator$"`): the
+- **Output**: in `responseFile`, the `TGraphErrors` `<name>`, `responseName` or the last level of the `volume`
+  expression without the characters of regular expressions (e.g. `scintillator` for
+  `"veto([0-9])/scintillator$"`; `responseName` for several responses of the same volume name in a file): the
   probability versus the distance in mm, binomial errors, read with `"file.root:<name>"`; the `TH2D`
   `<name>_time` (arrival time in
   us versus the distance) and the metadata `RESTMetadataStore/<name>`: the configuration, the response, the
   geometry used (paths, radius and half length of the fibre, position of the readout volume, events) and the
   generator (Geant4 version, date, code version, seconds). A response already in the file is skipped unless
   `overwrite: true`; several responses can be in one file.
+- **Workflow**, as the responses of `restGarfield`: a project keeps the configuration of `restG4Optics` beside
+  its pipelines (its geometry with the optical surfaces, the materials of rest-common-materials) and computes
+  the response file in its working directory before them; the file is not committed. A pipeline reads it in
+  `captureProbability`, `collectionProbability` or, for the channels of some volumes (e.g. vetoes of two
+  lengths, a response each), `channelResponses` of `TRestDetectorLightCollectionProcess`, which writes the
+  curves it read and the `generator` of the file to its metadata (`responses`).
 - **Reproducibility**: the random engine of Geant4 is re-seeded at each event from `seed` and the event
   (`TRestGeant4OpticsManager::GetSeed`), and the response is filled in the order of the events: the same
   result with any `--threads`. The emission points of `scintillator` are drawn with `TRandom3(seed)`.

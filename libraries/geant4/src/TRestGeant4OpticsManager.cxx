@@ -18,8 +18,9 @@
 /// Response file: the TGraphErrors `<name>` (probability versus distance in mm, binomial errors), the
 /// TH2D `<name>_time` (arrival time in us versus distance) and, in RESTMetadataStore/`<name>`, the
 /// configuration, the response kind, the geometry quantities used (e.g. the radius of the fibre) and the
-/// generator (program, date, code version), as the files of restGarfield. The name is that of the volume:
-/// the last level of its expression without the characters of regular expressions (GetResponseName).
+/// generator (program, date, code version), as the files of restGarfield. The name is `responseName` or,
+/// without it, that of the volume: the last level of its expression without the characters of regular
+/// expressions (GetResponseName).
 ///
 ///    optics:
 ///      class: "TRestGeant4OpticsManager"
@@ -55,6 +56,7 @@ static const bool TRestGeant4OpticsManager_FieldsRegistered = []() {
     using M = TRestGeant4OpticsManager;
     reg.RegisterField<M>("gdml", &M::fGdml);
     reg.RegisterField<M>("responseFile", &M::fResponseFile);
+    reg.RegisterField<M>("responseName", &M::fResponseName);
     reg.RegisterField<M>("seed", &M::fSeed);
     reg.RegisterField<M>("timeBins", &M::fTimeBins);
     reg.RegisterField<M>("overwrite", &M::fOverwrite);
@@ -280,6 +282,12 @@ void TRestGeant4OpticsManager::LoadConfig() {
         fScintillator = std::make_unique<TRestGeant4OpticsScintillator>("scintillator", fScintillatorNode);
         fScintillator->CheckConfig();
     }
+    for (const char c : fResponseName) {
+        if (!std::isalnum(static_cast<unsigned char>(c)) && c != '_' && c != '-') {
+            throw std::runtime_error(prefix + "responseName '" + fResponseName +
+                                     "': only letters, digits, _ and - (read as \"file.root:name\")");
+        }
+    }
     if (GetResponseName().empty()) {
         throw std::runtime_error(prefix +
                                  "the volume gives no name to the response (letters, digits, _ or - "
@@ -297,6 +305,7 @@ void TRestGeant4OpticsManager::PrintMetadata() const {
 }
 
 std::string TRestGeant4OpticsManager::GetResponseName() const {
+    if (!fResponseName.empty()) return fResponseName;
     const std::string volume = fFibre ? fFibre->fVolume : (fScintillator ? fScintillator->fVolume : "");
     // The last level of the expression, without the characters of the regular expressions: a name that
     // "file.root:name" reads (e.g. "veto([0-9])/scintillator$" is "scintillator")

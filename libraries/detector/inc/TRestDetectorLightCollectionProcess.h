@@ -2,7 +2,9 @@
 #define TRESTDETECTORLIGHTCOLLECTIONPROCESS_H
 
 #include <functional>
+#include <map>
 #include <string>
+#include <vector>
 
 #include "Math/Vector3D.h"
 #include "TRandom3.h"
@@ -37,7 +39,16 @@ class TRestDetectorLightCollectionProcess : public TRestEventProcess {
     std::function<double(double)> fCapture;  //!
     /// Collection probability versus the distance (mm), built from collectionProbability (attenuation)
     std::function<double(double)> fCollection;  //!
-    TRandom3 fRandom;                           //!
+    /// An entry of channelResponses: the collection probability of the channels of some volumes
+    struct ChannelResponse {
+        std::string volume;                      ///< Regular expression of the paths of the channel volumes
+        std::function<double(double)> function;  ///< Probability versus the distance (mm)
+    };
+    std::vector<ChannelResponse> fChannelResponses;  //!
+    /// Entry of fChannelResponses of each physical ID matched by one (InitProcess); the others use
+    /// collectionProbability or collectionEfficiency
+    std::map<int, size_t> fResponseOfChannel;  //!
+    TRandom3 fRandom;                          //!
 
     /// Observables
     double fNPhotoelectrons = 0;   //!
@@ -100,6 +111,19 @@ class TRestDetectorLightCollectionProcess : public TRestEventProcess {
     /// attenuationLength): the attenuation of the medium is then not applied. Empty: not used.
     std::string fCollectionProbability = "";
 
+    /// `channelResponses` (attenuation): a list of {volume, collectionProbability}, the collection
+    /// probability of the channels whose volume path (TRestDetectorReadout::fPathToPhysicalIDMap, e.g. of a
+    /// TRestGDMLReadout) matches the regular expression `volume` (the first entry matching wins), e.g. a
+    /// response of restG4Optics for each length of the vetoes. The other channels use collectionProbability
+    /// or collectionEfficiency. Each entry must match a channel.
+    YAML::Node fChannelResponsesNode;
+
+    /// `responses`, written by the process (not an input): each probability read from a file
+    /// ("file.root:name"), with its key, its volume (channelResponses), the points read (`distance` in mm,
+    /// `probability`) and the `generator` of the file (restG4Optics: program, date, code), so the stored
+    /// metadata of a run keeps the curve it used
+    YAML::Node fResponses;
+
     /// `quantumEfficiency`: probability that a photon reaching the photosensor (SiPM, PMT) of a channel gives
     /// a photoelectron
     double fQuantumEfficiency = 1;
@@ -117,12 +141,15 @@ class TRestDetectorLightCollectionProcess : public TRestEventProcess {
 
     /// \brief Reads the parameters; throws if the model is unknown, quantumEfficiency or
     /// collectionEfficiency is not in [0, 1], for localCapture if maxDistance is not positive,
-    /// captureProbability is not a valid formula or graph, or collectionEfficiency or collectionProbability
-    /// is given, and for attenuation if collectionProbability is not a valid formula or graph or is given
-    /// with collectionEfficiency.
+    /// captureProbability is not a valid formula or graph, or collectionEfficiency, collectionProbability or
+    /// channelResponses is given, and for attenuation if collectionProbability or an entry of
+    /// channelResponses is not a valid formula or graph, or collectionProbability is given with
+    /// collectionEfficiency.
     void LoadConfig() override;
     /// \brief Gets the readout, the light response of the medium (needed for attenuation) and the wls
-    /// response of wlsMedium, and registers the observables NPhotoelectrons and NHitsWithoutChannel.
+    /// response of wlsMedium, assigns the entries of channelResponses to the channels (throws if the readout
+    /// has no channel volumes or an entry matches none), and registers the observables NPhotoelectrons and
+    /// NHitsWithoutChannel.
     void InitProcess() override;
     /// \brief Distributes the photons of each hit among the channels collecting them and converts them into
     /// photoelectrons, a hit each.
@@ -137,6 +164,9 @@ class TRestDetectorLightCollectionProcess : public TRestEventProcess {
     /// (attenuation): collectionProbability, else collectionEfficiency exp(-distance / attenuationLength)
     /// with the light response of the medium (known after InitProcess). In [0, 1].
     double GetCollectionProbability(double distance) const;
+    /// \brief The same for a DAQ channel: its entry of channelResponses if any (after InitProcess), else
+    /// GetCollectionProbability(distance). In [0, 1].
+    double GetCollectionProbability(int daqID, double distance) const;
 
     /// \brief Input event type, "TRestDetectorHitsEvent".
     std::string GetInputEvent() const override { return "TRestDetectorHitsEvent"; }

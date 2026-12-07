@@ -183,6 +183,9 @@ class TRestGeant4OpticsManager : public TRestMetadata {
     std::string fGdml = "";
     /// `responseFile`: ROOT file of the response
     std::string fResponseFile = "";
+    /// `responseName`: name of the response in the file (letters, digits, _ and -), e.g. one per kind of
+    /// veto in the same file. Empty: the last level of the volume (GetResponseName)
+    std::string fResponseName = "";
     /// `seed`: seed of the simulation (> 0); each node or point has its own, derived from it
     unsigned long fSeed = 1;
     /// `timeBins`: bins of the arrival time in the histogram of the response
@@ -208,15 +211,16 @@ class TRestGeant4OpticsManager : public TRestMetadata {
     /// \brief Returns the class name, "TRestGeant4OpticsManager".
     std::string GetClassName() const override { return "TRestGeant4OpticsManager"; }
     /// \brief Creates the response; throws without gdml or responseFile, if seed or timeBins are not > 0,
-    /// unless exactly one of fibre and scintillator is given, or if its volume gives no name.
+    /// unless exactly one of fibre and scintillator is given, if responseName has other characters than
+    /// letters, digits, _ and -, or if without it the volume gives no name.
     void LoadConfig() override;
     /// \brief Nothing to initialise.
     void Initialize() override {}
     /// \brief Prints the configuration and that of the response.
     void PrintMetadata() const override;
 
-    /// \brief Name of the response: the last level of the expression of its volume, only its letters,
-    /// digits, _ and - (e.g. "scintillator" for "veto([0-9])/scintillator$").
+    /// \brief Name of the response: responseName, else the last level of the expression of its volume,
+    /// only its letters, digits, _ and - (e.g. "scintillator" for "veto([0-9])/scintillator$").
     std::string GetResponseName() const;
     /// \brief Seed of the node or point index: a function of the seed and the index, the same on every
     /// platform and with any number of threads (> 0).

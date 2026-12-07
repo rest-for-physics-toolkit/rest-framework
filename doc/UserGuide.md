@@ -973,7 +973,9 @@ The [detector library](../libraries/detector/README.md) describes the detector:
   direction, attenuated and delayed along the fibre to its read end, the half going to an end not read
   reflected with `endReflectivity`, `attenuation` for transparent ones read by a photosensor such as the
   vetoes or a NaI crystal, with `collectionProbability` versus the distance to the readout instead of
-  `collectionEfficiency` and the attenuation of the medium, e.g. from restG4Optics; a hit per photoelectron,
+  `collectionEfficiency` and the attenuation of the medium, e.g. from restG4Optics, and `channelResponses`
+  for the channels of some volumes, e.g. each length of the vetoes, the curves read written to the metadata
+  of the process with the generator of their file; a hit per photoelectron,
   with its time from the scintillation profile of its particle and the
   re-emission of the `wlsMedium`), `TRestDetectorPhotosensorProcess` (the response of the SiPM or PMT, a
   hit per avalanche: `timeJitter`, `gainSpread`, dark counts, crosstalk, afterpulses and the saturation of

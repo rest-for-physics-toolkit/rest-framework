@@ -1261,6 +1261,14 @@ TEST(Geant4Optics, ManagerConfiguration) {
                                                        " {volume: \"veto([0-9])/scintillator$\","
                                                        " readoutVolume: \"lightGuide$\"}}"));
     EXPECT_EQ(veto.GetResponseName(), "scintillator");
+    // responseName instead (e.g. one per length of the vetoes in a file), readable by "file.root:name"
+    TRestGeant4OpticsManager named("optics", YAML::Load("{gdml: a.gdml, responseFile: r.root, responseName: "
+                                                        "veto800mm, scintillator: {volume: s, readoutVolume: "
+                                                        "p}}"));
+    EXPECT_EQ(named.GetResponseName(), "veto800mm");
+    EXPECT_ANY_THROW(TRestGeant4OpticsManager(
+        "o", YAML::Load("{gdml: a.gdml, responseFile: r.root, responseName: \"veto:800\", scintillator: "
+                        "{volume: s, readoutVolume: p}}")));
 
     // Seeds per node or point: positive, different, a function of the seed and the index only
     EXPECT_GT(scintillator.GetSeed(0), 0u);
