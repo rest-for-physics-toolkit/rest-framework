@@ -523,8 +523,7 @@ if(ALL_REPOSITORY_MACROS)
     foreach(INC_HEADER IN LISTS INC_HEADERS)
       get_filename_component(INC_NAME ${INC_HEADER} NAME_WE)
       file(READ ${INC_HEADER} INC_TEXT)
-      if(INC_TEXT MATCHES
-         "(^|\n)namespace (${INC_NAME}|REST_[A-Za-z0-9_]+)[ \t\r\n{]")
+if(INC_TEXT MATCHES "(^|\n)namespace [A-Za-z_][A-Za-z0-9_]*[ \t\r\n{]")
         get_filename_component(INC_FILE ${INC_HEADER} NAME)
         string(APPEND REST_MACROS_NAMESPACES
                "#if __has_include(\"${INC_FILE}\")\n"
