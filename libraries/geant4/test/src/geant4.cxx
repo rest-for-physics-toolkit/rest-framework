@@ -13,6 +13,7 @@
 #include <TGeoMedium.h>
 #include <TGeoNode.h>
 #include <TGeoVolume.h>
+#include <TGraphErrors.h>
 #include <TH1D.h>
 #include <TH2D.h>
 #include <TLegend.h>
@@ -28,6 +29,7 @@
 #include <TRestGeant4EventViewer.h>
 #include <TRestGeant4Manager.h>
 #include <TRestGeant4Metadata.h>
+#include <TRestGeant4OpticsManager.h>
 #include <TRestGeant4ParticleSource.h>
 #include <TRestGeant4PhysicsLists.h>
 #include <TRestGeant4PrimaryGenerator.h>
@@ -1230,4 +1232,109 @@ TEST(Geant4Metadata, SurfaceFluxExposure) {
                  std::runtime_error);
     EXPECT_THROW(TRestGeant4Metadata("geant4Metadata", generator(wallShape + "  flux: -1\n")),
                  std::runtime_error);
+}
+
+TEST(Geant4Optics, ManagerConfiguration) {
+    TRestGeant4OpticsManager fibre("optics",
+                                   YAML::Load("{gdml: FibreCell.gdml, responseFile: capture.root,"
+                                              " fibre: {volume: fibreVolume, maxDistance: 3 cm, nodes: 4}}"));
+    ASSERT_TRUE(fibre.fFibre);
+    EXPECT_FALSE(fibre.fScintillator);
+    EXPECT_EQ(fibre.GetResponseName(), "fibreVolume");
+    EXPECT_EQ(fibre.fFibre->fPhotons, 100000);  // default
+    // The middles of 4 equal steps from the radius (2 mm) to maxDistance (30 mm)
+    const auto distances = fibre.fFibre->GetDistances(2);
+    ASSERT_EQ(distances.size(), 4u);
+    EXPECT_DOUBLE_EQ(distances[0], 5.5);
+    EXPECT_DOUBLE_EQ(distances[3], 26.5);
+    EXPECT_ANY_THROW(fibre.fFibre->GetDistances(30));
+
+    TRestGeant4OpticsManager scintillator(
+        "optics", YAML::Load("{gdml: NaI.gdml, responseFile: NaI.root, seed: 7,"
+                             " scintillator: {volume: crystal, readoutVolume: pmt}}"));
+    ASSERT_TRUE(scintillator.fScintillator);
+    EXPECT_EQ(scintillator.GetResponseName(), "crystal");
+    EXPECT_EQ(scintillator.fScintillator->fPoints, 10000);
+    EXPECT_EQ(scintillator.fScintillator->fDistanceBins, 30);
+
+    // Seeds per node or point: positive, different, a function of the seed and the index only
+    EXPECT_GT(scintillator.GetSeed(0), 0u);
+    EXPECT_NE(scintillator.GetSeed(0), scintillator.GetSeed(1));
+    EXPECT_NE(scintillator.GetSeed(0), fibre.GetSeed(0));
+    EXPECT_EQ(scintillator.GetSeed(5), scintillator.GetSeed(5));
+    EXPECT_LT(scintillator.GetSeed(12345), 2147483648ul);
+
+    // One response per file; required keys and values
+    const std::string files = "gdml: a.gdml, responseFile: r.root";
+    EXPECT_ANY_THROW(TRestGeant4OpticsManager("o", YAML::Load("{" + files + "}")));
+    EXPECT_ANY_THROW(TRestGeant4OpticsManager(
+        "o", YAML::Load("{" + files +
+                        ", fibre: {volume: f, maxDistance: 1}, scintillator: {volume: s,"
+                        " readoutVolume: p}}")));
+    EXPECT_ANY_THROW(TRestGeant4OpticsManager(
+        "o", YAML::Load("{responseFile: r.root, fibre: {volume: f, maxDistance: 1}}")));
+    EXPECT_ANY_THROW(TRestGeant4OpticsManager(
+        "o", YAML::Load("{" + files + ", seed: 0, fibre: {volume: f, maxDistance: 1}}")));
+    EXPECT_ANY_THROW(TRestGeant4OpticsManager("o", YAML::Load("{" + files + ", fibre: {volume: f}}")));
+    EXPECT_ANY_THROW(TRestGeant4OpticsManager(
+        "o", YAML::Load("{" + files + ", scintillator: {volume: s, readoutVolume: s}}")));
+    EXPECT_ANY_THROW(TRestGeant4OpticsManager(
+        "o", YAML::Load("{" + files + ", scintillator: {volume: s, readoutVolume: p, points: 0}}")));
+    // Unknown keys: readoutVolume is not a key of fibre; nor bar of the manager
+    EXPECT_ANY_THROW(TRestGeant4OpticsManager(
+        "o", YAML::Load("{" + files + ", fibre: {volume: f, maxDistance: 1, readoutVolume: p}}")));
+    EXPECT_ANY_THROW(MetadataClassRegistry::Instance().Create(
+        "TRestGeant4OpticsManager", "o",
+        YAML::Load("{" + files +
+                   ", fibre: {volume: f, maxDistance: 1}, bar: {volume: s, readoutVolume: p}}")));
+}
+
+TEST(Geant4Optics, ResponseGraphAndFile) {
+    TRestGeant4OpticsResponse response(0, 100, 4);
+    EXPECT_EQ(response.GetBin(0), 0);
+    EXPECT_EQ(response.GetBin(30), 1);
+    EXPECT_EQ(response.GetBin(100), 3);  // the end of the range in the last bin
+    EXPECT_EQ(response.GetBin(-1), -1);
+    EXPECT_EQ(response.GetBin(101), -1);
+
+    // Two points in the first bin (10 and 20 mm), one in the third; none in the others
+    response.Add(10, 100, std::vector<double>(40, 0.002));
+    response.Add(20, 100, std::vector<double>(20, 0.004));
+    TRestGeant4OpticsResponse thread(0, 100, 4);
+    thread.Add(60, 200, std::vector<double>(50, 0.01));
+    response.Merge(thread);
+    EXPECT_ANY_THROW(response.Add(150, 10, {}));
+    EXPECT_ANY_THROW(response.Add(10, 1, {0.1, 0.2}));
+    EXPECT_ANY_THROW(response.Merge(TRestGeant4OpticsResponse(0, 100, 5)));
+
+    auto graph = response.MakeGraph("crystal");
+    ASSERT_EQ(graph->GetN(), 2);             // bins without photons emitted are not points
+    EXPECT_DOUBLE_EQ(graph->GetX()[0], 15);  // mean distance of the photons of the bin
+    EXPECT_DOUBLE_EQ(graph->GetY()[0], 0.3);
+    EXPECT_NEAR(graph->GetEY()[0], std::sqrt(0.3 * 0.7 / 200), 1e-12);
+    EXPECT_DOUBLE_EQ(graph->GetX()[1], 60);
+    EXPECT_DOUBLE_EQ(graph->GetY()[1], 0.25);
+
+    auto times = response.MakeTimeHistogram("crystal_time", 10);
+    EXPECT_DOUBLE_EQ(times->GetEntries(), 110);
+    EXPECT_DOUBLE_EQ(times->GetXaxis()->GetXmax(), 100);
+    EXPECT_GE(times->GetYaxis()->GetXmax(), 0.01);
+
+    // Read back as captureProbability or collectionProbability ("file.root:crystal")
+    const std::string fileName =
+        (std::filesystem::temp_directory_path() / "restGeant4OpticsResponse.root").string();
+    {
+        std::unique_ptr<TFile> file(TFile::Open(fileName.c_str(), "RECREATE"));
+        ASSERT_TRUE(file && !file->IsZombie());
+        response.Write(file.get(), "crystal", YAML::Load("{kind: scintillator}"), 10);
+    }
+    std::unique_ptr<TFile> file(TFile::Open(fileName.c_str()));
+    ASSERT_TRUE(file && !file->IsZombie());
+    auto* stored = dynamic_cast<TGraph*>(file->Get("crystal"));
+    ASSERT_NE(stored, nullptr);
+    EXPECT_NEAR(stored->Eval(15), 0.3, 1e-12);
+    EXPECT_NE(dynamic_cast<TH2D*>(file->Get("crystal_time")), nullptr);
+    EXPECT_EQ(TRestMetadata::ReadMetadata(file.get(), "crystal")["kind"].as<std::string>(), "scintillator");
+    file->Close();
+    std::filesystem::remove(fileName);
 }
