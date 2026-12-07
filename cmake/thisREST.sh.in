@@ -19,7 +19,13 @@ fi
 
 # Strip the entries of any previous REST (e.g. a legacy installation) from the paths, so that its
 # headers and libraries are never picked instead of (or in addition to) the ones of this REST
-_rest_strip() { echo ":$1:" | sed -e "s#:$2:#:#g" -e 's#^:##' -e 's#:$##'; }
+# (literal text, not a regular expression: a path with "." or "#"; repeated until no entry is left)
+_rest_strip() {
+    local paths=":$1:"
+    while [[ "$paths" == *":$2:"* ]]; do paths="${paths//":$2:"/:}"; done
+    paths="${paths#:}"
+    echo "${paths%:}"
+}
 _PATH="$PATH"
 _LD="$LD_LIBRARY_PATH"
 _DYLD="$DYLD_LIBRARY_PATH"

@@ -16,6 +16,8 @@ releases); the notes of the GitHub release list its pull requests.
 - thisREST.sh/csh: `ROOT_INCLUDE_PATH` has the headers of yaml-cpp if they are not in a system directory
   (e.g. the yaml-cpp built by scripts/install.sh): the REST headers include them, and restRoot and PyROOT
   parse them.
+- thisREST.sh removes the paths of a REST loaded before as literal text (with `sed` a `.` of the path matched
+  any character, and an entry repeated next to itself was left).
 - TRestRun `inputFormat`: a name that does not match can have `_` in one text tag (not the run numbers),
   taken if only one tag gives a match (e.g. a run type `241Am_Calibration`). Before, the parameters of such
   a name were not read (run -1, output names repeated for every run).
