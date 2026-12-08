@@ -1,7 +1,7 @@
 # Signal -> hits pipeline: TRestDetectorSignalEvent (input file) -> TRestDetectorHitsEvent, with the drift
 # coordinate reconstructed from the time (timeProjection).
 #   restManager --c SignalToHits.yaml --i <file with TRestDetectorSignalEvent>
-# The readout is IAXO.root of rest-common-readouts (by URL, downloaded once and cached).
+# The readout is IAXO.root of rest-common-data (by URL, downloaded once and cached).
 
 manager:
   class: "TRestManager"
@@ -10,7 +10,7 @@ manager:
   readoutManager:
     class: "TRestDetectorReadoutManager"
     readouts:
-      - inputFileName: "https://github.com/rest-for-physics-toolkit/rest-common-readouts/releases/download/v1.0/IAXO.root"
+      - inputFileName: "https://github.com/rest-for-physics-toolkit/rest-common-data/releases/download/v1.3/IAXO.root"
         instanceName: "IAXO_D1_Readout"
         decodingName: "nominal_decoding"
 

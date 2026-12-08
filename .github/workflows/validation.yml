@@ -175,7 +175,7 @@ jobs:
   # Image with restv2 installed (/opt/rest), on the environment image, when the tests pass at each push to
   # master or run by hand on master (tag latest) and each release (its tag): ghcr.io/<owner>/rest. Its
   # Dockerfile is rest/Dockerfile of the rest-docker repository at the tag of .github/rest-env (built with
-  # this repository as context). The projects and rest-common-readouts use it to run restv2 without building
+  # this repository as context). The projects use it to run restv2 without building
   # it. It is pushed only if its version is the commit built, clean, and in a release its tag
   # (CONTRIBUTING.md, Versions and releases)
   image:
