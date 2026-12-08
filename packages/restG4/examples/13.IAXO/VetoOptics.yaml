@@ -1,0 +1,38 @@
+# Optical response of the vetoes with restG4Optics: the probability that a scintillation photon of a veto
+# reaches its light guide versus the distance to the light guide, the collectionProbability of
+# libraries/connectors/examples/Geant4ToRawVeto.yaml (--set light=optics). One response per length of the
+# scintillators, in the same file (VetoOptics.root: veto1500mm and veto800mm); one veto of each length is
+# simulated (the photons do not leave the scintillator and its light guide):
+#   restG4Optics VetoOptics.yaml [--set points=10000] [--threads 4]
+#   restG4Optics VetoOptics.yaml --set veto=800mm [--set points=10000] [--threads 4]
+# A response already in the file is skipped (--set overwrite=true to compute it again). The optical
+# properties of BC408 and of the light guides and the surface of the wrapping are in geometry/setup.gdml
+# (those of rest-common-materials), only used by restG4Optics. volume and readoutVolume are those of the
+# readout of libraries/detector/examples/GDMLReadout.yaml, so the distance is the one of the pipeline (to the
+# origin of the light guide).
+
+parameters:
+  veto: "1500mm"                       # 1500mm (vetoLayerTop2) or 800mm (vetoLayerTop1)
+  points: 2000                         # emission points in the scintillator
+  responseFile: "VetoOptics.root"
+  overwrite: false
+
+optics:
+  class: "TRestGeant4OpticsManager"
+  verbose: "info"
+  gdml: "geometry/setup.gdml"
+  responseFile: "${PARAM:responseFile}"
+  responseName: "veto${PARAM:veto}"
+  overwrite: ${PARAM:overwrite}
+  seed: 1
+  scintillator:
+    select: "${PARAM:veto}"
+    readoutVolume: "scintillatorLightGuideVolume"
+    points: ${PARAM:points}
+    photons: 100                       # per point
+    distanceBins: 30
+    cases:
+      1500mm:
+        volume: "vetoLayerTop2/assembly-5\\.veto1/scintillatorVolume"
+      800mm:
+        volume: "vetoLayerTop1/assembly-8\\.veto1/scintillatorVolume"

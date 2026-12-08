@@ -21,6 +21,20 @@
 # placeholders to be measured (BC408: about 10 photons per keV, rise 0.9 ns and decay 2.1 ns; the gain is in
 # ADC per photoelectron).
 
+# light: `medium` (default), the attenuation of the light along the scintillator (attenuationLength of the
+# medium); `optics`, the probability that a photon reaches the light guide versus the distance to it,
+# computed with the optical physics of Geant4 by restG4Optics (packages/restG4/examples/13.IAXO/
+# VetoOptics.yaml, same geometry: the responses veto1500mm and veto800mm of opticsResponse, the latter for
+# the channels of the 800 mm scintillators, channelResponses). It includes the losses at the walls; the
+# light guide and the coupling to the PMT are in quantumEfficiency, to be tuned to data (in IAXO-D1, 0.019
+# for the whole chain with a measured spectrum). The curves used are stored with the process (`responses`):
+#   restManager --c libraries/connectors/examples/Geant4ToRawVeto.yaml --i <restG4 output file> \
+#       --set light=optics --set opticsResponse=<path>/VetoOptics.root
+
+parameters:
+  light: "medium"                      # medium or optics
+  opticsResponse: "VetoOptics.root"    # light=optics: output of restG4Optics 13.IAXO/VetoOptics.yaml
+
 # The random processes have fixed seeds, a different one each (the same output at each run, as in the
 # pipeline tests of examples/test): seed 0 gives a random seed.
 
@@ -81,6 +95,14 @@ manager:
       quantumEfficiency: 0.25  # PMT
       observables: ["NPhotoelectrons", "NHitsWithoutChannel"]
       seed: 2
+      select: "${PARAM:light}"
+      cases:
+        medium: {}  # attenuationLength of the medium
+        optics:  # the responses of restG4Optics, one per length of the vetoes
+          collectionProbability: "${PARAM:opticsResponse}:veto1500mm"
+          channelResponses:
+            - volume: "scintillatorVolume-800"
+              collectionProbability: "${PARAM:opticsResponse}:veto800mm"
     photosensor:
       class: "TRestDetectorPhotosensorProcess"
       timeJitter: 0.5 ns  # PMT transit time spread

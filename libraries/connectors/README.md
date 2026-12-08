@@ -57,7 +57,7 @@ files to be generated first (see the comments at the top of each file).
 | `Geant4ToHits.yaml` | `TRestGeant4Event` (restG4 output) to `TRestDetectorHitsEvent`. |
 | `Geant4ToDriftHits.yaml` | Geant4 hits drifted and diffused to the AlphaCAMM readout, with their z reconstructed from the arrival time and the observables of the hits; optional (commented) transformation of the hits to the frame of the readout and avalanche gain (gain table generated with restGarfield). |
 | `Geant4ToRaw.yaml` | Full simulation chain: Geant4 hits, drift, smearing, readout signals, shaping, digitization and noise, to raw signals, with the pulse observables of the data analysis. |
-| `Geant4ToRawVeto.yaml` | Raw signals of the vetoes with the acquisition window of the Micromegas (trigger time from an observable). |
+| `Geant4ToRawVeto.yaml` | Raw signals of the vetoes with the acquisition window of the Micromegas (trigger time from an observable); `light=optics`: the light collection computed by restG4Optics (`packages/restG4/examples/13.IAXO/VetoOptics.yaml`) instead of the attenuation of the medium. |
 | `RawToHits.yaml` | `TRestRawSignalEvent` to `TRestDetectorSignalEvent` to `TRestDetectorHitsEvent`, with a selection of the events (`TRestSelectionProcess` with a `TRestCut` on an observable of the raw to signal conversion). |
 | `HitsToTrack.yaml` | `TRestDetectorHitsEvent` to `TRestTrackEvent`, with hits and track observables, reduction, path minimization and blob analysis. |
 | `DAQViewer.yaml` | Configuration of the DAQ viewer (readouts, pulse parameters and spectrum binning). |
@@ -68,6 +68,8 @@ restManager --c libraries/connectors/examples/Geant4ToHits.yaml --i <restG4 outp
 restManager --c libraries/connectors/examples/Geant4ToDriftHits.yaml --i <restG4 output file>
 restManager --c libraries/connectors/examples/Geant4ToRaw.yaml --i <restG4 output file>
 restManager --c libraries/connectors/examples/Geant4ToRawVeto.yaml --i <restG4 output file>
+restManager --c libraries/connectors/examples/Geant4ToRawVeto.yaml --i <restG4 output file> \
+    --set light=optics --set opticsResponse=<path>/VetoOptics.root
 restManager --c libraries/connectors/examples/RawToHits.yaml --i <file with TRestRawSignalEvent>
 restManager --c libraries/connectors/examples/HitsToTrack.yaml --i <file with TRestDetectorHitsEvent>
 restManager --c libraries/connectors/examples/ChannelActivity.yaml --i <file with the observables of rawToSignal>

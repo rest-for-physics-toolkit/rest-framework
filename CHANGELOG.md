@@ -25,6 +25,10 @@ releases); the notes of the GitHub release list its pull requests.
 - TRestDetectorLightCollectionProcess, model `localCapture`: capture, transport along the fibre and quantum
   efficiency drawn together, one binomial per hit and a draw per photoelectron instead of several draws per
   channel in range (same distribution, other random numbers): faster with a large `maxDistance`.
+- restG4 example 13.IAXO: optical properties of BC408 and of the light guides and the surface of the
+  wrapping in its geometry, `VetoOptics.yaml` (restG4Optics, responses veto1500mm and veto800mm, tested);
+  connectors example Geant4ToRawVeto.yaml: parameter `light` (`medium`, default, or `optics`, those
+  responses with `channelResponses` for the 800 mm vetoes).
 - rest-common-materials v1.1 (to release): optical properties of the scintillators, light guides, fibres
   and windows (BC408, PMMA, NaI, glass, Y11, the LiquidO scintillators) for restG4Optics; restG4Optics reads
   the emission spectrum `SCINTILLATIONCOMPONENT1` from Geant4 10.7.

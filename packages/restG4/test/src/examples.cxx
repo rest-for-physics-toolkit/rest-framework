@@ -567,6 +567,32 @@ TEST(restG4Examples, IAXO) {
         EXPECT_EQ(geometry.GetAllLogicalVolumes().size(), 46u)
             << config;  // All TGeo volumes (assemblies too)
     }
+
+    // Optical response of the vetoes (restG4Optics): one response per length in the same file (overwrite: a
+    // VetoOptics.root of the source directory is copied with the example)
+    ASSERT_TRUE(RestG4Optics("13.IAXO", "VetoOptics.yaml", "--set points=100 --set overwrite=true"));
+    ASSERT_TRUE(
+        RestG4Optics("13.IAXO", "VetoOptics.yaml", "--set points=100 --set veto=800mm --set overwrite=true"));
+    TFile file(Path("13.IAXO", "VetoOptics.root").c_str());
+    for (const std::string name : {"veto1500mm", "veto800mm"}) {
+        const auto* response = file.Get<TGraph>(name.c_str());
+        ASSERT_NE(response, nullptr) << name;
+        ASSERT_GT(response->GetN(), 0) << name;
+        double mean = 0;
+        for (int i = 0; i < response->GetN(); i++) {
+            EXPECT_GE(response->GetY()[i], 0) << name;
+            EXPECT_LE(response->GetY()[i], 1) << name;
+            mean += response->GetY()[i] / response->GetN();
+        }
+        // The wrapped bar guides a good part of its light to the light guide
+        EXPECT_GT(mean, 0.05) << name;
+        const YAML::Node metadata = TRestMetadata::ReadMetadata(&file, name);
+        EXPECT_EQ(metadata["response"].as<std::string>(), "scintillator") << name;
+        const std::string path = metadata["geometry"]["volumePath"].as<std::string>();
+        EXPECT_NE(path.find(name == "veto1500mm" ? "scintillatorVolume-1500" : "scintillatorVolume-800"),
+                  std::string::npos)
+            << path;
+    }
 }
 
 // --- 14.DetectorResponse: efficiency of a Xe-Ne detector to (0, 15) keV gammas ---
