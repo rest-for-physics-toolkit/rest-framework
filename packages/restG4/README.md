@@ -2,7 +2,8 @@
 
 This package is used to launch Geant4 simulations configured with REST YAML files and to write the
 simulated events as REST run files, analysed with the geant4 library. Built with CRY, it also simulates
-cosmic-ray showers (the `cry` generator).
+cosmic-ray showers (the `cry` generator). `restG4Optics`, the second executable of the package, computes optical
+response tables with the optical physics of Geant4.
 
 `restG4` reads a YAML configuration file and writes a REST run file
 with an event (`TRestGeant4Event`) per simulated event (or sub-event) that is stored.
@@ -14,6 +15,7 @@ with an event (`TRestGeant4Event`) per simulated event (or sub-event) that is st
 - Usage
 - Volume biasing
 - Cosmic-ray showers with CRY
+- Optical response tables: restG4Optics
 - Examples and tests
 - Structure of the output file
 
@@ -270,9 +272,76 @@ g4Manager:
 neutrons, `["gammas", "electrons"]` the electromagnetic component. The showers keep only those particles; the
 exposure is the same, the time simulated by CRY does not depend on the particles kept.
 
+## Optical response tables: restG4Optics
+
+`restG4Optics` computes with the optical physics of Geant4 (absorption, Rayleigh and Mie scattering, boundaries
+and optical surfaces, wavelength shifting) the probability that a scintillation photon reaches a photosensor,
+versus a distance, for `TRestDetectorLightCollectionProcess` (detector library). It is a separate executable,
+not a mode of `restG4`: the photons are the primaries, no `TRestGeant4Event` is written and the optical physics
+is not in the physics lists of `restG4`. The configuration is a `TRestGeant4OpticsManager` section (geant4
+library) with one response; another response is another configuration (or the same one with `--set`).
+
+```
+restG4Optics <config.yaml> [--set name=value ...] [--threads N]
+restG4Optics --version
+```
+
+```yaml
+optics:
+  class: "TRestGeant4OpticsManager"
+  gdml: "NaI.gdml"                    # relative to the configuration file
+  responseFile: "NaI_collection.root" # relative to the launch directory
+  seed: 1                             # default
+  timeBins: 100                       # default
+  scintillator:                       # or fibre (below)
+    volume: "crystal"
+    readoutVolume: "pmt"
+```
+
+| Response | Keys (defaults) | Result | Used as |
+|---|---|---|---|
+| `fibre` | `volume` (the fibre, a tube), `maxDistance`, `nodes` (30), `photons` (100000 per node) | Probability that a photon emitted at a distance r from the axis of the fibre leaves it by one of its ends (captured, re-emitted by the wavelength shifter and guided), at the middles of `nodes` equal steps from the radius of the fibre to `maxDistance`, along a line transverse to the fibre at its middle | `captureProbability` of the `localCapture` model, with `wlsMedium` (the transport along the fibre is the `wls` response of its medium) |
+| `scintillator` | `volume`, `readoutVolume` (the photosensor or its light guide), `points` (10000), `photons` (100 per point), `distanceBins` (30) | Probability that a photon emitted at a point uniform in the volume (its daughters excluded) enters the readout volume, versus the distance of the point to the origin of the readout volume (as `TRestGDMLReadout::GetDistanceToReadout`), averaged in `distanceBins` equal bins from the closest to the farthest point | `collectionProbability` of the `attenuation` model: a veto bar, a NaI crystal or any other shape |
+
+- **Geometry**: the GDML has the optical properties of the materials (`<matrix>` and `<property>`: `RINDEX`,
+  `ABSLENGTH`, `RAYLEIGH`, `MIEHG`..., for the fibres `WLSABSLENGTH`, `WLSCOMPONENT`, `WLSTIMECONSTANT`) and the
+  optical surfaces (`<opticalsurface>`, `<skinsurface>`, `<bordersurface>`: wrapping, reflectors); a constant
+  property such as `WLSTIMECONSTANT` is a `<matrix>` of one value (`coldim="1"`). The material of
+  the emission volume needs `RINDEX` and its emission spectrum, `SCINTILLATIONCOMPONENT1` (`FASTCOMPONENT`
+  before Geant4 10.7); the photons are emitted with it, isotropic and randomly polarised. The shared
+  materials of rest-common-materials (from v1.1) carry the optical properties of the usual scintillators,
+  light guides, fibres and windows (BC408, PMMA, NaI, glass, Y11, the LiquidO scintillators); the optical
+  surfaces stay in the geometry of each detector. The parameters of the configuration replace the GDML
+  constants and entities, as in `restG4`.
+- **Volumes**: regular expressions searched in the paths of the volumes, as the `volume` and `readoutVolume`
+  of a `TRestGDMLReadout` (e.g. `"scintillator$"`); exactly one match, and for `readoutVolume` exactly one in
+  the parent volume of `volume`.
+- **Detection**: a photon is counted, and stopped, when a step from inside the fibre ends on one of its end
+  faces (`fibre`), or when it enters the readout volume or a volume inside it (`scintillator`); its arrival
+  time includes the re-emission delays of the wavelength shifters. The cell of a fibre must be short compared
+  with the attenuation length of the fibre (that attenuation is the `wls` response, not part of the capture).
+- **Output**: in `responseFile`, the `TGraphErrors` `<name>`, `responseName` or the last level of the `volume`
+  expression without the characters of regular expressions (e.g. `scintillator` for
+  `"veto([0-9])/scintillator$"`; `responseName` for several responses of the same volume name in a file): the
+  probability versus the distance in mm, binomial errors, read with `"file.root:<name>"`; the `TH2D`
+  `<name>_time` (arrival time in
+  us versus the distance) and the metadata `RESTMetadataStore/<name>`: the configuration, the response, the
+  geometry used (paths, radius and half length of the fibre, position of the readout volume, events) and the
+  generator (Geant4 version, date, code version, seconds). A response already in the file is skipped unless
+  `overwrite: true`; several responses can be in one file.
+- **Workflow**, as the responses of `restGarfield`: a project keeps the configuration of `restG4Optics` beside
+  its pipelines (its geometry with the optical surfaces, the materials of rest-common-materials) and computes
+  the response file in its working directory before them; the file is not committed. A pipeline reads it in
+  `captureProbability`, `collectionProbability` or, for the channels of some volumes (e.g. vetoes of two
+  lengths, a response each), `channelResponses` of `TRestDetectorLightCollectionProcess`, which writes the
+  curves it read and the `generator` of the file to its metadata (`responses`).
+- **Reproducibility**: the random engine of Geant4 is re-seeded at each event from `seed` and the event
+  (`TRestGeant4OpticsManager::GetSeed`), and the response is filled in the order of the events: the same
+  result with any `--threads`. The emission points of `scintillator` are drawn with `TRandom3(seed)`.
+
 ## Examples and tests
 
-`examples/` has a directory per example (`01.NLDBD` to `14.DetectorResponse`) with the configuration files and
+`examples/` has a directory per example (`01.NLDBD` to `15.OpticalResponse`, the last one for `restG4Optics`) with the configuration files and
 the geometry; run each one from its directory (e.g. `cd 08.Alphas; restG4 alphas.yaml`), see
 `examples/README.md`. They are installed in `examples/restG4`. With `BUILD_TESTING` the examples are tests
 (`test/`, ctest label `restG4`): each test runs restG4 (and restManager) on a copy of `examples/` with few events

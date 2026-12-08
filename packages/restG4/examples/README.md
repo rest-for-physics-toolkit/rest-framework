@@ -17,5 +17,6 @@ List of examples found on this directory:
 10.Geometries
 11.Xrays
 12.Generators
-13.IAXO
+13.IAXO (VetoOptics.yaml: optical response of the vetoes with restG4Optics)
 14.DetectorResponse
+15.OpticalResponse (restG4Optics)

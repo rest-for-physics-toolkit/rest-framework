@@ -41,8 +41,12 @@
 ///   arrive (R = 1 for the direct path), at t + d / lightSpeed. Without wlsMedium the captured photons
 ///   arrive at once (the transport in the fibre is then part of captureProbability, per channel). The output
 ///   hits are at the position given by the readout (for a fibre, its read end); their time is that of the
-///   hit plus the delay in the fibre.
-/// - `attenuation`, transparent scintillator read at one end (e.g. a veto with a light guide and a PMT):
+///   hit plus the delay in the fibre. Capture, transport and quantum efficiency are drawn together: the
+///   photoelectrons of the hit are one binomial of its photons, each assigned to a channel and path with
+///   its probability (the same distribution as drawing them one after the other, with a draw per
+///   photoelectron instead of several per channel in range, most of which get none).
+/// - `attenuation`, transparent scintillator read by a photosensor (e.g. a veto with a light guide and a PMT,
+///   or a NaI crystal):
 ///   all the light goes to the channel of the hit (TRestDetectorReadout::GetChannelFromPosition), the
 ///   photons reaching its readout are Binomial(N, collectionEfficiency exp(-d / attenuationLength)) and they
 ///   arrive at t + d / effectiveLightSpeed, with d the distance to the readout of the channel
@@ -52,6 +56,20 @@
 ///   collectionEfficiency (1 by default) is the fraction of the photons that reach the photosensor apart
 ///   from the attenuation: the losses at the walls of the scintillator (reflections, wrapping) and in the
 ///   coupling to the photosensor (light guide); in localCapture they are part of captureProbability.
+///   collectionProbability replaces collectionEfficiency exp(-d / attenuationLength) by a function of d,
+///   the probability that a photon produced at that distance from the readout reaches it (attenuation,
+///   walls and coupling together, for any shape of the scintillator): a ROOT formula of x = d in mm or a
+///   graph or histogram of a ROOT file ("file.root:name", e.g. from restG4Optics, which uses the same
+///   distance to the readout volume); the attenuationLength of the medium is then not used.
+///   channelResponses gives other collection probabilities to some channels, by the path of their volume
+///   (e.g. a response of restG4Optics for each length of the vetoes, with a TRestGDMLReadout):
+///   a list of {volume, collectionProbability}, the first regular expression found in the path of the
+///   channel volume wins; the other channels use collectionProbability or collectionEfficiency.
+///
+/// Each probability read from a file is written to the metadata of the process, `responses`: its key,
+/// source and volume, the points read (distance in mm, probability) and the generator of the file
+/// (restG4Optics: program, date and code), so a processed run keeps the curves it used even if the response
+/// file is computed again.
 ///
 /// Hits without any channel collecting their light are counted in the observable NHitsWithoutChannel
 /// (their photons are lost); NPhotoelectrons is the total of the event. Events without photoelectrons are
@@ -59,8 +77,9 @@
 ///
 /// Parameters: model (localCapture), readout (empty: the data readout of the TRestDetectorReadoutManager),
 /// medium (name of the TRestDetectorMedium with `light`; empty: the only one with `light`, needed for
-/// attenuation), captureProbability, maxDistance and wlsMedium (localCapture), collectionEfficiency (1,
-/// attenuation), quantumEfficiency (1), seed
+/// attenuation), captureProbability, maxDistance and wlsMedium (localCapture), collectionEfficiency (1) and
+/// collectionProbability (attenuation, not together), channelResponses (attenuation), quantumEfficiency (1),
+/// seed
 /// (0: random seed; otherwise the generator is re-seeded at each event from the seed, the process name and
 /// the event and subevent IDs).
 ///
@@ -98,6 +117,24 @@
 ///      collectionEfficiency: 0.05  # losses at the walls and in the light guide
 ///      quantumEfficiency: 0.25  # PMT
 ///
+///    # NaI crystal with a PMT, collection probability versus the distance to the PMT from restG4Optics
+///    lightCollection:
+///      class: "TRestDetectorLightCollectionProcess"
+///      model: "attenuation"
+///      medium: "NaI"
+///      collectionProbability: "NaI_collection.root:crystal"
+///      quantumEfficiency: 0.25
+///
+///    # Vetoes of two lengths, a response of restG4Optics for each
+///    lightCollection:
+///      class: "TRestDetectorLightCollectionProcess"
+///      model: "attenuation"
+///      collectionProbability: "VetoOptics.root:scintillatorVolume-1500mm"
+///      channelResponses:
+///        - volume: "scintillatorVolume-800mm"
+///          collectionProbability: "VetoOptics.root:scintillatorVolume-800mm"
+///      quantumEfficiency: 0.25
+///
 /// The attenuation model replaces the legacy TRestDetectorLightAttenuationProcess (energy E exp(-d/λ) of the
 /// veto hits), now with photons; its parameters (vetoLightAttenuationLength, vetoEffectiveLightSpeed) are
 /// the light response of the medium and the distance is to the readout volume of the channel.
@@ -107,6 +144,8 @@
 #include <algorithm>
 #include <cmath>
 #include <memory>
+#include <regex>
+#include <set>
 #include <stdexcept>
 
 #include "TF1.h"
@@ -177,6 +216,9 @@ static const bool TRestDetectorLightCollectionProcess_FieldsRegistered = []() {
     reg.RegisterField<P>("captureProbability", &P::fCaptureProbability);
     reg.RegisterField<P>("maxDistance", &P::fMaxDistance);
     reg.RegisterField<P>("collectionEfficiency", &P::fCollectionEfficiency);
+    reg.RegisterField<P>("collectionProbability", &P::fCollectionProbability);
+    reg.RegisterField<P>("channelResponses", &P::fChannelResponsesNode);
+    reg.RegisterField<P>("responses", &P::fResponses);
     reg.RegisterField<P>("quantumEfficiency", &P::fQuantumEfficiency);
     reg.RegisterField<P>("seed", &P::fSeed);
     return true;
@@ -191,9 +233,28 @@ const bool kRegistered = []() {
     return true;
 }();
 
-/// Function of the distance (mm) from "file.root:name" (graph or histogram) or a formula of x
-std::function<double(double)> MakeCaptureFunction(const std::string& text, double maxDistance,
-                                                  const std::string& prefix) {
+/// The record of a probability read from a file (`responses`): source, points and generator of the file
+YAML::Node MakeRecord(const std::string& key, const std::string& source, const std::vector<double>& distances,
+                      const std::vector<double>& probabilities, TFile& file, const std::string& objectName) {
+    YAML::Node record;
+    record["key"] = key;
+    record["source"] = source;
+    record["distance"] = distances;
+    record["distance"].SetStyle(YAML::EmitterStyle::Flow);
+    record["probability"] = probabilities;
+    record["probability"].SetStyle(YAML::EmitterStyle::Flow);
+    // restG4Optics writes the metadata of the response (RESTMetadataStore/<name>)
+    const YAML::Node metadata = TRestMetadata::ReadMetadata(&file, objectName);
+    if (metadata.IsMap() && metadata["generator"]) record["generator"] = metadata["generator"];
+    return record;
+}
+
+/// Function of the distance (mm) from "file.root:name" (graph or histogram) or a formula of x, given by the
+/// parameter key (captureProbability or collectionProbability); for a file, record (a new node: assigning
+/// to a node of yaml-cpp changes the node it refers to) becomes its `responses` entry
+std::function<double(double)> MakeDistanceFunction(const std::string& key, const std::string& text,
+                                                   double maxDistance, const std::string& prefix,
+                                                   YAML::Node& record) {
     const auto separator = text.rfind(':');
     const auto extension = text.find(".root");
     if (separator != std::string::npos && extension != std::string::npos && separator > extension) {
@@ -204,20 +265,29 @@ std::function<double(double)> MakeCaptureFunction(const std::string& text, doubl
         TObject* object = file->Get(objectName.c_str());
         if (auto* graph = dynamic_cast<TGraph*>(object)) {
             std::shared_ptr<TGraph> copy(static_cast<TGraph*>(graph->Clone()));
+            const std::vector<double> x(copy->GetX(), copy->GetX() + copy->GetN());
+            const std::vector<double> y(copy->GetY(), copy->GetY() + copy->GetN());
+            record = MakeRecord(key, text, x, y, *file, objectName);
             return [copy](double r) { return copy->Eval(r); };
         }
         if (auto* histogram = dynamic_cast<TH1*>(object)) {
             std::shared_ptr<TH1> copy(static_cast<TH1*>(histogram->Clone()));
             copy->SetDirectory(nullptr);
+            std::vector<double> x, y;
+            for (int bin = 1; bin <= copy->GetNbinsX(); bin++) {
+                x.push_back(copy->GetBinCenter(bin));
+                y.push_back(copy->GetBinContent(bin));
+            }
+            record = MakeRecord(key, text, x, y, *file, objectName);
             return [copy](double r) { return copy->Interpolate(r); };
         }
         throw std::runtime_error(prefix + "no graph or histogram '" + objectName + "' in " + fileName);
     }
     // Not added to the list of functions of ROOT (several processes may have the same formula)
     auto function =
-        std::make_shared<TF1>("lightCaptureProbability", text.c_str(), 0, maxDistance, TF1::EAddToList::kNo);
+        std::make_shared<TF1>(("light_" + key).c_str(), text.c_str(), 0, maxDistance, TF1::EAddToList::kNo);
     if (!function->IsValid()) {
-        throw std::runtime_error(prefix + "captureProbability '" + text + "' is not a valid formula of x");
+        throw std::runtime_error(prefix + key + " '" + text + "' is not a valid formula of x");
     }
     return [function](double r) { return function->Eval(r); };
 }
@@ -255,25 +325,98 @@ void TRestDetectorLightCollectionProcess::LoadConfig() {
         throw std::runtime_error(prefix + "collectionEfficiency must be in [0, 1]");
     }
     fCapture = nullptr;
+    fCollection = nullptr;
+    fChannelResponses.clear();
+    // Written here from the files read, never taken from the configuration (reset: not assigned, so the
+    // node read from the configuration is not changed)
+    fResponses.reset(YAML::Node(YAML::NodeType::Sequence));
+    fNode.remove("responses");
+    const bool hasChannelResponses = fChannelResponsesNode && !fChannelResponsesNode.IsNull();
     if (fModel == "localCapture") {
-        if (fCollectionEfficiency != 1) {
-            throw std::runtime_error(
-                prefix +
-                "collectionEfficiency is for attenuation (in localCapture the losses are "
-                "part of captureProbability)");
+        if (fCollectionEfficiency != 1 || !fCollectionProbability.empty() || hasChannelResponses) {
+            throw std::runtime_error(prefix +
+                                     "collectionEfficiency, collectionProbability and channelResponses are "
+                                     "for attenuation (in localCapture the losses are part of "
+                                     "captureProbability)");
         }
         if (fMaxDistance <= 0) throw std::runtime_error(prefix + "localCapture needs maxDistance > 0");
         if (fCaptureProbability.empty()) {
             throw std::runtime_error(prefix + "localCapture needs captureProbability");
         }
-        fCapture = MakeCaptureFunction(fCaptureProbability, fMaxDistance, prefix);
+        YAML::Node record;
+        fCapture =
+            MakeDistanceFunction("captureProbability", fCaptureProbability, fMaxDistance, prefix, record);
+        if (record.IsMap()) fResponses.push_back(record);
+    } else {
+        if (!fCollectionProbability.empty()) {
+            if (fCollectionEfficiency != 1) {
+                throw std::runtime_error(prefix +
+                                         "collectionEfficiency and collectionProbability cannot be given "
+                                         "together (collectionProbability includes the losses)");
+            }
+            // The range of a formula only matters for drawing it: any distance to the readout
+            YAML::Node record;
+            fCollection =
+                MakeDistanceFunction("collectionProbability", fCollectionProbability, 1e9, prefix, record);
+            if (record.IsMap()) fResponses.push_back(record);
+        }
+        if (hasChannelResponses) {
+            if (!fChannelResponsesNode.IsSequence()) {
+                throw std::runtime_error(prefix +
+                                         "channelResponses must be a list of {volume, "
+                                         "collectionProbability}");
+            }
+            for (const auto& entry : fChannelResponsesNode) {
+                if (!entry.IsMap() || entry.size() != 2 || !entry["volume"] ||
+                    !entry["collectionProbability"]) {
+                    throw std::runtime_error(prefix +
+                                             "each entry of channelResponses needs volume and "
+                                             "collectionProbability (and nothing else)");
+                }
+                ChannelResponse response;
+                YAML::Node record;
+                response.volume = entry["volume"].as<std::string>();
+                try {
+                    std::regex test(response.volume);
+                } catch (const std::regex_error& error) {
+                    throw std::runtime_error(prefix + "channelResponses: invalid regular expression '" +
+                                             response.volume + "': " + error.what());
+                }
+                response.function = MakeDistanceFunction("collectionProbability",
+                                                         entry["collectionProbability"].as<std::string>(),
+                                                         1e9, prefix, record);
+                if (record.IsMap()) {
+                    record["volume"] = response.volume;
+                    fResponses.push_back(record);
+                }
+                fChannelResponses.push_back(response);
+            }
+        }
     }
+    if (fResponses.size() == 0) fResponses.reset();
     UpdateYAMLFromParams<TRestDetectorLightCollectionProcess>(fNode);
 }
 
 double TRestDetectorLightCollectionProcess::GetCaptureProbability(double distance) const {
     if (!fCapture || distance > fMaxDistance) return 0;
     return std::max(0.0, fCapture(distance));
+}
+
+double TRestDetectorLightCollectionProcess::GetCollectionProbability(int daqID, double distance) const {
+    if (!fResponseOfChannel.empty() && fReadout) {
+        const auto it = fResponseOfChannel.find(fReadout->GetPhysicalID(daqID));
+        if (it != fResponseOfChannel.end()) {
+            return std::clamp(fChannelResponses[it->second].function(distance), 0.0, 1.0);
+        }
+    }
+    return GetCollectionProbability(distance);
+}
+
+double TRestDetectorLightCollectionProcess::GetCollectionProbability(double distance) const {
+    if (fCollection) return std::clamp(fCollection(distance), 0.0, 1.0);
+    const double attenuationLength = fLight ? fLight->GetAttenuationLength() : 0;
+    const double attenuation = attenuationLength > 0 ? std::exp(-distance / attenuationLength) : 1.0;
+    return std::clamp(fCollectionEfficiency * attenuation, 0.0, 1.0);
 }
 
 void TRestDetectorLightCollectionProcess::InitProcess() {
@@ -300,6 +443,34 @@ void TRestDetectorLightCollectionProcess::InitProcess() {
         const auto* wlsMedium =
             TRestDetectorMedium::Find(*fManager, fWLSMediumName, "wls", user, "wlsMedium");
         fWLS = &wlsMedium->GetWLSResponse(user);
+    }
+    // The entry of channelResponses of each channel, by the path of its volume (the first entry matching)
+    fResponseOfChannel.clear();
+    if (!fChannelResponses.empty()) {
+        if (fReadout->fPathToPhysicalIDMap.empty()) {
+            throw std::runtime_error(user +
+                                     ": channelResponses needs a readout with the volumes of its channels "
+                                     "(e.g. a TRestGDMLReadout), not " +
+                                     fReadout->GetName());
+        }
+        std::vector<std::regex> volumes;
+        for (const auto& response : fChannelResponses) volumes.emplace_back(response.volume);
+        std::set<size_t> used;
+        for (const auto& [path, physicalID] : fReadout->fPathToPhysicalIDMap) {
+            for (size_t i = 0; i < volumes.size(); i++) {
+                if (!std::regex_search(path, volumes[i])) continue;
+                fResponseOfChannel[physicalID] = i;
+                used.insert(i);
+                break;
+            }
+        }
+        for (size_t i = 0; i < fChannelResponses.size(); i++) {
+            if (used.count(i) == 0) {
+                throw std::runtime_error(user + ": the volume '" + fChannelResponses[i].volume +
+                                         "' of channelResponses matches no channel of " +
+                                         fReadout->GetName());
+            }
+        }
     }
     // The stored metadata keeps the readout and medium used
     UpdateYAMLFromParams<TRestDetectorLightCollectionProcess>(fNode);
@@ -333,63 +504,77 @@ int TRestDetectorLightCollectionProcess::Detect(int photons) {
 
 void TRestDetectorLightCollectionProcess::CaptureLocally(const XYZVector& position, int photons, double time,
                                                          int particleID, TRestDetectorHitsEvent& output) {
-    const auto channels = fReadout->GetChannelsInRange(position, fMaxDistance);
-    // Multinomial: each channel takes a binomial of the photons left, with its probability relative to
-    // what is left of the total
-    int left = photons;
-    double probabilityLeft = 1;
-    bool collected = false;
-    for (const auto& channel : channels) {
-        // With WLS fibres the capture is by the fibre, half of the light in each direction: a channel
-        // takes the halves of the paths reaching its photosensor
-        std::vector<TRestDetectorReadout::GuidedLightPath> paths;
+    // The ways a photon can give a photoelectron: captured by a channel in range (multinomial: a photon is
+    // captured by one channel at most), guided along one of its paths (with WLS fibres: half of the light in
+    // each direction, attenuated, the end not read reflecting endReflectivity) and detected (quantum
+    // efficiency). Each photon gives a photoelectron by one of them with the product of these probabilities,
+    // so the photoelectrons are Binomial(photons, sum of them), each assigned to one of the ways with its
+    // probability: the same distribution as drawing the capture, the transport and the detection one after
+    // the other for each channel, with a draw per photoelectron instead of several per channel in range
+    // (most channels of a position get none).
+    struct Way {
+        XYZVector position;
+        double time;
+        double probability;
+    };
+    std::vector<Way> ways;
+    const double efficiency = std::min(1.0, fQuantumEfficiency);
+    double captured = 0;
+    for (const auto& channel : fReadout->GetChannelsInRange(position, fMaxDistance)) {
         double probability = GetCaptureProbability(channel.distance);
-        if (fWLS && probability > 0) {
-            paths = fReadout->GetGuidedLightPaths(channel.daqID, position);
-            if (paths.empty()) {
-                throw std::runtime_error("TRestDetectorLightCollectionProcess: the channel " +
-                                         std::to_string(channel.daqID) + " of readout " +
-                                         fReadout->GetName() +
-                                         " has no distance to its readout (needed by wlsMedium)");
-            }
-            probability *= std::min(1.0, paths.size() / 2.0);
-        }
-        if (probability <= 0) continue;
-        collected = true;
-        if (probability > probabilityLeft + 1e-9) {
-            throw std::runtime_error(
-                "TRestDetectorLightCollectionProcess: the capture probabilities of the channels around a "
-                "position add up to more than 1 (captureProbability too large for the distance between "
-                "channels)");
-        }
-        if (left <= 0) {
-            probabilityLeft -= probability;
-            continue;
-        }
-        const int captured =
-            probability >= probabilityLeft ? left : Binomial(fRandom, left, probability / probabilityLeft);
-        probabilityLeft -= probability;
-        left -= captured;
+        if (!(probability > 0)) continue;
         if (!fWLS) {
-            AddPhotoelectrons(channel.position, Detect(captured), time, particleID, output);
+            captured += probability;
+            ways.push_back({channel.position, time, probability * efficiency});
             continue;
         }
-        // Along the fibre to its read end: the captured photons shared equally among the paths
-        int share = captured;
-        for (size_t k = 0; k < paths.size(); k++) {
-            const int onPath =
-                k + 1 == paths.size() ? share : Binomial(fRandom, share, 1.0 / (paths.size() - k));
-            share -= onPath;
-            double survival = paths[k].reflected ? fWLS->GetEndReflectivity() : 1.0;
-            const double attenuationLength = fWLS->GetAttenuationLength();
-            if (attenuationLength > 0) survival *= std::exp(-paths[k].distance / attenuationLength);
-            const double lightSpeed = fWLS->GetLightSpeed();
-            const double arrival = lightSpeed > 0 ? time + paths[k].distance / lightSpeed : time;
-            AddPhotoelectrons(channel.position, Detect(Binomial(fRandom, onPath, survival)), arrival,
-                              particleID, output);
+        const auto paths = fReadout->GetGuidedLightPaths(channel.daqID, position);
+        if (paths.empty()) {
+            throw std::runtime_error("TRestDetectorLightCollectionProcess: the channel " +
+                                     std::to_string(channel.daqID) + " of readout " + fReadout->GetName() +
+                                     " has no distance to its readout (needed by wlsMedium)");
+        }
+        // The channel takes the halves of the paths reaching its photosensor
+        probability *= std::min(1.0, paths.size() / 2.0);
+        captured += probability;
+        const double attenuationLength = fWLS->GetAttenuationLength();
+        const double lightSpeed = fWLS->GetLightSpeed();
+        for (const auto& path : paths) {
+            double survival = path.reflected ? fWLS->GetEndReflectivity() : 1.0;
+            if (attenuationLength > 0) survival *= std::exp(-path.distance / attenuationLength);
+            const double arrival = lightSpeed > 0 ? time + path.distance / lightSpeed : time;
+            ways.push_back({channel.position, arrival, probability / paths.size() * survival * efficiency});
         }
     }
-    if (!collected) fNHitsWithoutChannel++;
+    if (ways.empty()) {
+        fNHitsWithoutChannel++;
+        return;
+    }
+    if (captured > 1 + 1e-9) {
+        throw std::runtime_error(
+            "TRestDetectorLightCollectionProcess: the capture probabilities of the channels around a "
+            "position add up to more than 1 (captureProbability too large for the distance between "
+            "channels)");
+    }
+    // The cumulated probabilities of the ways
+    std::vector<double> cumulated(ways.size());
+    double total = 0;
+    for (size_t k = 0; k < ways.size(); k++) {
+        total += ways[k].probability;
+        cumulated[k] = total;
+    }
+    const int photoelectrons = Binomial(fRandom, photons, std::min(1.0, total));
+    if (photoelectrons <= 0) return;
+    std::vector<int> counts(ways.size(), 0);
+    for (int p = 0; p < photoelectrons; p++) {
+        const double u = fRandom.Rndm() * total;
+        const auto k = std::upper_bound(cumulated.begin(), cumulated.end(), u) - cumulated.begin();
+        counts[std::min(static_cast<size_t>(k), ways.size() - 1)]++;
+    }
+    // In the order of the channels and paths: the output does not depend on the order of the draws
+    for (size_t k = 0; k < ways.size(); k++) {
+        AddPhotoelectrons(ways[k].position, counts[k], ways[k].time, particleID, output);
+    }
 }
 
 void TRestDetectorLightCollectionProcess::Attenuate(const XYZVector& position, int photons, double time,
@@ -405,10 +590,8 @@ void TRestDetectorLightCollectionProcess::Attenuate(const XYZVector& position, i
                                  std::to_string(channel) + " of readout " + fReadout->GetName() +
                                  " has no distance to its readout (e.g. no readoutVolume)");
     }
-    const double attenuationLength = fLight->GetAttenuationLength();
     const double lightSpeed = fLight->GetEffectiveLightSpeed();
-    const double survival =
-        fCollectionEfficiency * (attenuationLength > 0 ? std::exp(-distance / attenuationLength) : 1.0);
+    const double survival = GetCollectionProbability(channel, distance);
     const int arriving = survival < 1 ? Binomial(fRandom, photons, survival) : photons;
     AddPhotoelectrons(position, Detect(arriving), lightSpeed > 0 ? time + distance / lightSpeed : time,
                       particleID, output);

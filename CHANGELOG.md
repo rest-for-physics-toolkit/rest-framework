@@ -6,6 +6,32 @@ releases); the notes of the GitHub release list its pull requests.
 
 ## Unreleased
 
+- restG4Optics (packages/restG4): optical response tables with the optical physics of Geant4, configured by a
+  `TRestGeant4OpticsManager` (geant4 library): `fibre`, the probability that a photon at a distance from a
+  fibre is captured and guided to its ends (`captureProbability` of TRestDetectorLightCollectionProcess), or
+  `scintillator`, the probability that a photon reaches the readout volume versus the distance to it
+  (`collectionProbability`), for any shape. The same result with any number of threads.
+  Example 15.OpticalResponse (a WLS fibre in an opaque scintillator, a NaI crystal with its PMT), tested.
+  `responseName`: the name of the response in the file (default: the last level of the volume), e.g. one
+  per length of the vetoes in the same file.
+- restG4 CMakeLists: comments in English.
+- TRestDetectorLightCollectionProcess, model `attenuation`: `collectionProbability`, the probability that a
+  photon reaches the readout versus its distance to it (a formula or `"file.root:name"`, e.g. a graph of an
+  optical simulation), instead of `collectionEfficiency` and the attenuation of the medium: scintillators
+  of any shape, such as a NaI crystal read by a PMT. `channelResponses`: another collection probability
+  for the channels of some volumes (regular expressions of their paths, e.g. the vetoes of each length).
+  The curves read from files are written to the metadata of the process (`responses`: points and the
+  generator of the file), so a processed run keeps the curves it used.
+- TRestDetectorLightCollectionProcess, model `localCapture`: capture, transport along the fibre and quantum
+  efficiency drawn together, one binomial per hit and a draw per photoelectron instead of several draws per
+  channel in range (same distribution, other random numbers): faster with a large `maxDistance`.
+- restG4 example 13.IAXO: optical properties of BC408 and of the light guides and the surface of the
+  wrapping in its geometry, `VetoOptics.yaml` (restG4Optics, responses veto1500mm and veto800mm, tested);
+  connectors example Geant4ToRawVeto.yaml: parameter `light` (`medium`, default, or `optics`, those
+  responses with `channelResponses` for the 800 mm vetoes).
+- rest-common-materials v1.1 (to release): optical properties of the scintillators, light guides, fibres
+  and windows (BC408, PMMA, NaI, glass, Y11, the LiquidO scintillators) for restG4Optics; restG4Optics reads
+  the emission spectrum `SCINTILLATIONCOMPONENT1` from Geant4 10.7.
 - Python module `REST` (source/python, installed in `$REST_PATH/python`, in `PYTHONPATH` with
   thisREST.sh): `import REST` loads in PyROOT the REST libraries, headers and compiled macros, as restRoot;
   `REST.TRestRun` is `ROOT.TRestRun`. The CI imports it after the installation.

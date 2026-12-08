@@ -1,6 +1,36 @@
 <?xml version='1.0'?>
 <gdml xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="http://service-spi.web.cern.ch/service-spi/app/releases/GDML/schema/gdml.xsd">
-    <define/>
+    <define>
+        <!-- Optical properties, only for restG4Optics (VetoOptics.yaml; restG4 has no optical physics):
+             photon energies in MeV (600 to 360 nm), lengths in mm, as BC408.xml and PMMA.xml of
+             rest-common-materials (optical/). The wrapping is an air gap and a diffuse reflector of
+             reflectivity 0.95 behind it (unified model, groundbackpainted with sigma_alpha 0;
+             SPECULARSPIKECONSTANT 1: the total internal and Fresnel reflections on the polished scintillator
+             stay specular); the scintillator is in optical contact with its light guide. -->
+        <matrix name="BC408_RINDEX" coldim="2"
+                values="2.0664e-06 1.58 2.2543e-06 1.58 2.3843e-06 1.58 2.4797e-06 1.58 2.5830e-06 1.58
+                        2.6953e-06 1.58 2.7552e-06 1.58 2.8178e-06 1.58 2.8833e-06 1.58 2.9520e-06 1.58
+                        3.0240e-06 1.58 3.0996e-06 1.58 3.1791e-06 1.58 3.2627e-06 1.58 3.4440e-06 1.58"/>
+        <matrix name="BC408_ABSLENGTH" coldim="2"
+                values="2.0664e-06 4000 2.2543e-06 4000 2.3843e-06 4000 2.4797e-06 4000 2.5830e-06 4000
+                        2.6953e-06 4000 2.7552e-06 4000 2.8178e-06 4000 2.8833e-06 4000 2.9520e-06 4000
+                        3.0240e-06 4000 3.0996e-06 4000 3.1791e-06 4000 3.2627e-06 4000 3.4440e-06 4000"/>
+        <matrix name="BC408_EMISSION" coldim="2"
+                values="2.0664e-06 0 2.2543e-06 0.01 2.3843e-06 0.03 2.4797e-06 0.06 2.5830e-06 0.14
+                        2.6953e-06 0.3 2.7552e-06 0.45 2.8178e-06 0.65 2.8833e-06 0.9 2.9520e-06 1
+                        3.0240e-06 0.8 3.0996e-06 0.4 3.1791e-06 0.1 3.2627e-06 0.02 3.4440e-06 0"/>
+        <matrix name="LUCITE_RINDEX" coldim="2"
+                values="2.0664e-06 1.49 2.2543e-06 1.49 2.3843e-06 1.49 2.4797e-06 1.49 2.5830e-06 1.49
+                        2.6953e-06 1.49 2.7552e-06 1.49 2.8178e-06 1.49 2.8833e-06 1.49 2.9520e-06 1.49
+                        3.0240e-06 1.49 3.0996e-06 1.49 3.1791e-06 1.49 3.2627e-06 1.49 3.4440e-06 1.49"/>
+        <matrix name="LUCITE_ABSLENGTH" coldim="2"
+                values="2.0664e-06 4000 2.2543e-06 4000 2.3843e-06 4000 2.4797e-06 4000 2.5830e-06 4000
+                        2.6953e-06 4000 2.7552e-06 4000 2.8178e-06 4000 2.8833e-06 4000 2.9520e-06 4000
+                        3.0240e-06 4000 3.0996e-06 4000 3.1791e-06 4000 3.2627e-06 4000 3.4440e-06 4000"/>
+        <matrix name="vetoWrappingGap_RINDEX" coldim="2" values="1.5e-06 1.0003 4.0e-06 1.0003"/>
+        <matrix name="vetoWrapping_REFLECTIVITY" coldim="2" values="1.5e-06 0.95 4.0e-06 0.95"/>
+        <matrix name="vetoWrapping_SPECULARSPIKE" coldim="2" values="1.5e-06 1 4.0e-06 1"/>
+    </define>
     <materials>
         <isotope Z="29.0" N="63" name="Cu63">
             <atom value="62.9296" unit="g/mole" type="A"/>
@@ -175,6 +205,9 @@
             <fraction n="1.0" ref="Pb"/>
         </material>
         <material state="solid" name="BC408">
+            <property name="RINDEX" ref="BC408_RINDEX"/>
+            <property name="ABSLENGTH" ref="BC408_ABSLENGTH"/>
+            <property name="SCINTILLATIONCOMPONENT1" ref="BC408_EMISSION"/>
             <D value="1.03" unit="g/cm3"/>
             <fraction n="0.085" ref="H"/>
             <fraction n="0.915" ref="C"/>
@@ -190,6 +223,8 @@
             <fraction n="0.400434" ref="Cl"/>
         </material>
         <material state="solid" name="G4_LUCITE">
+            <property name="RINDEX" ref="LUCITE_RINDEX"/>
+            <property name="ABSLENGTH" ref="LUCITE_ABSLENGTH"/>
             <D value="1.19" unit="g/cm3"/>
             <fraction n="0.080538" ref="H"/>
             <fraction n="0.599848" ref="C"/>
@@ -204,6 +239,12 @@
         </material>
     </materials>
     <solids>
+        <opticalsurface name="vetoWrappingSurface" model="unified" finish="groundbackpainted"
+                        type="dielectric_dielectric" value="0">
+            <property name="RINDEX" ref="vetoWrappingGap_RINDEX"/>
+            <property name="REFLECTIVITY" ref="vetoWrapping_REFLECTIVITY"/>
+            <property name="SPECULARSPIKECONSTANT" ref="vetoWrapping_SPECULARSPIKE"/>
+        </opticalsurface>
         <box lunit="mm" aunit="rad" name="chamberBodyBaseSolid" x="134.0" y="134.0" z="30.0"/>
         <tube lunit="mm" aunit="rad" name="chamberBodyHoleSolid" rmax="51.0" z="30.0" rmin="0.0" startphi="0.0" deltaphi="6.283185307179586"/>
         <subtraction lunit="mm" aunit="rad" name="chamberBodySolid">
@@ -908,6 +949,13 @@
             <materialref ref="G4_AIR"/>
             <solidref ref="worldBox"/>
         </volume>
+        <!-- The photons of the scintillators reaching their wrapping -->
+        <skinsurface name="scintillatorWrappingSkin-1500.0mm" surfaceproperty="vetoWrappingSurface">
+            <volumeref ref="scintillatorWrappingSolid-1500.0mm"/>
+        </skinsurface>
+        <skinsurface name="scintillatorWrappingSkin-800.0mm" surfaceproperty="vetoWrappingSurface">
+            <volumeref ref="scintillatorWrappingSolid-800.0mm"/>
+        </skinsurface>
     </structure>
     <setup name="Default" version="1.0">
         <world ref="World"/>

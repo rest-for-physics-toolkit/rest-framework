@@ -2,7 +2,7 @@
 # packages/restG4 - optional Geant4 application package
 # ---------------------------------------------------------------------------
 
-# Si se compila este paquete de forma 100% aislada e independiente
+# When this package is built on its own (not from rest-framework)
 if(CMAKE_PROJECT_NAME STREQUAL "restG4")
   cmake_minimum_required(VERSION 3.18)
   project(restG4 LANGUAGES CXX)
@@ -30,13 +30,13 @@ if(CMAKE_PROJECT_NAME STREQUAL "restG4")
     set(YAML_CPP_TARGET yaml-cpp)
   endif()
 
-  # Si es aislado, definimos los nombres canónicos que faltan del padre
+  # On its own: the names that rest-framework defines
   set(GEANT4_LIB RestGeant4)
 else()
   set(YAML_CPP_TARGET yaml-cpp::yaml-cpp)
 endif()
 
-# Requisito obligatorio del paquete: Motor Geant4
+# Required: Geant4
 find_package(Geant4 REQUIRED ui_all vis_all)
 include(${Geant4_USE_FILE})
 
@@ -48,7 +48,7 @@ if(NOT EXISTS "${Geant4_INCLUDE_DIRS}/G4RunManagerFactory.hh")
   add_compile_definitions(GEANT4_WITHOUT_G4RunManagerFactory)
 endif()
 
-# Rastreo de fuentes internas de la aplicación
+# Sources of the application
 file(GLOB_RECURSE RESTG4_SOURCES src/*.cxx)
 file(GLOB_RECURSE RESTG4_HEADERS include/*.h)
 
@@ -62,18 +62,11 @@ target_include_directories(
          $<BUILD_INTERFACE:${CMAKE_SOURCE_DIR}/source/tools/inc>
          $<INSTALL_INTERFACE:include>)
 
-# Enlace de dependencias de la aplicación (Core + Geant4_LIB unificados)
+# Dependencies of the application (YAML_CPP_TARGET: yaml-cpp before 0.8 has no
+# yaml-cpp::yaml-cpp when built on its own)
 target_link_libraries(
-  RestG4
-  PUBLIC RestCore
-         RestTools
-         ${GEANT4_LIB} # Ahora siempre vale "RestGeant4", garantizando el enlace
-         ${Geant4_LIBRARIES} # Librerías nativas de Geant4
-         ${ROOT_TARGET_LIBRARIES} # Librerías modernas ROOT::Core, ROOT::Tree,
-                                  # etc.
-         ${YAML_CPP_TARGET} # yaml-cpp::yaml-cpp (o yaml-cpp si yaml-cpp < 0.8
-                            # en modo aislado)
-)
+  RestG4 PUBLIC RestCore RestTools ${GEANT4_LIB} ${Geant4_LIBRARIES}
+                ${ROOT_TARGET_LIBRARIES} ${YAML_CPP_TARGET})
 
 file(COPY ${CMAKE_CURRENT_SOURCE_DIR}/examples
      DESTINATION ${CMAKE_CURRENT_BINARY_DIR})
@@ -84,7 +77,7 @@ install(DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}/mac DESTINATION macros)
 install(TARGETS RestG4 DESTINATION lib)
 install(FILES ${RESTG4_HEADERS} DESTINATION include)
 
-# --- Generación del Binario Ejecutable Final ---
+# --- The executable ---
 add_executable(restG4 main.cxx)
 target_link_libraries(restG4 PRIVATE RestG4)
 if(COMMAND rest_link_registered_libraries)
@@ -119,6 +112,16 @@ if(REST_CRY)
   endif()
 endif()
 message(STATUS "restG4 with CRY: ${REST_CRY}")
+
+# --- restG4Optics: optical response tables (optics/) ---
+file(GLOB RESTG4OPTICS_SOURCES optics/*.cxx)
+add_executable(restG4Optics ${RESTG4OPTICS_SOURCES})
+target_include_directories(restG4Optics
+                           PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/optics)
+target_link_libraries(
+  restG4Optics PRIVATE RestCore RestTools ${GEANT4_LIB} ${Geant4_LIBRARIES}
+                       ${ROOT_TARGET_LIBRARIES} ${YAML_CPP_TARGET})
+install(TARGETS restG4Optics RUNTIME DESTINATION bin)
 
 # The examples as tests (BUILD_TESTING): restG4 and restManager run on a copy of
 # examples/
