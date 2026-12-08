@@ -220,8 +220,13 @@ std::string PathAt(TGeoManager* geometry, const G4ThreeVector& position) {
 G4ThreeVector SamplePoint(TGeoManager* geometry, const std::string& path, TRandom3& random) {
     geometry->cd(path.c_str());
     const TGeoHMatrix matrix(*geometry->GetCurrentMatrix());
-    const auto* box = static_cast<const TGeoBBox*>(geometry->GetCurrentVolume()->GetShape());
     const auto* shape = geometry->GetCurrentVolume()->GetShape();
+    // The shapes of ROOT derive from TGeoBBox, their bounding box (composite shapes too); checked anyway
+    const auto* box = dynamic_cast<const TGeoBBox*>(shape);
+    if (!box) {
+        throw std::runtime_error("restG4Optics: the shape of " + path + " (" + shape->ClassName() +
+                                 ") has no bounding box to sample points in");
+    }
     const double* origin = box->GetOrigin();
     const double half[3] = {box->GetDX(), box->GetDY(), box->GetDZ()};
     for (int attempt = 0; attempt < 100000; attempt++) {
