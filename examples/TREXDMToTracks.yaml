@@ -7,7 +7,7 @@
 # and the same with --set plane=1 for the other plane.
 # The run parameters come from the input name (inputFormat) and the output keeps it, with the plane instead of
 # DAQ: Run03318_Calibration109Cd_TREXDM_Plane0_001.root. A file per plane: each one keeps the DAQ channels of
-# its plane (plane 0: 2-573, plane 1: 578-1149) and uses its readout (rest-common-readouts TREXDM.root), so a
+# its plane (plane 0: 2-573, plane 1: 578-1149) and uses its readout (rest-common-data TREXDM.root), so a
 # dataset of a plane has a single readout.
 # Gas Ne + 2% isobutane at 2 bar (Ne98_iC4H10_2 of rest-common-transport NeIso.root, computed at 1 bar and
 # scaled with E/p), drift field 150 V/cm/bar. Electronics sampling 40 ns, no common noise reduction.
@@ -39,10 +39,10 @@ manager:
     # (TRestDataSetTardis)
     readout: "TREXDM_Plane${PARAM:plane}_Readout"
     readouts:
-      - inputFileName: "https://github.com/rest-for-physics-toolkit/rest-common-readouts/releases/download/v1.0/TREXDM.root"
+      - inputFileName: "https://github.com/rest-for-physics-toolkit/rest-common-data/releases/download/v1.3/TREXDM.root"
         instanceName: "TREXDM_Plane0_Readout"
         decodingName: "nominal_decoding"
-      - inputFileName: "https://github.com/rest-for-physics-toolkit/rest-common-readouts/releases/download/v1.0/TREXDM.root"
+      - inputFileName: "https://github.com/rest-for-physics-toolkit/rest-common-data/releases/download/v1.3/TREXDM.root"
         instanceName: "TREXDM_Plane1_Readout"
         decodingName: "nominal_decoding"
 

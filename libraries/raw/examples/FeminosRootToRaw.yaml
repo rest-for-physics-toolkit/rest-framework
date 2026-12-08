@@ -4,7 +4,7 @@
 # hits and track analysis:
 #   restManager --c libraries/raw/examples/FeminosRootToRaw.yaml --i R03137_....root --set plane=0
 # and the same with --set plane=1 for the other plane (output FeminosRoot_Plane<plane>.root).
-# The readout is TREXDM.root of rest-common-readouts (plane 0: DAQ channels 2-573, plane 1: 578-1149), the
+# The readout is TREXDM.root of rest-common-data (plane 0: DAQ channels 2-573, plane 1: 578-1149), the
 # gas that of examples/TREXDMToTracks.yaml (Ne + 2% isobutane at 2 bar, NeIso.root of rest-common-transport;
 # only the drift velocity of the hits): adjust it to the run.
 
@@ -28,10 +28,10 @@ manager:
     class: "TRestDetectorReadoutManager"
     readout: "TREXDM_Plane${PARAM:plane}_Readout"
     readouts:
-      - inputFileName: "https://github.com/rest-for-physics-toolkit/rest-common-readouts/releases/download/v1.0/TREXDM.root"
+      - inputFileName: "https://github.com/rest-for-physics-toolkit/rest-common-data/releases/download/v1.3/TREXDM.root"
         instanceName: "TREXDM_Plane0_Readout"
         decodingName: "nominal_decoding"
-      - inputFileName: "https://github.com/rest-for-physics-toolkit/rest-common-readouts/releases/download/v1.0/TREXDM.root"
+      - inputFileName: "https://github.com/rest-for-physics-toolkit/rest-common-data/releases/download/v1.3/TREXDM.root"
         instanceName: "TREXDM_Plane1_Readout"
         decodingName: "nominal_decoding"
 
