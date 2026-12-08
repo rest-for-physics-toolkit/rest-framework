@@ -329,9 +329,10 @@ optics:
   geometry used (paths, radius and half length of the fibre, position of the readout volume, events) and the
   generator (Geant4 version, date, code version, seconds). A response already in the file is skipped unless
   `overwrite: true`; several responses can be in one file.
-- **Workflow**, as the responses of `restGarfield`: a project keeps the configuration of `restG4Optics` beside
-  its pipelines (its geometry with the optical surfaces, the materials of rest-common-materials) and computes
-  the response file in its working directory before them; the file is not committed. A pipeline reads it in
+- **Workflow**, as the tables of `restGarfield`: a project keeps the configuration of `restG4Optics` beside
+  its pipelines (its geometry with the optical surfaces, the materials of rest-common-materials) and commits
+  the response file it computes (small, and slow to compute again), recomputed after a change of the
+  geometry or of the optical properties (`overwrite: true`). A pipeline reads it in
   `captureProbability`, `collectionProbability` or, for the channels of some volumes (e.g. vetoes of two
   lengths, a response each), `channelResponses` of `TRestDetectorLightCollectionProcess`, which writes the
   curves it read and the `generator` of the file to its metadata (`responses`).
