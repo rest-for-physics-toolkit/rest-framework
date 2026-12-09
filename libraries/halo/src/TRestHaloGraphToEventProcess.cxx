@@ -155,6 +155,10 @@ void TRestHaloGraphToEventProcess::GraphToEvent(const TGraph& graph, TRestHaloEv
     const double* x = graph.GetX();
     const double* y = graph.GetY();
     const double* ey = graph.GetEY();  // nullptr for a TGraph
+    if (n <= 0) {
+        throw std::runtime_error("TRestHaloGraphToEventProcess: the graph " + std::string(graph.GetName()) +
+                                 " has no points");
+    }
 
     double step = 0;
     if (n > 1) {
@@ -175,8 +179,7 @@ void TRestHaloGraphToEventProcess::GraphToEvent(const TGraph& graph, TRestHaloEv
     const std::vector<double> values(y, y + n);
     std::vector<double> uncertainties;
     if (fUncertainties == "graph" && ey) uncertainties.assign(ey, ey + n);
-    event.SetSpectrum(n > 0 ? x[0] * fFrequencyFactor : 0, step * fFrequencyFactor, values, fInputUnit,
-                      uncertainties);
+    event.SetSpectrum(x[0] * fFrequencyFactor, step * fFrequencyFactor, values, fInputUnit, uncertainties);
     event.ConvertTo(fOutputUnit, fImpedance);
 
     if (fUncertainties == "stdDev") {
@@ -200,6 +203,8 @@ bool TRestHaloGraphToEventProcess::ProcessEvent(const TRestEvent& input, TRestEv
     event.Initialize();
 
     const std::string& name = fGraphNames[fNextGraph];
+    // A TGraph read from a file is not added to the directory (only histograms and trees are): it is owned
+    // by the caller, here deleted after the conversion
     std::unique_ptr<TGraph> graph(fInputFile->Get<TGraph>(name.c_str()));
     if (!graph) throw std::runtime_error("TRestHaloGraphToEventProcess: cannot read the graph " + name);
     GraphToEvent(*graph, event);

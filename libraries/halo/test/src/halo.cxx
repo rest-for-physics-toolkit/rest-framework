@@ -230,12 +230,14 @@ TEST(HaloGraphToEvent, ConversionAndUncertainties) {
     EXPECT_DOUBLE_EQ(event.GetFrequencyStep(), 0.5);
 }
 
-TEST(HaloGraphToEvent, NotUniformFrequenciesThrow) {
+TEST(HaloGraphToEvent, InvalidGraphsThrow) {
     const std::vector<double> x = {0, 1, 3}, y = {1, 1, 1};
     TGraph graph(3, x.data(), y.data());
     auto process = MakeProcess<TRestHaloGraphToEventProcess>("graphToHalo", "impedance: 50");
     TRestHaloEvent event;
     EXPECT_THROW(process->GraphToEvent(graph, event), std::runtime_error);
+    const TGraph empty;  // no points
+    EXPECT_THROW(process->GraphToEvent(empty, event), std::runtime_error);
 }
 
 TEST(HaloGraphToEvent, InvalidConfigurationThrows) {
