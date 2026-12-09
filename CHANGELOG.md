@@ -6,6 +6,13 @@ releases); the notes of the GitHub release list its pull requests.
 
 ## Unreleased
 
+- Haloscope library `libraries/halo` (`RestHalo`, migration of the legacy halolib of RADES):
+  `TRestHaloEvent` (spectrum in uniform frequency bins, W or V_RMS, optional uncertainties),
+  `TRestHaloMetadata` (acquisition settings of the run), `TRestHaloGraphToEventProcess` (spectra stored as
+  TGraph, the legacy processor.py), `TRestHaloTrimProcess`, `TRestHaloAnalysisProcess` (observables of each
+  spectrum), `TRestHaloCombine` and the macro `REST_Halo_CombineSpectra` (weighted average of the spectra);
+  example `GraphToHalo.yaml`. The conversion to power is V_RMS^2 / R (the legacy 8 V_RMS^2 with
+  `impedance: 0.125`).
 - restG4Optics (packages/restG4): optical response tables with the optical physics of Geant4, configured by a
   `TRestGeant4OpticsManager` (geant4 library): `fibre`, the probability that a photon at a distance from a
   fibre is captured and guided to its ends (`captureProbability` of TRestDetectorLightCollectionProcess), or

@@ -62,6 +62,7 @@ the REST libraries and macros loaded.
 | [libraries/geant4](libraries/geant4/README.md) | Geant4 simulation events and metadata, and their processes. |
 | [libraries/track](libraries/track/README.md) | Track events and their processes. |
 | [libraries/connectors](libraries/connectors/README.md) | Processes converting events between libraries, the DAQ viewer. |
+| [libraries/halo](libraries/halo/README.md) | Haloscope spectra (RADES): events, acquisition metadata, trimming, observables and combination. |
 | [packages/restG4](packages/restG4/README.md) | Geant4 simulation (`restG4`), optical response tables (`restG4Optics`) and their [examples](packages/restG4/examples/README.md). |
 | [packages/restGarfield](packages/restGarfield/README.md) | Garfield++ transport and gain tables of the detector media. |
 | [packages/restDAQ](packages/restDAQ/README.md) | Data taking of AFTER/AGET electronics (`femclient`). |
@@ -129,7 +130,7 @@ otherwise be found first). It also loads the ROOT used to build, and the CRY of 
 | Option | Default | Description |
 |---|---|---|
 | `CMAKE_CXX_STANDARD` | 17 | C++ standard (raised automatically if ROOT uses a newer one). |
-| `RestRaw`, `RestDetector`, `RestTrack`, `RestGeant4`, `RestConnectors` | ON | The libraries; the connectors are built only with the libraries they connect. |
+| `RestRaw`, `RestDetector`, `RestTrack`, `RestGeant4`, `RestConnectors`, `RestHalo` | ON | The libraries; the connectors are built only with the libraries they connect. |
 | `REST_G4` | ON | `restG4` and `restG4Optics`; disabled if Geant4 is not found (`Geant4_DIR`). |
 | `REST_CRY` | ON | restG4 with CRY (packages/restG4, the `cry` generator, cosmic-ray showers); disabled with a warning if CRY is not found (`CRY_PATH` or `$CRYHOME`, set by the CRY setup script). |
 | `REST_GARFIELD` | ON | `restGarfield` (transport and gain tables of the media); disabled if Garfield++ is not found (`$GARFIELD_INSTALL` or `Garfield_DIR`). |
