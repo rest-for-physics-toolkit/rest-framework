@@ -6,6 +6,16 @@ releases); the notes of the GitHub release list its pull requests.
 
 ## Unreleased
 
+## 3.1.0 (2026-12-09)
+
+New haloscope library (RADES), restG4Optics (optical response tables with Geant4) and the Python module
+`REST`, with fixes. Not compatible with 3.0.1 in two points: `collectionEfficiency` of
+`TRestDetectorLightCollectionProcess` (model `attenuation`) is replaced by `collectionProbability`, and the
+values of `TRestDataSetLogOdds` change (process its datasets again, and their selections). The model
+`localCapture` draws other random numbers (same distribution).
+
+- Readouts of the examples and tests from rest-common-data v1.3 (`readouts/`), instead of
+  rest-common-readouts, archived; the readouts of the projects are in their repositories.
 - Haloscope library `libraries/halo` (`RestHalo`, migration of the legacy halolib of RADES):
   `TRestHaloEvent` (spectrum in uniform frequency bins, W or V_RMS, optional uncertainties),
   `TRestHaloMetadata` (acquisition settings of the run), `TRestHaloGraphToEventProcess` (spectra stored as
@@ -36,7 +46,7 @@ releases); the notes of the GitHub release list its pull requests.
   wrapping in its geometry, `VetoOptics.yaml` (restG4Optics, responses veto1500mm and veto800mm, tested);
   connectors example Geant4ToRawVeto.yaml: parameter `light` (`medium`, default, or `optics`, those
   responses with `channelResponses` for the 800 mm vetoes).
-- rest-common-materials v1.1 (to release): optical properties of the scintillators, light guides, fibres
+- rest-common-materials v1.1: optical properties of the scintillators, light guides, fibres
   and windows (BC408, PMMA, NaI, glass, Y11, the LiquidO scintillators) for restG4Optics; restG4Optics reads
   the emission spectrum `SCINTILLATIONCOMPONENT1` from Geant4 10.7.
 - Python module `REST` (source/python, installed in `$REST_PATH/python`, in `PYTHONPATH` with
