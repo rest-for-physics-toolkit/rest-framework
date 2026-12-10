@@ -459,8 +459,8 @@ void TRestDataSetTMVA::ComputeParameters(const TRestDataSet&, ROOT::RDF::RNode f
         throw std::runtime_error(context + ": " + std::to_string(files.size()) + " files match " +
                                  fBackgroundFileName + " (one is needed)");
     }
-    const TRestDataSet background(TRestTools::GetFullPath(files.front()));
-    ROOT::RDF::RNode backgroundFrame = background.GetDataFrame();
+    const TRestDataSet backgroundDataSet(TRestTools::GetFullPath(files.front()));
+    ROOT::RDF::RNode backgroundFrame = backgroundDataSet.GetDataFrame();
     const std::string backgroundCut = GetCutExpression(fBackgroundCutNames);
     if (!backgroundCut.empty()) backgroundFrame = backgroundFrame.Filter(backgroundCut);
 
@@ -541,7 +541,7 @@ void TRestDataSetTMVA::ComputeParameters(const TRestDataSet&, ROOT::RDF::RNode f
 
     // The weights, the mean importance and the scores of all the folds together
     fWeights.clear();
-    fVariableImportance.assign(fObservables.size(), 0);
+    fVariableImportance.assign(fObservables.size(), 0.);
     std::pair<std::vector<double>, std::vector<double>> test, train;
     for (const auto& method : methods) {
         fWeights.push_back(method.weights);
