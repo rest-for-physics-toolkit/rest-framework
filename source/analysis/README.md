@@ -41,6 +41,8 @@ use them, and the dataset processes built on them. It depends on `RestCore` and 
   separations and the overtraining tests are its results, the ROC curve and the score distributions its
   objects, drawn by `DrawResults` (macro `REST_ViewTMVA` of restRoot). `ranges` limits observables (sanity
   cuts): the entries out of them, or not finite, are left out of the training and get a NaN score.
+  `folds: 2` (cross-training on eventID): the method trained with the even events scores the odd ones and
+  the other way round, so no entry of the samples is scored by a method that saw it.
 - `TRestDataSetSignalSelection`: keeps the entries with an observable (e.g. `logOdds_total`, `bdt_score`)
   in the range holding a quantile interval of the reference (`quantiles`, e.g. [0, 0.8] or [0.2, 1]):
   fixes a signal efficiency on a calibration and applies it to a background (filter); its `cuts` (e.g.

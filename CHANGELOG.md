@@ -6,6 +6,12 @@ releases); the notes of the GitHub release list its pull requests.
 
 ## Unreleased
 
+- TRestDataSetTMVA `folds` (cross-training): with N >= 2, a method per fold of an integer column
+  (`foldColumn`, eventID by default) modulo N, trained with the entries of the other folds, scores the entries
+  of its fold; with 2 folds, the method trained with the even events scores the odd ones and the other way
+  round. `weights` is a list (a method per fold): process the datasets of TRestDataSetTMVA again. The ROC
+  integral is computed from the scores of the test samples (TMVA::ROCCurve, the same as the factory).
+
 ## 3.1.0 (2026-12-09)
 
 New haloscope library (RADES), restG4Optics (optical response tables with Geant4) and the Python module

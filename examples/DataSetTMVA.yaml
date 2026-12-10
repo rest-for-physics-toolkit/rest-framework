@@ -7,6 +7,8 @@
 # The output dataset keeps the trained BDT (weights): as referenceFileName of another pipeline, it classifies
 # other datasets without training again. The references are used as they are: they must have the columns of
 # the cuts (calib_Energy).
+# folds: 2, two BDTs: the BDT trained with the even eventIDs scores the odd ones and the other way round
+# (cross-training: an entry of the training samples is never scored by a BDT that saw it).
 
 manager:
   class: "TRestManager"
@@ -38,6 +40,7 @@ manager:
       backgroundCuts: ["fiducial"]
       method: "BDT"
       options: "NTrees=800:MinNodeSize=2.5%:MaxDepth=3:BoostType=AdaBoost:AdaBoostBeta=0.5:nCuts=20"
+      folds: 2
       # The observables of the log odds (DataSetLogOdds.yaml)
       observables: ["MaxTrackSigmaZ2", "trackAnalysis_EnergyBalance_XZ_YZ", "trackAnalysis_MaxTrack_XZ_NHits",
                     "trackAnalysis_MaxTrack_YZ_NHits", "trackAnalysis_MaxTrackEnergyRatio",

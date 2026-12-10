@@ -4,10 +4,12 @@
 #include <TCut.h>
 #include <TDirectory.h>
 #include <TLegend.h>
+#include <TMVA/Config.h>
 #include <TMVA/DataLoader.h>
 #include <TMVA/Factory.h>
 #include <TMVA/MethodBDT.h>
 #include <TMVA/MethodBase.h>
+#include <TMVA/ROCCurve.h>
 #include <TMVA/Reader.h>
 #include <TMVA/Types.h>
 #include <TMemFile.h>
@@ -38,7 +40,12 @@
 /// processed. For a BDT, the higher the score, the more signal-like the entry.
 ///
 /// The events of both samples are split in training and test samples (`splitOptions`); the method is
-/// trained with the first and evaluated with the second. The entries with an observable that is not finite
+/// trained with the first and evaluated with the second. With `folds` N >= 2 (cross-training), the entries
+/// are split instead by the value of an integer column (`foldColumn`, eventID by default) modulo N: a
+/// method is trained per fold k with the entries of the other folds, tested with those of fold k, and
+/// scores the entries of fold k of any dataset. With 2 folds and eventID, the method trained with the
+/// even events scores the odd ones and the other way round: every entry of the samples trains one of the
+/// methods and is scored by the other, which never saw it. The entries with an observable that is not finite
 /// (NaN or inf, e.g. the first entry of TRestDataSetTardis, or a combined column without match), or out of
 /// its range (`ranges`), are left out of the training (the log gives their numbers) and get a NaN score (a
 /// selection never keeps them: as the reference has them too, the cut set on its score counts them as
@@ -58,12 +65,16 @@
 /// * method: method of TMVA (BDT by default; Likelihood, Fisher, MLP...).
 /// * options: options of the method (TMVA option string, e.g. "NTrees=800:MaxDepth=3" for a BDT).
 /// * splitOptions: options of TMVA::DataLoader::PrepareTrainingAndTestTree
-///   ("SplitMode=Random:NormMode=NumEvents:!V": half of the events of each sample for training).
+///   ("SplitMode=Random:NormMode=NumEvents:!V": half of the events of each sample for training); with
+///   folds >= 2 only its normalization (NormMode), the split given by the folds.
+/// * folds: number of folds (1 by default: a single method and `splitOptions`).
+/// * foldColumn: integer column giving the fold of an entry, its value modulo `folds` (eventID).
 /// * referenceFileName, cuts: the signal, see TRestDataSetProcess.
 ///
 /// ### Results
-/// * weights: the trained method (TMVA XML).
-/// * rocIntegral: area under the ROC curve of the test sample.
+/// * weights: the trained methods (TMVA XML), one per fold.
+/// * rocIntegral: area under the ROC curve of the test sample (with folds, of all the test samples
+///   together, each entry scored by the method of its fold).
 /// * separation: separation of the score between signal and background in the test sample,
 ///   <S²> = 1/2 sum (s - b)² / (s + b) over the bins of the normalized distributions (0 for identical
 ///   distributions, 1 for disjoint ones).
@@ -72,14 +83,15 @@
 /// * variableSeparation: separation of each observable between signal and background (whole samples), in
 ///   the order of `observables`, independent of the method.
 /// * variableImportance: importance of each observable in a BDT (MethodBDT::GetVariableImportance), in the
-///   order of `observables`; empty for the other methods (their ranking is in the log of TMVA, verbose
-///   debug).
+///   order of `observables`, the mean of the folds; empty for the other methods (their ranking is in the
+///   log of TMVA, verbose debug).
 /// * referenceUsed, parametersFileName: see TRestDataSetProcess.
 ///
 /// Objects (folder RESTDataSetStore/TRestDataSetTMVA/<name> of the output dataset): the ROC curve of the
 /// test sample `roc` (background rejection versus signal efficiency), the score distributions of the test
 /// sample `score_signal` and `score_background`, and of the training sample `score_signal_train` and
-/// `score_background_train` (100 bins).
+/// `score_background_train` (100 bins); with folds, those of all the folds together (an entry is in the
+/// training samples of N - 1 folds).
 ///
 /// DrawResults draws the ROC curve, the score distributions (overtraining check) and the separation and
 /// importance of the observables; with the macro REST_ViewTMVA of restRoot for a dataset processed by it:
@@ -103,6 +115,7 @@
 ///      observables: ["tckAna_MaxTrack_XYZ_SigmaZ2", "tckAna_MaxTrackEnergyRatio"]
 ///      ranges:
 ///        tckAna_MaxTrack_XYZ_SigmaZ2: [0, 30]
+///      folds: 2  # trained with the even eventIDs to score the odd ones, and the other way round
 ///
 /// Differences with the TRestDataSetTMVA and TRestDataSetTMVAClassification of the framework pull request
 /// #448 (not merged): a single process of a dataset pipeline, training (ComputeParameters) and
@@ -118,6 +131,8 @@ static const bool TRestDataSetTMVA_FieldsRegistered = []() {
     reg.RegisterField<TRestDataSetTMVA>("method", &TRestDataSetTMVA::fMethod);
     reg.RegisterField<TRestDataSetTMVA>("options", &TRestDataSetTMVA::fOptions);
     reg.RegisterField<TRestDataSetTMVA>("splitOptions", &TRestDataSetTMVA::fSplitOptions);
+    reg.RegisterField<TRestDataSetTMVA>("folds", &TRestDataSetTMVA::fFolds);
+    reg.RegisterField<TRestDataSetTMVA>("foldColumn", &TRestDataSetTMVA::fFoldColumn);
     reg.RegisterField<TRestDataSetTMVA>("weights", &TRestDataSetTMVA::fWeights);
     reg.RegisterField<TRestDataSetTMVA>("rocIntegral", &TRestDataSetTMVA::fROCIntegral);
     reg.RegisterField<TRestDataSetTMVA>("separation", &TRestDataSetTMVA::fSeparation);
@@ -204,19 +219,29 @@ bool InRanges(const ROOT::RVecD& values, const std::vector<std::pair<double, dou
     return true;
 }
 
-/// Values of the observables in a data frame (a vector per observable), without the entries with a value
+/// The entries of a sample: the values of the observables (a vector per observable) and the fold of each
+/// entry
+struct Sample {
+    std::vector<std::vector<double>> values;
+    std::vector<int> folds;
+    size_t Size() const { return folds.size(); }
+};
+
+/// The entries of a data frame (the values of the observables and the folds), without those with a value
 /// that is not finite (e.g. NaN, the first entry of TRestDataSetTardis) or out of its range in some
 /// observable: their numbers in `notFinite` and `outOfRange`
-std::vector<std::vector<double>> TakeValues(std::vector<ROOT::RDF::RResultPtr<std::vector<double>>>& results,
-                                            const std::vector<std::pair<double, double>>& ranges,
-                                            size_t& notFinite, size_t& outOfRange) {
+Sample TakeValues(std::vector<ROOT::RDF::RResultPtr<std::vector<double>>>& results,
+                  ROOT::RDF::RResultPtr<std::vector<int>>& folds,
+                  const std::vector<std::pair<double, double>>& ranges, size_t& notFinite,
+                  size_t& outOfRange) {
     std::vector<std::vector<double>> values;
     for (auto& result : results) values.push_back(*result);
+    const std::vector<int>& entryFolds = *folds;
     notFinite = outOfRange = 0;
-    if (values.empty()) return values;
-    std::vector<std::vector<double>> kept(values.size());
+    Sample kept;
+    kept.values.resize(values.size());
     ROOT::RVecD entryValues(values.size());
-    for (size_t entry = 0; entry < values.front().size(); entry++) {
+    for (size_t entry = 0; entry < entryFolds.size(); entry++) {
         for (size_t i = 0; i < values.size(); i++) entryValues[i] = values[i][entry];
         if (!InRanges(entryValues, ranges)) {
             const bool finite = std::all_of(entryValues.begin(), entryValues.end(),
@@ -224,9 +249,23 @@ std::vector<std::vector<double>> TakeValues(std::vector<ROOT::RDF::RResultPtr<st
             (finite ? outOfRange : notFinite)++;
             continue;
         }
-        for (size_t i = 0; i < values.size(); i++) kept[i].push_back(entryValues[i]);
+        for (size_t i = 0; i < values.size(); i++) kept.values[i].push_back(entryValues[i]);
+        kept.folds.push_back(entryFolds[entry]);
     }
     return kept;
+}
+
+/// The entries of a sample in a fold (inFold) or out of it
+Sample FoldEntries(const Sample& sample, int fold, bool inFold) {
+    Sample selected;
+    selected.values.resize(sample.values.size());
+    for (size_t entry = 0; entry < sample.Size(); entry++) {
+        if ((sample.folds[entry] == fold) != inFold) continue;
+        for (size_t i = 0; i < sample.values.size(); i++)
+            selected.values[i].push_back(sample.values[i][entry]);
+        selected.folds.push_back(sample.folds[entry]);
+    }
+    return selected;
 }
 
 /// Scores of the training or test tree of TMVA: those of the signal class and of the others
@@ -270,6 +309,97 @@ struct MethodWeightFileDirectory : TMVA::MethodBase {
         (method.*&MethodWeightFileDirectory::SetWeightFileDir)(directory.c_str());
     }
 };
+
+/// A method trained by TMVA: its weights (TMVA XML), the importance of the observables (BDT; empty for the
+/// other methods), and the scores of its test and training samples (signal, background)
+struct TrainedMethod {
+    std::string weights;
+    std::vector<double> importance;
+    std::pair<std::vector<double>, std::vector<double>> test, train;
+};
+
+/// What a training needs: the name of the data loader (and of the factory), the method and its options,
+/// the split options, the observables and whether TMVA prints its log
+struct TrainingSetup {
+    std::string name, method, options, splitOptions, context;
+    std::vector<std::string> observables;
+    bool debug = false;
+};
+
+/// Trains and tests a method. Without test samples (nullptr), the training samples are split by the split
+/// options; with them, the training samples are used whole for the training and the test samples for the
+/// test.
+TrainedMethod TrainMethod(const TrainingSetup& setup, const Sample& signal, const Sample& background,
+                          const Sample* signalTest, const Sample* backgroundTest) {
+    // Training and evaluation, the files of TMVA in memory and in a temporary directory. Without model
+    // persistence: with it, the factory destroys the trained method and reads it again from its weight file
+    // before the test, and the trees read lose the importance of the observables (accumulated while they
+    // are built: MethodBDT::GetVariableImportance gave 0 / 0); the weight file is written after the
+    // training, from the method tested.
+    std::vector<std::unique_ptr<TTree>> trees;
+    WeightsDirectory weightsDirectory;
+    TMemFile output(("TMVA_" + setup.name + ".root").c_str(), "RECREATE");
+    // The factory (its methods) destroyed before the loader
+    TMVA::DataLoader loader(setup.name.c_str());
+    TMVA::Factory factory(setup.name.c_str(), &output,
+                          std::string(setup.debug ? "!V:!Silent" : "!V:Silent") +
+                              ":!Color:!DrawProgressBar:ModelPersistence=False:AnalysisType=Classification");
+    for (const auto& observable : setup.observables) loader.AddVariable(observable.c_str());
+    const auto add = [&](const std::string& name, const Sample& sample, bool isSignal,
+                         TMVA::Types::ETreeType type) {
+        trees.push_back(MakeTree(name, setup.observables, sample.values));
+        if (isSignal) {
+            loader.AddSignalTree(trees.back().get(), 1.0, type);
+        } else {
+            loader.AddBackgroundTree(trees.back().get(), 1.0, type);
+        }
+    };
+    const bool split = !signalTest || !backgroundTest;
+    add("Signal", signal, true, split ? TMVA::Types::kMaxTreeType : TMVA::Types::kTraining);
+    add("Background", background, false, split ? TMVA::Types::kMaxTreeType : TMVA::Types::kTraining);
+    if (!split) {
+        add("SignalTest", *signalTest, true, TMVA::Types::kTesting);
+        add("BackgroundTest", *backgroundTest, false, TMVA::Types::kTesting);
+    }
+    loader.PrepareTrainingAndTestTree(TCut(""), TCut(""), setup.splitOptions.c_str());
+    TMVA::MethodBase* method =
+        factory.BookMethod(&loader, setup.method.c_str(), setup.method.c_str(), setup.options.c_str());
+    if (!method) {
+        throw std::runtime_error(setup.context + ": the method " + setup.method + " cannot be booked");
+    }
+    MethodWeightFileDirectory::Set(*method, weightsDirectory.GetPath());
+    factory.TrainAllMethods();
+    if (method != factory.GetMethod(setup.name.c_str(), setup.method.c_str())) {
+        throw std::runtime_error(setup.context + ": the method " + setup.method + " was not trained");
+    }
+
+    TrainedMethod trained;
+    auto* bdt = dynamic_cast<TMVA::MethodBDT*>(method);
+    if (bdt) trained.importance = bdt->GetVariableImportance();
+    method->WriteStateToFile();
+    std::ifstream weightFile(method->GetWeightFileName().Data());
+    std::stringstream weights;
+    weights << weightFile.rdbuf();
+    trained.weights = weights.str();
+    if (trained.weights.empty()) {
+        throw std::runtime_error(setup.context + ": no weight file " +
+                                 std::string(method->GetWeightFileName().Data()));
+    }
+    factory.TestAllMethods();
+    factory.EvaluateAllMethods();
+
+    const int signalClass = loader.GetDataSetInfo().GetClassInfo("Signal")->GetNumber();
+    trained.test =
+        ReadScores(output.Get<TTree>((setup.name + "/TestTree").c_str()), setup.method, signalClass);
+    trained.train =
+        ReadScores(output.Get<TTree>((setup.name + "/TrainTree").c_str()), setup.method, signalClass);
+    return trained;
+}
+
+/// Values as float (the scores of TMVA, read as float)
+std::vector<Float_t> AsFloat(const std::vector<double>& values) {
+    return std::vector<Float_t>(values.begin(), values.end());
+}
 }  // namespace
 
 TRestDataSetTMVA::TRestDataSetTMVA() : TRestDataSetProcess() { fName = "TRestDataSetTMVA"; }
@@ -297,7 +427,17 @@ void TRestDataSetTMVA::LoadConfig() {
         if (!(range.first < range.second))
             throw std::runtime_error(context + ": range [min, max) of '" + observable + "' with min >= max");
     }
+    if (fFolds < 1) throw std::runtime_error(context + ": folds " + std::to_string(fFolds) + " (at least 1)");
+    if (fFolds > 1 && fFoldColumn.empty()) throw std::runtime_error(context + ": folds without foldColumn");
     UpdateYAMLFromParams<TRestDataSetTMVA>(fNode);
+}
+
+std::string TRestDataSetTMVA::GetFoldExpression() const {
+    if (fFolds == 1) return "0";
+    // Non-negative also for a negative value of the column
+    const std::string n = std::to_string(fFolds) + "LL";
+    return "static_cast<int>((static_cast<long long>(" + fFoldColumn + ") % " + n + " + " + n + ") % " + n +
+           ")";
 }
 
 std::vector<std::pair<double, double>> TRestDataSetTMVA::GetObservableRanges() const {
@@ -324,17 +464,22 @@ void TRestDataSetTMVA::ComputeParameters(const TRestDataSet&, ROOT::RDF::RNode f
     const std::string backgroundCut = GetCutExpression(fBackgroundCutNames);
     if (!backgroundCut.empty()) backgroundFrame = backgroundFrame.Filter(backgroundCut);
 
-    // The values of the observables, all booked before the event loops
+    // The values of the observables and the fold of each entry, all booked before the event loops
     std::vector<ROOT::RDF::RResultPtr<std::vector<double>>> signalResults, backgroundResults;
     for (const auto& observable : fObservables) {
         signalResults.push_back(frame.Take<double>(AsDouble(frame, observable)));
         backgroundResults.push_back(backgroundFrame.Take<double>(AsDouble(backgroundFrame, observable)));
     }
+    const std::string foldColumn = fName + "_fold";
+    frame = DefineColumn(frame, foldColumn, GetFoldExpression());
+    backgroundFrame = DefineColumn(backgroundFrame, foldColumn, GetFoldExpression());
+    auto signalFolds = frame.Take<int>(foldColumn);
+    auto backgroundFolds = backgroundFrame.Take<int>(foldColumn);
     const auto ranges = GetObservableRanges();
     size_t signalNotFinite = 0, signalOutOfRange = 0, backgroundNotFinite = 0, backgroundOutOfRange = 0;
-    const auto signalValues = TakeValues(signalResults, ranges, signalNotFinite, signalOutOfRange);
-    const auto backgroundValues =
-        TakeValues(backgroundResults, ranges, backgroundNotFinite, backgroundOutOfRange);
+    const Sample signal = TakeValues(signalResults, signalFolds, ranges, signalNotFinite, signalOutOfRange);
+    const Sample background =
+        TakeValues(backgroundResults, backgroundFolds, ranges, backgroundNotFinite, backgroundOutOfRange);
     if (signalNotFinite > 0 || backgroundNotFinite > 0) {
         RESTWarning << context << ": entries with an observable not finite (NaN or inf) left out of the "
                     << "training: " << signalNotFinite << " of the signal, " << backgroundNotFinite
@@ -345,70 +490,77 @@ void TRestDataSetTMVA::ComputeParameters(const TRestDataSet&, ROOT::RDF::RNode f
                  << signalOutOfRange << " of the signal, " << backgroundOutOfRange << " of the background"
                  << RESTendl;
     }
-    const size_t nSignal = signalValues.front().size(), nBackground = backgroundValues.front().size();
-    if (nSignal == 0 || nBackground == 0) {
-        throw std::runtime_error(context + ": no entries in the signal (" + std::to_string(nSignal) +
-                                 ") or the background (" + std::to_string(nBackground) + ")");
+    if (signal.Size() == 0 || background.Size() == 0) {
+        throw std::runtime_error(context + ": no entries in the signal (" + std::to_string(signal.Size()) +
+                                 ") or the background (" + std::to_string(background.Size()) + ")");
     }
-    RESTInfo << context << ": training " << fMethod << " with " << nSignal << " signal and " << nBackground
-             << " background entries" << RESTendl;
+    RESTInfo << context << ": training " << fMethod << " with " << signal.Size() << " signal and "
+             << background.Size() << " background entries"
+             << (fFolds > 1 ? ", " + std::to_string(fFolds) + " folds of " + fFoldColumn : "") << RESTendl;
 
     // Separation of each observable, independent of the method
     fVariableSeparation.clear();
     for (size_t i = 0; i < fObservables.size(); i++) {
-        const auto range = Range(signalValues[i], backgroundValues[i]);
-        fVariableSeparation.push_back(Separation(*MakeHistogram("s", "", signalValues[i], range),
-                                                 *MakeHistogram("b", "", backgroundValues[i], range)));
+        const auto range = Range(signal.values[i], background.values[i]);
+        fVariableSeparation.push_back(Separation(*MakeHistogram("s", "", signal.values[i], range),
+                                                 *MakeHistogram("b", "", background.values[i], range)));
     }
 
-    // Training and evaluation, the files of TMVA in memory and in a temporary directory. Without model
-    // persistence: with it, the factory destroys the trained method and reads it again from its weight file
-    // before the test, and the trees read lose the importance of the observables (accumulated while they
-    // are built: MethodBDT::GetVariableImportance gave 0 / 0); the weight file is written after the
-    // training, from the method tested.
-    const bool debug = fVerboseLevel >= TRestLogManager::REST_Verbose_Level::REST_Debug;
-    auto signalTree = MakeTree("Signal", fObservables, signalValues);
-    auto backgroundTree = MakeTree("Background", fObservables, backgroundValues);
-    WeightsDirectory weightsDirectory;
-    TMemFile output(("TMVA_" + fName + ".root").c_str(), "RECREATE");
-    // The factory (its methods) destroyed before the loader
-    TMVA::DataLoader loader(fName.c_str());
-    TMVA::Factory factory(fName.c_str(), &output,
-                          std::string(debug ? "!V:!Silent" : "!V:Silent") +
-                              ":!Color:!DrawProgressBar:ModelPersistence=False:AnalysisType=Classification");
-    for (const auto& observable : fObservables) loader.AddVariable(observable.c_str());
-    loader.AddSignalTree(signalTree.get(), 1.0);
-    loader.AddBackgroundTree(backgroundTree.get(), 1.0);
-    loader.PrepareTrainingAndTestTree(TCut(""), TCut(""), fSplitOptions.c_str());
-    TMVA::MethodBase* method =
-        factory.BookMethod(&loader, fMethod.c_str(), fMethod.c_str(), fOptions.c_str());
-    if (!method) throw std::runtime_error(context + ": the method " + fMethod + " cannot be booked");
-    MethodWeightFileDirectory::Set(*method, weightsDirectory.GetPath());
-    factory.TrainAllMethods();
-    if (method != factory.GetMethod(fName.c_str(), fMethod.c_str())) {
-        throw std::runtime_error(context + ": the method " + fMethod + " was not trained");
+    // A method, or a method per fold: trained with the other folds, tested with its fold
+    TrainingSetup setup;
+    setup.name = fName;
+    setup.method = fMethod;
+    setup.options = fOptions;
+    setup.splitOptions = fSplitOptions;
+    setup.context = context;
+    setup.observables = fObservables;
+    setup.debug = fVerboseLevel >= TRestLogManager::REST_Verbose_Level::REST_Debug;
+    std::vector<TrainedMethod> methods;
+    if (fFolds == 1) {
+        methods.push_back(TrainMethod(setup, signal, background, nullptr, nullptr));
+    } else {
+        for (int fold = 0; fold < fFolds; fold++) {
+            const Sample signalTrain = FoldEntries(signal, fold, false);
+            const Sample backgroundTrain = FoldEntries(background, fold, false);
+            const Sample signalTest = FoldEntries(signal, fold, true);
+            const Sample backgroundTest = FoldEntries(background, fold, true);
+            for (const auto* sample : {&signalTrain, &backgroundTrain, &signalTest, &backgroundTest}) {
+                if (sample->Size() == 0) {
+                    throw std::runtime_error(context + ": fold " + std::to_string(fold) +
+                                             " without training or test entries of the signal or the "
+                                             "background");
+                }
+            }
+            RESTInfo << context << ": fold " << fold << ", training with " << signalTrain.Size()
+                     << " signal and " << backgroundTrain.Size() << " background entries, test with "
+                     << signalTest.Size() << " and " << backgroundTest.Size() << RESTendl;
+            setup.name = fName + "_fold" + std::to_string(fold);
+            methods.push_back(TrainMethod(setup, signalTrain, backgroundTrain, &signalTest, &backgroundTest));
+        }
     }
-    auto* bdt = dynamic_cast<TMVA::MethodBDT*>(method);
-    fVariableImportance = bdt ? bdt->GetVariableImportance() : std::vector<double>{};
-    method->WriteStateToFile();
-    std::ifstream weightFile(method->GetWeightFileName().Data());
-    std::stringstream weights;
-    weights << weightFile.rdbuf();
-    fWeights = weights.str();
-    if (fWeights.empty()) {
-        throw std::runtime_error(context + ": no weight file " +
-                                 std::string(method->GetWeightFileName().Data()));
-    }
-    factory.TestAllMethods();
-    factory.EvaluateAllMethods();
 
-    // ROC curve and score distributions
-    fROCIntegral = factory.GetROCIntegral(&loader, fMethod.c_str());
-    fROC.reset(factory.GetROCCurve(&loader, fMethod.c_str()));
-    if (fROC) fROC->SetName("roc");
-    const int signalClass = loader.GetDataSetInfo().GetClassInfo("Signal")->GetNumber();
-    const auto test = ReadScores(output.Get<TTree>((fName + "/TestTree").c_str()), fMethod, signalClass);
-    const auto train = ReadScores(output.Get<TTree>((fName + "/TrainTree").c_str()), fMethod, signalClass);
+    // The weights, the mean importance and the scores of all the folds together
+    fWeights.clear();
+    fVariableImportance.assign(fObservables.size(), 0);
+    std::pair<std::vector<double>, std::vector<double>> test, train;
+    for (const auto& method : methods) {
+        fWeights.push_back(method.weights);
+        if (method.importance.size() != fObservables.size()) {
+            fVariableImportance.clear();
+        } else if (!fVariableImportance.empty()) {
+            for (size_t i = 0; i < fObservables.size(); i++)
+                fVariableImportance[i] += method.importance[i] / methods.size();
+        }
+        test.first.insert(test.first.end(), method.test.first.begin(), method.test.first.end());
+        test.second.insert(test.second.end(), method.test.second.begin(), method.test.second.end());
+        train.first.insert(train.first.end(), method.train.first.begin(), method.train.first.end());
+        train.second.insert(train.second.end(), method.train.second.begin(), method.train.second.end());
+    }
+
+    // ROC curve of the test samples (the integral with the points of TMVA::Factory::GetROCIntegral)
+    TMVA::ROCCurve roc(AsFloat(test.first), AsFloat(test.second));
+    fROCIntegral = roc.GetROCIntegral(TMVA::gConfig().fVariablePlotting.fNbinsXOfROCCurve + 1);
+    fROC.reset(static_cast<TGraph*>(roc.GetROCCurve()->Clone("roc")));
     // The same range for the four distributions (as kScoreNames)
     const std::vector<const std::vector<double>*> samples = {&test.first, &test.second, &train.first,
                                                              &train.second};
@@ -445,46 +597,58 @@ void TRestDataSetTMVA::ReadObjects(TDirectory* directory) {
 void TRestDataSetTMVA::Apply(TRestDataSet& dataSet) const {
     const std::string context = "TRestDataSetTMVA '" + fName + "'";
     if (fWeights.empty()) throw std::runtime_error(context + ": no weights (not trained)");
+    if (fWeights.size() != static_cast<size_t>(fFolds)) {
+        throw std::runtime_error(context + ": " + std::to_string(fWeights.size()) + " weights for " +
+                                 std::to_string(fFolds) + " folds");
+    }
 
-    // A reader per slot of the data frame (TMVA::Reader is not thread safe), with the values of its entry
+    // Per slot of the data frame (TMVA::Reader is not thread safe), a reader per fold, all with the values
+    // of the entry
     struct SlotReader {
-        std::unique_ptr<TMVA::Reader> reader;
+        std::vector<std::unique_ptr<TMVA::Reader>> readers;
+        std::vector<TMVA::MethodBase*> methods;
         std::vector<float> values;
-        TMVA::MethodBase* method = nullptr;
     };
     const unsigned nSlots = std::max(1u, ROOT::GetThreadPoolSize());
     const bool debug = fVerboseLevel >= TRestLogManager::REST_Verbose_Level::REST_Debug;
     const auto methodType = TMVA::Types::Instance().GetMethodType(fMethod.c_str());
     auto readers = std::make_shared<std::vector<SlotReader>>(nSlots);
     for (auto& slot : *readers) {
-        slot.reader = std::make_unique<TMVA::Reader>(debug ? "!Color:!Silent" : "!Color:Silent");
         slot.values.resize(fObservables.size());
-        for (size_t i = 0; i < fObservables.size(); i++)
-            slot.reader->AddVariable(fObservables[i].c_str(), &slot.values[i]);
-        slot.method = dynamic_cast<TMVA::MethodBase*>(slot.reader->BookMVA(methodType, fWeights.c_str()));
-        if (!slot.method)
-            throw std::runtime_error(context + ": the weights of " + fMethod + " cannot be read");
+        for (const auto& weights : fWeights) {
+            auto reader = std::make_unique<TMVA::Reader>(debug ? "!Color:!Silent" : "!Color:Silent");
+            for (size_t i = 0; i < fObservables.size(); i++)
+                reader->AddVariable(fObservables[i].c_str(), &slot.values[i]);
+            auto* method = dynamic_cast<TMVA::MethodBase*>(reader->BookMVA(methodType, weights.c_str()));
+            if (!method) {
+                throw std::runtime_error(context + ": the weights of " + fMethod + " cannot be read");
+            }
+            slot.readers.push_back(std::move(reader));
+            slot.methods.push_back(method);
+        }
     }
 
-    // The observables in a vector (hidden column), then the score
+    // The observables in a vector and the fold (hidden columns), then the score
     ROOT::RDF::RNode frame = dataSet.GetDataFrame();
     std::string inputs = "ROOT::RVecD{";
     for (size_t i = 0; i < fObservables.size(); i++)
         inputs += (i ? ", " : "") + std::string("static_cast<double>(") + fObservables[i] + ")";
     inputs += "}";
     const std::string inputColumn = fName + "_inputs";
+    const std::string foldColumn = fName + "_fold";
     frame = DefineColumn(frame, inputColumn, inputs);
+    frame = DefineColumn(frame, foldColumn, GetFoldExpression());
     // An entry with an observable not finite or out of its range gets a NaN score (never selected)
-    auto score = [readers, ranges = GetObservableRanges()](unsigned slot,
-                                                           const ROOT::RVecD& values) -> double {
+    auto score = [readers, ranges = GetObservableRanges()](unsigned slot, const ROOT::RVecD& values,
+                                                           int fold) -> double {
         if (!InRanges(values, ranges)) return std::numeric_limits<double>::quiet_NaN();
         auto& reader = (*readers)[slot];
         for (size_t i = 0; i < reader.values.size(); i++) reader.values[i] = values[i];
-        return reader.reader->EvaluateMVA(reader.method);
+        return reader.readers[fold]->EvaluateMVA(reader.methods[fold]);
     };
     const std::string column = GetColumn();
-    frame = frame.HasColumn(column) ? frame.RedefineSlot(column, score, {inputColumn})
-                                    : frame.DefineSlot(column, score, {inputColumn});
+    frame = frame.HasColumn(column) ? frame.RedefineSlot(column, score, {inputColumn, foldColumn})
+                                    : frame.DefineSlot(column, score, {inputColumn, foldColumn});
     dataSet.SetDataFrame(frame, {column});
 }
 

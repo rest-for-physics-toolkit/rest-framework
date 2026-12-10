@@ -617,7 +617,8 @@ options: "!H:!V:NTrees=20:MaxDepth=2"
     EXPECT_GT(tmva.fROCIntegral, 0.9);
     EXPECT_LE(tmva.fROCIntegral, 1);
     EXPECT_GT(tmva.fSeparation, 0.3);
-    EXPECT_FALSE(tmva.fWeights.empty());
+    ASSERT_EQ(tmva.fWeights.size(), 1u);
+    EXPECT_FALSE(tmva.fWeights[0].empty());
     ASSERT_EQ(tmva.fVariableSeparation.size(), 2u);
     for (double separation : tmva.fVariableSeparation) EXPECT_GT(separation, 0.1);
     // The importance of each observable, of the trained trees (finite, its sum 1; it was NaN when taken from
@@ -725,6 +726,57 @@ options: "!H:!V:NTrees=20:MaxDepth=2"
     EXPECT_LT(outOfRange, 170u);
 }
 
+TEST(DataSetTMVA, Folds) {
+    // Two folds of eventID (0..399): the method of fold 0 trained with the odd entries scores the even
+    // ones, that of fold 1 trained with the even entries the odd ones
+    const fs::path directory = TestDirectory();
+    const std::string signalPath =
+        WriteDataSet(directory / "Dataset_SignalFolds.root", GaussianSample(1, 400, 41));
+    const std::string backgroundPath =
+        WriteDataSet(directory / "Dataset_BackgroundFolds.root", GaussianSample(-1, 400, 42));
+
+    YAML::Node config = YAML::Load(R"(
+class: TRestDataSetTMVA
+verbose: warning
+observables: [x, y]
+method: BDT
+options: "!H:!V:NTrees=20:MaxDepth=2"
+folds: 2
+)");
+    config["backgroundFileName"] = backgroundPath;
+    TRestDataSetTMVA tmva("tmva", config);
+    EXPECT_EQ(tmva.fFoldColumn, "eventID");
+    TRestDataSet signal(signalPath);
+    tmva.ObtainParameters(signal, nullptr);
+    ASSERT_EQ(tmva.fWeights.size(), 2u);
+    EXPECT_NE(tmva.fWeights[0], tmva.fWeights[1]);
+    // The test samples of both folds together: all the entries, each scored by the method that did not see it
+    EXPECT_GT(tmva.fROCIntegral, 0.9);
+    EXPECT_LE(tmva.fROCIntegral, 1);
+    ASSERT_EQ(tmva.fVariableImportance.size(), 2u);
+    double importanceSum = 0;
+    for (double importance : tmva.fVariableImportance) importanceSum += importance;
+    EXPECT_NEAR(importanceSum, 1, 1e-9);
+
+    tmva.Apply(signal);
+    const auto scores = Values(signal, "tmva_score");
+    ASSERT_EQ(scores.size(), 400u);
+
+    // Each fold scored by its own method: the same scores as a single method with its weights
+    for (int fold = 0; fold < 2; fold++) {
+        YAML::Node single = YAML::Clone(config);
+        single.remove("folds");
+        TRestDataSetTMVA method("tmva", single);
+        method.fWeights = {tmva.fWeights[fold]};
+        TRestDataSet dataSet(signalPath);
+        method.Apply(dataSet);
+        const auto foldScores = Values(dataSet, "tmva_score");
+        ASSERT_EQ(foldScores.size(), 400u);
+        for (size_t entry = fold; entry < scores.size(); entry += 2)
+            EXPECT_DOUBLE_EQ(scores[entry], foldScores[entry]) << "eventID " << entry;
+    }
+}
+
 TEST(DataSetTMVA, InvalidConfiguration) {
     EXPECT_THROW(TRestDataSetTMVA("tmva", YAML::Load("{backgroundFileName: b.root}")), std::runtime_error);
     EXPECT_THROW(TRestDataSetTMVA("tmva", YAML::Load("{observables: [x]}")), std::runtime_error);
@@ -735,10 +787,21 @@ TEST(DataSetTMVA, InvalidConfiguration) {
     EXPECT_THROW(TRestDataSetTMVA("tmva", YAML::Load("{observables: [x], backgroundFileName: b.root, "
                                                      "ranges: {x: [1, 1]}}")),
                  std::runtime_error);
+    // No fold, or folds without a column
+    EXPECT_THROW(TRestDataSetTMVA("tmva", YAML::Load("{observables: [x], backgroundFileName: b.root, "
+                                                     "folds: 0}")),
+                 std::runtime_error);
+    EXPECT_THROW(TRestDataSetTMVA("tmva", YAML::Load("{observables: [x], backgroundFileName: b.root, "
+                                                     "folds: 2, foldColumn: ''}")),
+                 std::runtime_error);
 
     // Apply without training
     TRestDataSetTMVA tmva("tmva", YAML::Load("{observables: [x], backgroundFileName: b.root}"));
     const std::string path = WriteDataSet(TestDirectory() / "Dataset.root", {{"x", {1, 2}}});
     TRestDataSet dataSet(path);
     EXPECT_THROW(tmva.Apply(dataSet), std::runtime_error);
+    // Weights of one method for two folds
+    TRestDataSetTMVA folds("tmva", YAML::Load("{observables: [x], backgroundFileName: b.root, folds: 2}"));
+    folds.fWeights = {"<MethodSetup/>"};
+    EXPECT_THROW(folds.Apply(dataSet), std::runtime_error);
 }

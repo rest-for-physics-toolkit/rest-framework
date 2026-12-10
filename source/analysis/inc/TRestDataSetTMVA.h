@@ -29,8 +29,8 @@ class TRestDataSetTMVA : public TRestDataSetProcess {
 
    protected:
     /// \brief Trains the method with the reference (signal, with `cuts`) and the background dataset (with
-    /// `backgroundCuts`), split in training and test samples (`splitOptions`): the weights and the results
-    /// of the evaluation on the test sample
+    /// `backgroundCuts`), split in training and test samples (`splitOptions`), or a method per fold
+    /// (`folds`): the weights and the results of the evaluation on the test samples
     void ComputeParameters(const TRestDataSet& reference, ROOT::RDF::RNode frame) override;
     /// \brief Reads the ROC curve and the score distributions
     void ReadObjects(TDirectory* directory) override;
@@ -51,10 +51,15 @@ class TRestDataSetTMVA : public TRestDataSetProcess {
     std::string fOptions = "";
     /// Split of the samples in training and test events (options of PrepareTrainingAndTestTree)
     std::string fSplitOptions = "SplitMode=Random:NormMode=NumEvents:!V";
+    /// Number of folds: 1, a method trained with a split of the samples (`splitOptions`); N >= 2, a method
+    /// per fold k, trained with the entries of the other folds and scoring those of fold k
+    int fFolds = 1;
+    /// Integer column whose value modulo `folds` is the fold of an entry
+    std::string fFoldColumn = "eventID";
 
-    /// Result: weights of the trained method (TMVA XML)
-    std::string fWeights = "";
-    /// Result: area under the ROC curve (test sample)
+    /// Result: weights of the trained methods (TMVA XML), one per fold
+    std::vector<std::string> fWeights = {};
+    /// Result: area under the ROC curve (test samples)
     double fROCIntegral = 0;
     /// Result: separation of the score between signal and background (test sample)
     double fSeparation = 0;
@@ -64,7 +69,7 @@ class TRestDataSetTMVA : public TRestDataSetProcess {
     double fKSBackground = 0;
     /// Result: separation of each observable between signal and background
     std::vector<double> fVariableSeparation = {};
-    /// Result: importance of each observable in the BDT (empty for other methods)
+    /// Result: importance of each observable in the BDT, mean of the folds (empty for other methods)
     std::vector<double> fVariableImportance = {};
 
     TRestDataSetTMVA();
@@ -74,13 +79,16 @@ class TRestDataSetTMVA : public TRestDataSetProcess {
 
     std::string GetClassName() const override { return "TRestDataSetTMVA"; }
     /// \brief Reads the fields; throws without observables, without backgroundFileName, with an unknown
-    /// method, or with a range of an observable not in `observables` or with min >= max
+    /// method, with a range of an observable not in `observables` or with min >= max, with folds < 1, or
+    /// with folds > 1 and no foldColumn
     void LoadConfig() override;
 
     /// \brief The range of each observable, in the order of `observables` (-inf, inf without range)
     std::vector<std::pair<double, double>> GetObservableRanges() const;
+    /// \brief Expression of the fold of an entry, from 0 to folds - 1 ("0" with a single fold)
+    std::string GetFoldExpression() const;
 
-    /// \brief Adds the column GetColumn() with the score of the method for each entry
+    /// \brief Adds the column GetColumn() with the score of the method of its fold for each entry
     void Apply(TRestDataSet& dataSet) const override;
     /// \brief Writes the ROC curve (roc) and the score distributions
     void WriteObjects(TDirectory* directory) const override;
