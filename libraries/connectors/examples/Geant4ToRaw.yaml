@@ -61,6 +61,8 @@ manager:
       class: "TRestDetectorHitsDriftProcess"
       fluctuations: "fano"
       maxHits: 1000
+      # transSpread: 0.2 mm  # constant spreads added to the diffusion (e.g. avalanche, electronics)
+      # longSpread: 0.1 mm
       seed: 1
     hitsSmearing:
       class: "TRestDetectorHitsSmearingProcess"

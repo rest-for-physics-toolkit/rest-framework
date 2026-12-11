@@ -1003,7 +1003,9 @@ The [detector library](../libraries/detector/README.md) describes the detector:
   (`charge`, `light` or `wls`), so a scintillator, its fibres and a gas need no names unless two media have
   the same key.
   The drift is only in the processes of the charge: `TRestDetectorHitsDriftProcess` (simulation: the
-  electrons on the readout plane at their arrival time) and `TRestDetectorHitsTimeProjectionProcess`
+  electrons on the readout plane at their arrival time; `transSpread` and `longSpread` add constant
+  gaussian spreads, in mm, to the diffusion of the medium, for widths that do not depend on the drift
+  distance) and `TRestDetectorHitsTimeProjectionProcess`
   (data: the coordinate along the drift from the time, after `TRestDetectorSignalToHitsProcess`).
   `TRestDetectorHitsToSignalProcess` and `TRestDetectorSignalToHitsProcess` are generic (channel, energy and
   time), the same for charge and light.

@@ -6,6 +6,11 @@ releases); the notes of the GitHub release list its pull requests.
 
 ## Unreleased
 
+- TRestDetectorHitsDriftProcess `transSpread` and `longSpread` (mm, 0 by default): constant gaussian spreads
+  of each diffused electron along the readout plane and along the drift (in its arrival time), added to the
+  diffusion of the medium (sigma^2 = spread^2 + D^2 * distance). IAXO-D1: with the diffusion alone tuned to
+  the mean widths of a 55Fe calibration, the simulated widths were spread too much (narrow events too
+  narrow), and the log odds selected 75 % of the simulated 55Fe instead of 81 %.
 - TRestDetectorReadout: the channels of positions (GetChannelFromPosition, GetPixelPosition) searched in
   the geometry without the lock of the geometries (LocateNode: the search of TGeoManager::FindNode reading
   only the geometry, the scratch of the voxel finders per thread, the assemblies entered by their nodes),

@@ -58,6 +58,16 @@ class TRestDetectorHitsDriftProcess : public TRestEventProcess {
     /// time (no electrons nor diffusion; the fluctuation of its charge and the mean attachment are kept)
     bool fDiffusion = true;
 
+    /// Constant gaussian spread (mm, sigma) of each diffused electron along the readout plane, added to the
+    /// transversal diffusion (sigma^2 = transSpread^2 + transDiff^2 * distance): a width that does not
+    /// depend on the drift distance (e.g. spread of the avalanche). 0: none
+    TRestWithUnits fTransSpread = 0;
+
+    /// Constant gaussian spread (mm, sigma) of each diffused electron along the drift, in its arrival time
+    /// (spread / drift velocity), added to the longitudinal diffusion: e.g. the spread of the times of the
+    /// electronics, independent of the drift distance. 0: none
+    TRestWithUnits fLongSpread = 0;
+
     /// Seed of the random generator (0: random seed). Otherwise the generator is re-seeded at each event
     /// with TRestEvent::EventSeed (seed, process name, event and subevent IDs): independent of the threads.
     unsigned long fSeed = 0;
@@ -83,8 +93,9 @@ class TRestDetectorHitsDriftProcess : public TRestEventProcess {
     void LoadConfig() override;
     /// \brief Gets the readout and the charge response of the medium (wValue > 0, and fanoFactor > 0 with
     /// fano fluctuations) and either reads the drift response of responseFile or needs a drift velocity of
-    /// the medium and writes the transport used to the metadata. Throws if one of them is missing, or with
-    /// responseFile and diffusion false.
+    /// the medium and writes the transport used to the metadata. Throws if one of them is missing, with
+    /// responseFile and diffusion false, or with a negative spread or a spread without the gaussian
+    /// diffusion (responseFile or diffusion false).
     void InitProcess() override;
     /// \brief Converts the hits into drifted electrons (see the class description).
     /// \return false if no electron survives.

@@ -37,6 +37,13 @@
 /// volume are those of the response (its grid and its field map). `diffusion: false` is not available with a
 /// response.
 ///
+/// `transSpread` and `longSpread` (mm, sigma; 0 by default) add to each diffused electron a gaussian spread
+/// that does not depend on the drift distance, along the readout plane and along the drift (in the arrival
+/// time, spread / drift velocity): the widths of the events are sigma^2 = spread^2 + D^2 * distance (e.g.
+/// the spread of the avalanche and that of the times of the electronics, to tune a simulation to the
+/// widths of the data at every drift distance). Only with the gaussian diffusion (not with responseFile nor
+/// diffusion false).
+///
 /// Differences with legacy: the attachment is exp(-attachment * distance) with attachment in 1/cm (as
 /// Garfield), the gas parameters come from the medium instead of the process, there are no veto planes
 /// (veto hits are split beforehand) and there is no microscopic Garfield drift: in a uniform field it uses
@@ -44,7 +51,8 @@
 ///
 /// Parameters: readout (empty: the data readout of the TRestDetectorReadoutManager), medium (empty:
 /// the only one with `charge`), fluctuations ("fano", "poisson" or "none"), maxHits (1000, 0: no
-/// limit), diffusion (true), responseFile (empty: the uniform drift field of the medium), seed (0: random
+/// limit), diffusion (true), responseFile (empty: the uniform drift field of the medium), transSpread and
+/// longSpread (0 mm), seed (0: random
 /// seed; otherwise the generator is re-seeded at each event from the seed, the process name and the event
 /// and subevent IDs, TRestEvent::EventSeed, so the result does not depend on the number of threads).
 ///
@@ -53,6 +61,8 @@
 ///    hitsDrift:
 ///      class: "TRestDetectorHitsDriftProcess"
 ///      maxHits: 1000
+///      transSpread: 0.2 mm   # optional constant spreads
+///      longSpread: 0.1 mm
 ///
 /// In a field map:
 ///
@@ -86,6 +96,8 @@ static const bool TRestDetectorHitsDriftProcess_FieldsRegistered = []() {
     reg.RegisterField<P>("maxHits", &P::fMaxHits);
     reg.RegisterField<P>("responseFile", &P::fResponseFile);
     reg.RegisterField<P>("diffusion", &P::fDiffusion);
+    reg.RegisterField<P>("transSpread", &P::fTransSpread);
+    reg.RegisterField<P>("longSpread", &P::fLongSpread);
     reg.RegisterField<P>("seed", &P::fSeed);
     reg.RegisterField<P>("longDiff", &P::fLongitudinalDiffusion);
     reg.RegisterField<P>("transDiff", &P::fTransversalDiffusion);
@@ -154,6 +166,12 @@ void TRestDetectorHitsDriftProcess::InitProcess() {
                                  medium->GetName() + "'");
     }
     fMediumName = medium->GetName();
+    if (fTransSpread < 0 || fLongSpread < 0)
+        throw std::runtime_error(user + ": transSpread and longSpread must be >= 0");
+    if ((fTransSpread > 0 || fLongSpread > 0) && (!fResponseFile.empty() || !fDiffusion)) {
+        throw std::runtime_error(user + ": transSpread and longSpread need the gaussian diffusion (no " +
+                                 "responseFile, diffusion true)");
+    }
     // Seed 0: random seed. Otherwise re-seeded at each event in ProcessEvent
     fRandom.SetSeed(fSeed);
 
@@ -258,6 +276,8 @@ bool TRestDetectorHitsDriftProcess::ProcessEvent(const TRestEvent& input, TRestE
             }
             continue;
         }
+        // Axes of the readout plane for the constant transversal spread
+        const auto [u, v] = TRestDetectorDriftResponse::PlaneAxes(normal);
         for (long e = 0; e < nElectrons; e++) {
             XYZVector electron = position;
             if (!TRestDetectorChargeResponse::DiffuseElectron(electron, normal, distance,
@@ -265,10 +285,18 @@ bool TRestDetectorHitsDriftProcess::ProcessEvent(const TRestEvent& input, TRestE
                                                               fAttachment, fRandom)) {
                 continue;
             }
+            // Constant spreads (no draws without them: the same electrons as before); one draw per statement
+            if (fTransSpread > 0) {
+                const double du = fRandom.Gaus(0, fTransSpread);
+                const double dv = fRandom.Gaus(0, fTransSpread);
+                electron += du * u + dv * v;
+            }
+            double timeSpread = 0;
+            if (fLongSpread > 0) timeSpread = fRandom.Gaus(0, fLongSpread) / fDriftVelocity;
             // Kept between the readout plane and the cathode, then collected on the readout plane
             double diffusedDistance = std::max(0.0, fReadout->GetDistanceToReadout(electron));
             if (hasCathode) diffusedDistance = std::min(diffusedDistance, maxDistance);
-            const double arrival = inputEvent->GetTime(n) + diffusedDistance / fDriftVelocity;
+            const double arrival = inputEvent->GetTime(n) + diffusedDistance / fDriftVelocity + timeSpread;
             outputEvent->AddHit(fReadout->ProjectToReadout(electron), electronEnergy, arrival,
                                 inputEvent->GetType(n), inputEvent->GetParticleID(n));
         }

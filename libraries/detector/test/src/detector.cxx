@@ -1127,6 +1127,42 @@ TEST(DetectorHitsDriftProcess, DiffusionIsSeeded) {
     EXPECT_THROW(fano.Initialize(), std::runtime_error);
     TRestDetectorHitsDriftProcess noManager("drift", YAML::Load("{}"));
     EXPECT_THROW(noManager.Initialize(), std::runtime_error);
+
+    // Constant spreads without diffusion of the medium: gaussian widths transSpread on the readout plane
+    // and longSpread / driftVelocity in the arrival time, around the hit below 30 mm at 3 us
+    auto still = MakeDetector(kChargeNoDiffusion);
+    TRestDetectorHitsDriftProcess spread(
+        "drift", YAML::Load("{fluctuations: none, maxHits: 0, transSpread: 0.5 mm, longSpread: 2 mm, "
+                            "seed: 5}"));
+    spread.SetManager(still.manager.get());
+    spread.Initialize();
+    EXPECT_DOUBLE_EQ(spread.fTransSpread, 0.5);
+    TRestDetectorHitsEvent big, spreadOutput;
+    big.AddHit(0, 0, 30, 100);
+    ASSERT_TRUE(spread.ProcessEvent(big, spreadOutput));
+    double sumX2 = 0, sumY2 = 0, sumT = 0, sumT2 = 0;
+    const size_t nHits = spreadOutput.GetNumberOfHits();
+    for (size_t n = 0; n < nHits; n++) {
+        EXPECT_NEAR(spreadOutput.GetZ(n), 0, 1e-5);
+        sumX2 += spreadOutput.GetX(n) * spreadOutput.GetX(n);
+        sumY2 += spreadOutput.GetY(n) * spreadOutput.GetY(n);
+        sumT += spreadOutput.GetTime(n);
+        sumT2 += (spreadOutput.GetTime(n) - 3) * (spreadOutput.GetTime(n) - 3);
+    }
+    ASSERT_GT(nHits, 3000u);
+    EXPECT_NEAR(std::sqrt(sumX2 / nHits), 0.5, 0.03);
+    EXPECT_NEAR(std::sqrt(sumY2 / nHits), 0.5, 0.03);
+    EXPECT_NEAR(sumT / nHits, 3, 0.01);
+    EXPECT_NEAR(std::sqrt(sumT2 / nHits), 0.2, 0.012);
+
+    // Spreads: >= 0 and only with the gaussian diffusion
+    TRestDetectorHitsDriftProcess negative("drift", YAML::Load("{transSpread: -1}"));
+    negative.SetManager(still.manager.get());
+    EXPECT_THROW(negative.Initialize(), std::runtime_error);
+    TRestDetectorHitsDriftProcess projectedSpread("drift",
+                                                  YAML::Load("{diffusion: false, longSpread: 0.1 mm}"));
+    projectedSpread.SetManager(still.manager.get());
+    EXPECT_THROW(projectedSpread.Initialize(), std::runtime_error);
 }
 
 namespace {
