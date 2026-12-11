@@ -28,6 +28,11 @@ releases); the notes of the GitHub release list its pull requests.
   signal of a channel is searched (the whole signal by default); the correction is applied to all the bins.
   IAXO-D1 LSC data: the first bin of the FEMDAQ files far from the baseline in every channel, so no chip was
   corrected.
+- TRestDataSetSignalSelection `folds`, `foldColumn`: with the folds of the TRestDataSetTMVA of a score, a
+  range per fold holding the quantiles of the reference entries of that fold (results `ranges`,
+  `efficiencies`), each entry selected with the range of its fold: the same efficiency in every fold (the
+  methods of the folds score on slightly different scales; IAXO-D1: 79.6 vs 80.2 % at the 55Fe peak with
+  one range).
 - TRestDataSetTMVA `folds` (cross-training): with N >= 2, a method per fold of an integer column
   (`foldColumn`, eventID by default) modulo N, trained with the entries of the other folds, scores the entries
   of its fold; with 2 folds, the method trained with the even events scores the odd ones and the other way

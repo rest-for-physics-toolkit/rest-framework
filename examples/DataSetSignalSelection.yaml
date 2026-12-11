@@ -7,6 +7,8 @@
 # selectedEntries). The reference is the calibration processed by DataSetTMVA.yaml
 # (restManager --c examples/DataSetTMVA.yaml --i Dataset_Calibration_Calibrated.root).
 # The same selection with the log odds of DataSetLogOdds.yaml: DataSetLogOddsSelection.yaml.
+# folds: 2, the folds of DataSetTMVA.yaml (two BDTs, of the even and of the odd eventIDs): a range of the
+# score per fold, each holding 80% of the calibration entries of its fold.
 
 manager:
   class: "TRestManager"
@@ -39,3 +41,4 @@ manager:
       applyCuts: true
       observable: "bdt_score"
       quantiles: [0.2, 1]
+      folds: 2  # foldColumn eventID, as DataSetTMVA.yaml

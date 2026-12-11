@@ -50,7 +50,10 @@ use them, and the dataset processes built on them. It depends on `RestCore` and 
   `applyCuts: true` or when it is the reference itself (by default a background is selected in the whole
   readout and at any energy). `selectionCuts` are cuts of the selection itself (e.g. a hard cut on an
   observable instead of a term of the log odds): applied to the dataset processed, and the reference
-  entries failing them count as rejected, so the efficiency includes them.
+  entries failing them count as rejected, so the efficiency includes them. With the `folds` of the
+  `TRestDataSetTMVA` of a score (`folds`, `foldColumn`), a range per fold (results `ranges`,
+  `efficiencies`): each entry is selected with the range of its fold, the same efficiency in every fold
+  (the methods of the folds may score on slightly different scales).
 - `TRestDataSetCombine`: adds the columns of another dataset of the same events (`combineFileName`, e.g.
   the vetoes analysed apart, to the dataset of the Micromegas), matched by run, eventID and subEventID; the
   entries without match are kept with default values and `<name>_matched` 0 (`keepUnmatched`, true by

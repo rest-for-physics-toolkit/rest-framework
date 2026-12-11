@@ -30,22 +30,36 @@ class TRestDataSetSignalSelection : public TRestDataSetProcess {
     /// Names of the TRestCut of the manager that are part of the selection: applied to the dataset processed,
     /// and the reference entries not passing them count as out of the range (in the efficiency)
     std::vector<std::string> fSelectionCuts = {};
+    /// Number of folds (foldColumn modulo folds, as TRestDataSetTMVA): with folds > 1, a range per fold, each
+    /// one holding the quantiles of the reference entries of its fold (the same efficiency in every fold)
+    int fFolds = 1;
+    /// Integer column of the folds (with folds > 1)
+    std::string fFoldColumn = "eventID";
 
     /// Result: range of the observable [min, max] between the quantiles (-inf, inf: no limit)
     std::pair<double, double> fRange = {0, 0};
-    /// Result: fraction of the reference in the range (the signal efficiency)
+    /// Result: fraction of the reference in the range (the signal efficiency; with folds, in the range of the
+    /// fold of each entry)
     double fEfficiency = 0;
+    /// Result with folds > 1: the range of each fold (fRange is then the lowest min and the highest max)
+    std::vector<std::pair<double, double>> fRanges = {};
+    /// Result with folds > 1: the fraction of the reference entries of each fold in its range
+    std::vector<double> fEfficiencies = {};
 
     TRestDataSetSignalSelection();
     /// \brief Process read from its YAML section (LoadConfig)
     TRestDataSetSignalSelection(const std::string& instanceName, const YAML::Node& node);
 
     std::string GetClassName() const override { return "TRestDataSetSignalSelection"; }
-    /// \brief Reads the fields; throws without observable or with quantiles out of 0 <= lower < upper <= 1
+    /// \brief Reads the fields; throws without observable, with quantiles out of 0 <= lower < upper <= 1,
+    /// with folds < 1 or with folds > 1 and no foldColumn
     void LoadConfig() override;
 
-    /// \brief Keeps the entries of the dataset with the observable in the range that pass the selection
-    /// cuts and, with applyCuts or when the reference is the dataset itself, the cuts (filters)
+    /// \brief Expression of the fold of an entry, foldColumn modulo folds (non-negative); "0" with one fold
+    std::string GetFoldExpression() const;
+
+    /// \brief Keeps the entries of the dataset with the observable in the range (of their fold) that pass the
+    /// selection cuts and, with applyCuts or when the reference is the dataset itself, the cuts (filters)
     void Apply(TRestDataSet& dataSet) const override;
 };
 

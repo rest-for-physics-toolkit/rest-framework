@@ -559,6 +559,57 @@ TEST(DataSetSignalSelection, SelectionCuts) {
     EXPECT_THROW(missing.ObtainParameters(dataSet, &manager), std::runtime_error);
 }
 
+TEST(DataSetSignalSelection, RangePerFold) {
+    // eventID = 0..199 (the entry), x = eventID / 2 for the even events and 1000 + eventID / 2 for the odd
+    // ones (e.g. the scores of two methods of TRestDataSetTMVA with different scales): with one range the
+    // 80% highest are 40 to 99 and the odd ones (60% and 100% of each fold), with folds: 2 the 80% highest of
+    // each fold, from 20 and from 1020
+    std::vector<double> x;
+    for (int i = 0; i < 200; i++) x.push_back(i / 2 + (i % 2 == 1 ? 1000 : 0));
+    const std::string path = WriteDataSet(TestDirectory() / "Dataset.root", {{"x", x}});
+
+    TRestDataSet single(path);
+    TRestDataSetSignalSelection one("selection",
+                                    YAML::Load("{verbose: warning, observable: x, quantiles: [0.2, 1]}"));
+    one.ObtainParameters(single, nullptr);
+    EXPECT_DOUBLE_EQ(one.fRange.first, 40);
+    EXPECT_TRUE(one.fRanges.empty());
+
+    TRestDataSet dataSet(path);
+    TRestDataSetSignalSelection selection(
+        "selection", YAML::Load("{verbose: warning, observable: x, quantiles: [0.2, 1], folds: 2}"));
+    selection.ObtainParameters(dataSet, nullptr);
+    ASSERT_EQ(selection.fRanges.size(), 2u);
+    EXPECT_DOUBLE_EQ(selection.fRanges[0].first, 20);
+    EXPECT_DOUBLE_EQ(selection.fRanges[1].first, 1020);
+    EXPECT_TRUE(std::isinf(selection.fRanges[1].second));
+    EXPECT_EQ(selection.fEfficiencies, (std::vector<double>{0.8, 0.8}));
+    EXPECT_DOUBLE_EQ(selection.fEfficiency, 0.8);
+    EXPECT_DOUBLE_EQ(selection.fRange.first, 20);  // the lowest min of the folds
+
+    // Each entry selected with the range of its fold: 80 of each fold
+    selection.Apply(dataSet);
+    const auto kept = Values(dataSet, "x");
+    ASSERT_EQ(kept.size(), 160u);
+    EXPECT_EQ(std::count_if(kept.begin(), kept.end(), [](double v) { return v >= 1000; }), 80);
+    for (double value : kept) EXPECT_TRUE(value >= 1020 || (value >= 20 && value < 1000)) << value;
+
+    // The ranges read back from the configuration written (a reference processed by it)
+    TRestDataSetSignalSelection stored("selection", YAML::Clone(selection.GetYAMLNode()));
+    ASSERT_EQ(stored.fRanges.size(), 2u);
+    EXPECT_DOUBLE_EQ(stored.fRanges[1].first, 1020);
+
+    // Errors: folds < 1, folds without foldColumn, an empty fold
+    const std::string noFolds = "{observable: x, folds: 0}";
+    EXPECT_THROW(TRestDataSetSignalSelection("s", YAML::Load(noFolds)), std::runtime_error);
+    const std::string noColumn = "{observable: x, folds: 2, foldColumn: \"\"}";
+    EXPECT_THROW(TRestDataSetSignalSelection("s", YAML::Load(noColumn)), std::runtime_error);
+    TRestDataSet again(path);
+    TRestDataSetSignalSelection empty("selection",
+                                      YAML::Load("{verbose: warning, observable: x, folds: 300}"));
+    EXPECT_THROW(empty.ObtainParameters(again, nullptr), std::runtime_error);
+}
+
 TEST(DataSetSignalSelection, QuantileIntervalOfAnIntegerColumn) {
     // eventID (an int column) = 0..99: from the value at 25% (25) to the value at 75% (74)
     std::vector<double> x(100, 1);
