@@ -28,6 +28,7 @@
 #include <TRestRawSignalEvent.h>
 #include <TRestRawSignalRecoverSaturationProcess.h>
 #include <TRestRawSignalShapingProcess.h>
+#include <TRestRawSignalTimeShiftProcess.h>
 #include <TRestRawZeroSupressionToRawProcess.h>
 #include <TRestRun.h>
 #include <TTree.h>
@@ -629,6 +630,200 @@ TEST(RawCommonNoiseReduction, SignalRange) {
 // ---------------------------------------------------------------------------------------------------------
 // TRestRawSignalTimeShiftProcess
 // ---------------------------------------------------------------------------------------------------------
+
+TEST(RawSignalTimeShift, ShiftsTheBlocks) {
+    // Delayed by one sample the channels 10 to 19, advanced by two the channel 30; 20 not in a block
+    auto metadata =
+        MetadataClassRegistry::Instance().Create("shift", YAML::Load("class: TRestRawSignalTimeShiftProcess\n"
+                                                                     "channels:\n"
+                                                                     "  - channelRange: [[10, 19]]\n"
+                                                                     "    shift: 1\n"
+                                                                     "  - channelRange: [[30, 30]]\n"
+                                                                     "    shift: -2\n"));
+    auto* process = dynamic_cast<TRestRawSignalTimeShiftProcess*>(metadata.get());
+    ASSERT_NE(process, nullptr);
+    ASSERT_EQ(process->fBlocks.size(), 2u);
+    EXPECT_EQ(process->GetShift(10), 1);
+    EXPECT_EQ(process->GetShift(19), 1);
+    EXPECT_EQ(process->GetShift(20), 0);
+    EXPECT_EQ(process->GetShift(30), -2);
+    process->Initialize();
+
+    const std::vector<short> samples = {100, 101, 300, 500, 200, 102};
+    TRestRawSignalEvent input, output;
+    for (const int id : {10, 20, 30}) input.AddSignal(id, samples);
+    ASSERT_TRUE(process->ProcessEvent(input, output));
+    ASSERT_EQ(output.GetNumberOfSignals(), 3);
+    // The samples left empty take the value of the first (delay) or the last (advance) one
+    EXPECT_EQ(output.GetSignal(0).GetData(), (std::vector<short>{100, 100, 101, 300, 500, 200}));
+    EXPECT_EQ(output.GetSignal(1).GetData(), samples);
+    EXPECT_EQ(output.GetSignal(2).GetData(), (std::vector<short>{300, 500, 200, 102, 102, 102}));
+    // The input is not changed; a shift longer than the signal leaves the first value
+    EXPECT_EQ(input.GetSignal(0).GetData(), samples);
+    EXPECT_EQ(TRestRawSignalTimeShiftProcess::Shift(samples, 10), std::vector<short>(6, 100));
+    // Extreme values do not overflow
+    const std::vector<short> extreme = {SHRT_MIN, SHRT_MAX};
+    EXPECT_EQ(TRestRawSignalTimeShiftProcess::Shift(extreme, 1), (std::vector<short>{SHRT_MIN, SHRT_MIN}));
+    TRestRawSignalEvent extremeInput, extremeOutput;
+    extremeInput.AddSignal(10, extreme);
+    ASSERT_TRUE(process->ProcessEvent(extremeInput, extremeOutput));
+    EXPECT_EQ(extremeOutput.GetSignal(0).GetData(), (std::vector<short>{SHRT_MIN, SHRT_MIN}));
+}
+
+TEST(RawSignalTimeShift, Errors) {
+    // A channel in two blocks, an inverted range, a wrong baseline range, an unknown key
+    EXPECT_THROW(
+        MakeProcess<TRestRawSignalTimeShiftProcess>("shift",
+                                                    "channels:\n  - channelRange: [[0, 10]]\n    shift: 1\n"
+                                                    "  - channelRange: [[5, 20]]\n    shift: 2\n"),
+        std::runtime_error);
+    EXPECT_THROW(MakeProcess<TRestRawSignalTimeShiftProcess>(
+                     "shift", "channels:\n  - channelRange: [[10, 0]]\n    shift: 1\n"),
+                 std::runtime_error);
+    EXPECT_THROW(MakeProcess<TRestRawSignalTimeShiftProcess>("shift", "baselineRange: [100, 20]\n"),
+                 std::runtime_error);
+    EXPECT_ANY_THROW(MetadataClassRegistry::Instance().Create(
+        "shift", YAML::Load("class: TRestRawSignalTimeShiftProcess\nchannels:\n  - channelRange: [[0, 1]]\n"
+                            "    shfit: 1\n")));
+}
+
+namespace {
+/// Blocks of four chips: X strips 0-9 and 10-19 (group 0), Y strips 20-29 and 30-39 (group 1)
+const char* kTimeShiftBlocks =
+    "channels:\n"
+    "  - {channelRange: [[0, 9]], group: 0}\n"
+    "  - {channelRange: [[10, 19]], group: 0}\n"
+    "  - {channelRange: [[20, 29]], group: 1}\n"
+    "  - {channelRange: [[30, 39]], group: 1}\n";
+
+/// Alternating baseline 250 (bins 0-99) with a symmetric pulse of height `height` peaking at `peak`
+std::vector<short> PulseAt(int peak, short height) {
+    auto s = Alternating(200, 250);
+    for (int b = peak - 5; b <= peak + 5; b++) {
+        s[b] = static_cast<short>(250 + height - height / 6 * std::abs(b - peak));
+    }
+    return s;
+}
+}  // namespace
+
+TEST(RawSignalTimeShift, TimesOfTheBlocks) {
+    auto process = MakeProcess<TRestRawSignalTimeShiftProcess>(
+        "chipTimeShift",
+        std::string(kTimeShiftBlocks) + "baselineRange: [0, 100]\nobservables: [BlockTimes]\n");
+    ObservableRun obs;
+    obs.Init(*process);
+
+    // Block 0: pulses at 120 (amplitude 600) and 130 (amplitude 200): weighted 122.5; block 2: at 125;
+    // block 1: only noise; block 3: a spike of one sample (not a pulse: fewer than pointsOverThreshold
+    // points); a channel in no block (50) ignored
+    TRestRawSignalEvent input, output;
+    input.AddSignal(1, PulseAt(120, 600));
+    input.AddSignal(2, PulseAt(130, 200));
+    input.AddSignal(11, Alternating(200, 250));
+    input.AddSignal(21, PulseAt(125, 600));
+    auto spike = Alternating(200, 250);
+    spike[190] = 850;
+    input.AddSignal(31, spike);
+    input.AddSignal(50, PulseAt(150, 600));
+    const auto times = process->GetBlockTimes(input);
+    ASSERT_EQ(times.size(), 4u);
+    EXPECT_NEAR(times[0], 122.5, 1e-9);
+    EXPECT_DOUBLE_EQ(times[1], -1);
+    EXPECT_NEAR(times[2], 125, 1e-9);
+    EXPECT_DOUBLE_EQ(times[3], -1);
+    ASSERT_TRUE(process->ProcessEvent(input, output));
+    EXPECT_EQ(obs.Get<std::vector<double>>("chipTimeShift_BlockTimes"), times);
+    // No shifts configured: the signals are not changed
+    EXPECT_EQ(output.GetSignalByID(21).GetData(), PulseAt(125, 600));
+}
+
+TEST(RawSignalTimeShift, FitOfTheOffsets) {
+    // Events of an X chip and a Y chip at random, the chips 1 and 2 one sample early (resolution 0.3); in
+    // one event of five the other Y chip has noise within 100 samples (the mean of a pair would be wrong by
+    // ~0.7 samples, its median is not)
+    TRandom3 random(11);
+    const double offset[4] = {0, -1, -1, 0};
+    std::vector<std::vector<double>> blockTimes;
+    for (int e = 0; e < 4000; e++) {
+        std::vector<double> times(4, -1);
+        const double t0 = random.Uniform(100, 300);
+        const int x = random.Uniform() < 0.5 ? 0 : 1;
+        const int y = random.Uniform() < 0.5 ? 2 : 3;
+        times[x] = t0 + offset[x] + random.Gaus(0, 0.3);
+        times[y] = t0 + offset[y] + random.Gaus(0, 0.3);
+        if (random.Uniform() < 0.2) times[5 - y] = t0 + random.Uniform(-100, 100);
+        blockTimes.push_back(times);
+    }
+    auto process = MakeProcess<TRestRawSignalTimeShiftProcess>("shift", kTimeShiftBlocks);
+    auto blocks = process->fBlocks;
+    EXPECT_EQ(TRestRawSignalTimeShiftProcess::FitOffsets(blockTimes, blocks), 4000);
+    const int shift[4] = {0, 1, 1, 0};
+    for (int b = 0; b < 4; b++) {
+        EXPECT_NEAR(blocks[b].fOffset, offset[b], 0.03) << "block " << b;
+        EXPECT_EQ(blocks[b].fShift, shift[b]) << "block " << b;
+        EXPECT_GT(blocks[b].fEntries, 1500) << "block " << b;
+    }
+    // Blocks of a single group: no pairs, no shifts
+    for (auto& block : blocks) block.fGroup = 0;
+    EXPECT_EQ(TRestRawSignalTimeShiftProcess::FitOffsets(blockTimes, blocks), 0);
+    for (const auto& block : blocks) EXPECT_EQ(block.fShift, 0);
+}
+
+TEST(RawSignalTimeShift, ShiftsMeasuredOnACalibration) {
+    // The output of a calibration: BlockTimes of the process chipTimeShift (events of the chips 0 and 2, 1
+    // and 2, 0 and 3), the chip 1 one sample early; the events with energy < 0 (excluded by shiftsCut)
+    // would give the chip 1 three samples late
+    const auto* test = ::testing::UnitTest::GetInstance()->current_test_info();
+    const std::string path = std::string(TESTS_WORK_DIR) + "/timeshift_" + test->name() + ".root";
+    {
+        TFile file(path.c_str(), "RECREATE");
+        TTree tree("AnalysisTree", "AnalysisTree");
+        std::vector<double> times;
+        double energy = 0;
+        tree.Branch("chipTimeShift_BlockTimes", &times);
+        tree.Branch("energy", &energy);
+        TRandom3 random(5);
+        for (int e = 0; e < 1000; e++) {
+            const double t0 = random.Uniform(100, 300);
+            energy = e % 10 == 0 ? -1 : 1;
+            const double late = energy < 0 ? 3 : -1;
+            const double jitter = random.Gaus(0, 0.2);
+            if (e % 3 == 0) times = {t0, -1, t0 + jitter, -1};
+            if (e % 3 == 1) times = {-1, t0 + late + jitter, t0, -1};
+            if (e % 3 == 2) times = {t0, -1, -1, t0 + jitter};
+            tree.Fill();
+        }
+        tree.Write();
+    }
+
+    auto process = MakeProcess<TRestRawSignalTimeShiftProcess>(
+        "chipTimeShift",
+        std::string(kTimeShiftBlocks) + "shiftsFile: \"" + path + "\"\nshiftsCut: \"energy > 0\"\n");
+    process->Initialize();
+    EXPECT_NEAR(process->fBlocks[1].fOffset, -1, 0.05);
+    EXPECT_EQ(process->GetShift(15), 1);
+    EXPECT_EQ(process->GetShift(5), 0);
+    EXPECT_EQ(process->GetShift(25), 0);
+    EXPECT_EQ(process->GetShift(35), 0);
+    EXPECT_EQ(process->fBlocks[1].fEntries, 300);  // e % 3 == 1 (333) without e % 10 == 0 (33)
+    // Applied to all the events: the signals of the chip 1 delayed by one sample
+    TRestRawSignalEvent input, output;
+    input.AddSignal(15, {1, 2, 3});
+    input.AddSignal(5, {1, 2, 3});
+    ASSERT_TRUE(process->ProcessEvent(input, output));
+    EXPECT_EQ(output.GetSignalByID(15).GetData(), (std::vector<short>{1, 1, 2}));
+    EXPECT_EQ(output.GetSignalByID(5).GetData(), (std::vector<short>{1, 2, 3}));
+    // The shifts used, in the stored configuration
+    EXPECT_EQ(process->GetYAMLNode()["channels"][1]["shift"].as<int>(), 1);
+
+    // Errors: another instance name (no column), a different number of blocks
+    auto other = MakeProcess<TRestRawSignalTimeShiftProcess>(
+        "other", std::string(kTimeShiftBlocks) + "shiftsFile: \"" + path + "\"\n");
+    EXPECT_ANY_THROW(other->Initialize());
+    auto three = MakeProcess<TRestRawSignalTimeShiftProcess>(
+        "chipTimeShift", "shiftsFile: \"" + path + "\"\nchannels:\n  - {channelRange: [[0, 9]]}\n");
+    EXPECT_ANY_THROW(three->Initialize());
+}
 
 // ---------------------------------------------------------------------------------------------------------
 // TRestRawZeroSupressionToRawProcess

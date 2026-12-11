@@ -12,6 +12,13 @@ releases); the notes of the GitHub release list its pull requests.
   in parallel in the threads of restManager; with the lock for the geometries with divisions, MANY nodes
   or other shapes (CanLocateUnlocked). TRestDetectorHitsToSignalProcess ran one thread at a time (IAXO-D1
   Geant4ToRaw: 14 ms per event with 16 threads, 96 ms with 64).
+- TRestRawSignalTimeShiftProcess (raw): time offsets of the acquisition between blocks of channels (e.g.
+  AGET chips sampling a clock cycle apart). It stores the time of each block in each event (`BlockTimes`,
+  pulses found as in the zero suppression of TRestRawToDetectorSignalProcess); with `shiftsFile`, a
+  calibration processed by it, it fits the offsets on the medians of the time differences of the pairs of
+  blocks of different `group` (e.g. X and Y strips, the same charge at the same time) and delays the
+  signals of each block of every event by the rounded offset, in whole samples (or a `shift` given).
+  IAXO-D1: two of its four AGET chips one sample early in a calibration.
 - TRestRawCommonNoiseReductionProcess: block key `signalRange` [first, second), the bins where the real
   signal of a channel is searched (the whole signal by default); the correction is applied to all the bins.
   IAXO-D1 LSC data: the first bin of the FEMDAQ files far from the baseline in every channel, so no chip was

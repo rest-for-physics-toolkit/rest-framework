@@ -2,7 +2,9 @@
 # keeping the run of the input file (inheritInputRun):
 #   restManager --c libraries/raw/examples/RawSignalAnalysis.yaml --i <file with TRestRawSignalEvent>
 # Optional processes before the analysis (commented, they change the signals): zsToRaw for zero-suppressed
-# data (the first sample sent of each signal taken as its offset) and shaping, to emulate the shaping of
+# data (the first sample sent of each signal taken as its offset), timeShift, the time offsets of the
+# acquisition chips (the time of each chip in each event; with shiftsFile, a file processed by it, the
+# offsets fitted there and the signals shifted by whole samples), and shaping, to emulate the shaping of
 # other electronics.
 
 manager:
@@ -26,6 +28,19 @@ manager:
     outputEventStorage: true
 #    zsToRaw:
 #      class: "TRestRawZeroSupressionToRawProcess"
+#    timeShift:
+#      class: "TRestRawSignalTimeShiftProcess"
+#      shiftsFile: ""             # e.g. the output of a calibration processed by this file
+#      integralRange: [100, 500]  # the pulses of each chip, as the zero suppression of rawToSignal
+#      pointsThreshold: 3
+#      signalThreshold: 5
+#      pointsOverThreshold: 5
+#      channels:                  # e.g. the AGET chips of the X (group 0) and Y (group 1) strips
+#        - {channelRange: [[4320, 4391]], group: 0}
+#        - {channelRange: [[4392, 4463]], group: 0}
+#        - {channelRange: [[4464, 4535]], group: 1}
+#        - {channelRange: [[4536, 4607]], group: 1}
+#      observables: ["BlockTimes"]
 #    shaping:
 #      class: "TRestRawSignalShapingProcess"
 #      shapingType: "shaperSin"   # gaus, exponential, shaper or shaperSin
