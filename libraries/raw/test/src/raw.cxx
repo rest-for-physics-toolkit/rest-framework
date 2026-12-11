@@ -594,6 +594,42 @@ TEST(RawCommonNoiseReduction, BlocksAndMinimumSignals) {
     for (int s = 0; s < 10; s++) EXPECT_EQ(fewOutput.GetSignal(s).GetData(), CommonNoiseSignal(256, 250));
 }
 
+TEST(RawCommonNoiseReduction, SignalRange) {
+    // A first bin far from the baseline in every signal (the FEMDAQ files of IAXO-D1 in the LSC): searched
+    // in the whole signal, every signal has real signal and nothing is corrected; with signalRange [10, 500)
+    // all are used, and the first bin, common to all, is corrected too
+    TRestRawSignalEvent input;
+    for (int id = 0; id < 24; id++) {
+        auto samples = CommonNoiseSignal(512, 250);
+        samples[0] = 1650;
+        input.AddSignal(id, samples);
+    }
+
+    auto whole =
+        MakeProcess<TRestRawCommonNoiseReductionProcess>("cnr", "class: TRestRawCommonNoiseReductionProcess");
+    whole->Initialize();
+    TRestRawSignalEvent wholeOutput;
+    ASSERT_TRUE(whole->ProcessEvent(input, wholeOutput));
+    for (int s = 0; s < 24; s++) EXPECT_EQ(wholeOutput.GetSignal(s).GetData(), input.GetSignal(s).GetData());
+
+    auto range = MakeProcess<TRestRawCommonNoiseReductionProcess>(
+        "cnr2", "channels:\n  - channelRange: [[0, 23]]\n    signalRange: [10, 500]\n");
+    ASSERT_EQ(range->fBlocks.size(), 1u);
+    EXPECT_EQ(range->fBlocks[0].fSignalRange, std::make_pair(10, 500));
+    range->Initialize();
+    TRestRawSignalEvent rangeOutput;
+    ASSERT_TRUE(range->ProcessEvent(input, rangeOutput));
+    for (int s = 0; s < 24; s++) {
+        const auto data = rangeOutput.GetSignal(s).GetData();
+        EXPECT_EQ(*std::min_element(data.begin(), data.end()), 250) << "signal " << s;
+        EXPECT_EQ(*std::max_element(data.begin(), data.end()), 250) << "signal " << s;
+    }
+}
+
+// ---------------------------------------------------------------------------------------------------------
+// TRestRawSignalTimeShiftProcess
+// ---------------------------------------------------------------------------------------------------------
+
 // ---------------------------------------------------------------------------------------------------------
 // TRestRawZeroSupressionToRawProcess
 // ---------------------------------------------------------------------------------------------------------

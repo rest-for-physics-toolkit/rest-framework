@@ -12,6 +12,10 @@ releases); the notes of the GitHub release list its pull requests.
   in parallel in the threads of restManager; with the lock for the geometries with divisions, MANY nodes
   or other shapes (CanLocateUnlocked). TRestDetectorHitsToSignalProcess ran one thread at a time (IAXO-D1
   Geant4ToRaw: 14 ms per event with 16 threads, 96 ms with 64).
+- TRestRawCommonNoiseReductionProcess: block key `signalRange` [first, second), the bins where the real
+  signal of a channel is searched (the whole signal by default); the correction is applied to all the bins.
+  IAXO-D1 LSC data: the first bin of the FEMDAQ files far from the baseline in every channel, so no chip was
+  corrected.
 - TRestDataSetTMVA `folds` (cross-training): with N >= 2, a method per fold of an integer column
   (`foldColumn`, eventID by default) modulo N, trained with the entries of the other folds, scores the entries
   of its fold; with 2 folds, the method trained with the even events scores the odd ones and the other way
