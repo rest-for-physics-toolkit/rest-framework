@@ -75,7 +75,7 @@ Signal processes:
 
 | Class | Input → output | Description |
 | --- | --- | --- |
-| `TRestDetectorHitsToSignalProcess` | hits → signals | Generic: adds the energy of each hit to the signal of the channel at its position, at its time (no drift: the hits are already on the readout, e.g. after `TRestDetectorHitsDriftProcess`); observable `NHitsRejected`. |
+| `TRestDetectorHitsToSignalProcess` | hits → signals | Generic: adds the energy of each hit to the signal of the channel at its position, at its time (no drift: the hits are already on the readout, e.g. after `TRestDetectorHitsDriftProcess`); `deadChannels` (DAQ IDs, e.g. floating strips) collect no charge, a fraction `deadChannelTransfer` of it going to the live channels around (the rest lost); `channelGains` (a dataset of `TRestDataSetChannelGain`) multiplies the charge of each channel by its relative gain measured in the data; observables `NHitsRejected`, `NHitsDead`. |
 | `TRestDetectorSignalShapingProcess` | signals → signals | Convolves the signals with the response of the electronics in physical time units (gaus, exponential, shaper, shaperSin). |
 | `TRestDetectorSignalRecoveryProcess` | signals → signals | Recovers the signals of dead channels from their adjacent channels, preserving the charge. |
 | `TRestDetectorSignalPeaksFinderProcess` | signals → signals | Finds the peaks of all the signals and groups them in time coincidence windows (observables of the peaks and windows). |
@@ -105,6 +105,7 @@ The conversions to raw signals and back (`TRestDetectorSignalToRawSignalProcess`
 | Class | Description |
 | --- | --- |
 | `TRestDataSetTardis` | Dataset process (`TRestDataSetProcessManager`): adds `<name>_timeDelay`, the time since the previous event in chronological order across the runs, or with `channels` since the previous event in the same channels of the readout (neighbours within `channelTolerance`, each group of channels: X and Y strips, fibre families), optionally only since the events with `previousObservable` over `previousThreshold` (e.g. high energy events); its `cuts` filter the dataset. |
+| `TRestDataSetChannelGain` | Dataset process (`TRestDataSetProcessManager`): relative gain of each channel from the events of a peak (the amplitudes of the signals, `rawToSignal_SignalsID` and `rawToSignal_SignalsMaxAmplitude`), least squares with the corrected amplitudes of each group of channels (X and Y strips, from the readout of the reference) adding up to the same value; `excludeChannels` (e.g. dead), `minEntries`; results `channels`, `gains` (amplitudes proportional to them); column `<name>_Amplitudes` (divided by the gains). Given to the simulation by `TRestDetectorHitsToSignalProcess` (`channelGains`); the data are not corrected for them (`TRestDataSetGainMap` corrects the energy by position). Replaces legacy `TRestDetectorSingleChannelAnalysisProcess`. |
 | `TRestDataSetGainMap` | Dataset process (`TRestDataSetProcessManager`): divides the extent of the readout in segments, fits the calibration peaks of each segment and adds the columns of the energy calibrated per segment and with the whole readout; refits and drawings in restRoot. |
 
 ## Macros
@@ -181,6 +182,7 @@ The example configurations using each process of this component (paths from the 
 
 | Process | Examples |
 | --- | --- |
+| `TRestDataSetChannelGain` | `libraries/detector/examples/DataSetCalibration.yaml` (commented) |
 | `TRestDataSetGainMap` | `libraries/detector/examples/DataSetCalibration.yaml` |
 | `TRestDataSetTardis` | `examples/DataSetTardis.yaml`, `examples/TREXDMTardis.yaml` |
 | `TRestDetectorAvalancheProcess` | `libraries/connectors/examples/Geant4ToDriftHits.yaml` (commented) |

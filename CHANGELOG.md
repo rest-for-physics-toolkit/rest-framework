@@ -43,6 +43,15 @@ releases); the notes of the GitHub release list its pull requests.
   shaping response (`shapingType`, `shapingTime` in bins), correlated over the shaping time as the noise of
   the AGET/AFTER electronics (white noise is averaged out by the pulse fits; shaped noise shifts the times
   and amplitudes of the pulses). `TRestPulseShapeAnalysis::GetShapedNoise`.
+- TRestDetectorHitsToSignalProcess: `deadChannels` (DAQ IDs) collect no charge, e.g. strips disconnected
+  from the detector (floating); a fraction `deadChannelTransfer` of the charge of their hits is collected by
+  the live channels around them, the rest is lost. Observable `NHitsDead`.
+- TRestDataSetChannelGain (detector library), a dataset process: relative gain of each readout channel
+  from the events of a peak, a least squares fit of the amplitudes of the signals (SignalsID,
+  SignalsMaxAmplitude of TRestRawToDetectorSignalProcess) with the groups of channels (X and Y strips)
+  balanced. TRestDetectorHitsToSignalProcess `channelGains` gives them to the simulation (the charge of
+  each channel multiplied by its gain); the data are not corrected for them (the energy is corrected by
+  position with TRestDataSetGainMap). Replaces the legacy TRestDetectorSingleChannelAnalysisProcess.
 
 ## 3.1.0 (2026-12-09)
 

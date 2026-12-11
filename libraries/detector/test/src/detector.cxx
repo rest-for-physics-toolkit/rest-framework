@@ -20,6 +20,7 @@
 #include <TROOT.h>
 #include <TRandom3.h>
 #include <TRestDataSet.h>
+#include <TRestDataSetChannelGain.h>
 #include <TRestDataSetGainMap.h>
 #include <TRestDataSetTardis.h>
 #include <TRestDetectorAmplificationResponse.h>
@@ -1568,6 +1569,70 @@ TEST(DetectorHitsToSignalProcess, ChannelsAndTimes) {
     ASSERT_TRUE(sampled.ProcessEvent(one, sampledSignals));
     EXPECT_NEAR(sampledSignals.GetSignal(0).GetPoint(0).first, 0.5, 1e-9);
 
+    // Dead channel (a floating strip): its charge is lost, a fraction deadChannelTransfer collected by the
+    // live channels around
+    TRestDetectorHitsToSignalProcess dead(
+        "hitsToSignal", YAML::Load("{deadChannels: [" + std::to_string(YStrip(1)) +
+                                   "], deadChannelTransfer: 0.5, observables: [NHitsDead]}"));
+    dead.SetManager(detector.manager.get());
+    dead.SetRunInfo(&analysis.run);
+    dead.Initialize();
+    TRestDetectorHitsEvent onDead;
+    onDead.AddHit(yPixel.X(), yPixel.Y(), 0, 2, 1);
+    onDead.AddHit(xPixel.X(), xPixel.Y(), 0, 3, 4);
+    TRestDetectorSignalEvent deadSignals;
+    ASSERT_TRUE(dead.ProcessEvent(onDead, deadSignals));
+    EXPECT_EQ(analysis.Get<int>("hitsToSignal_NHitsDead"), 1);
+    EXPECT_FALSE(deadSignals.HasSignalID(YStrip(1)));
+    double total = 0;
+    for (int s = 0; s < deadSignals.GetNumberOfSignals(); s++) {
+        const auto& signal = deadSignals.GetSignal(s);
+        for (int p = 0; p < signal.GetNPoints(); p++) total += signal.GetPoint(p).second;
+    }
+    EXPECT_NEAR(total, 3 + 0.5 * 2, 1e-9);
+
+    // Without transfer the charge is lost: only a hit on the dead channel gives no signals
+    TRestDetectorHitsToSignalProcess lost("hitsToSignal",
+                                          YAML::Load("{deadChannels: [" + std::to_string(YStrip(1)) + "]}"));
+    lost.SetManager(detector.manager.get());
+    lost.Initialize();
+    TRestDetectorHitsEvent onlyDead;
+    onlyDead.AddHit(yPixel.X(), yPixel.Y(), 0, 2, 1);
+    TRestDetectorSignalEvent lostSignals;
+    EXPECT_FALSE(lost.ProcessEvent(onlyDead, lostSignals));
+
+    // A transfer out of [0, 1] or a dead channel not in the readout
+    TRestDetectorHitsToSignalProcess badTransfer("hitsToSignal", YAML::Load("{deadChannelTransfer: 1.5}"));
+    badTransfer.SetManager(detector.manager.get());
+    EXPECT_THROW(badTransfer.Initialize(), std::runtime_error);
+    TRestDetectorHitsToSignalProcess badChannel("hitsToSignal", YAML::Load("{deadChannels: [999999]}"));
+    badChannel.SetManager(detector.manager.get());
+    EXPECT_THROW(badChannel.Initialize(), std::runtime_error);
+
+    // Gains of the channels (a dataset processed by a TRestDataSetChannelGain): the charge of the X strip 2
+    // doubled, the other channels with gain 1
+    const std::string gainsPath = std::string(TESTS_WORK_DIR) + "/HitsToSignal_ChannelGains.root";
+    {
+        TRestDataSetChannelGain channelGain(
+            "channelGain", YAML::Load("{class: TRestDataSetChannelGain, channels: [" +
+                                      std::to_string(XStrip(2)) + "], gains: [2], entries: [9]}"));
+        TFile file(gainsPath.c_str(), "RECREATE");
+        channelGain.Save(&file);
+    }
+    TRestDetectorHitsToSignalProcess withGains("hitsToSignal",
+                                               YAML::Load("{channelGains: \"" + gainsPath + "\"}"));
+    withGains.SetManager(detector.manager.get());
+    withGains.Initialize();
+    TRestDetectorSignalEvent gainSignals;
+    ASSERT_TRUE(withGains.ProcessEvent(hits, gainSignals));
+    EXPECT_NEAR(gainSignals.GetSignalByID(XStrip(2)).GetPoint(0).second, 2 * 4, 1e-9);
+    EXPECT_NEAR(gainSignals.GetSignalByID(YStrip(1)).GetPoint(0).second, 2, 1e-9);
+    const std::string missing = std::string(TESTS_WORK_DIR) + "/no_such_file.root";
+    TRestDetectorHitsToSignalProcess noGains("hitsToSignal",
+                                             YAML::Load("{channelGains: \"" + missing + "\"}"));
+    noGains.SetManager(detector.manager.get());
+    EXPECT_ANY_THROW(noGains.Initialize());
+
     // Only rejected hits: no signals. The drift parameters are not keys of this process
     TRestDetectorHitsEvent rejected;
     rejected.AddHit(100, 100, 0, 1, 0);
@@ -2517,4 +2582,140 @@ TEST(DataSetGainMap, Errors) {
     TRestDataSetGainMap withoutReadout("gainMap", segments);
     TRestDataSet dataSet(WriteGainMapDataSet());
     EXPECT_THROW(withoutReadout.ObtainParameters(dataSet, nullptr), std::runtime_error);
+}
+
+// ---------------------------------------------------------------------------
+// TRestDataSetChannelGain
+// ---------------------------------------------------------------------------
+
+TEST(DataSetChannelGain, FitOfTheStripsBalancingXAndY) {
+    auto detector = MakeDetector();
+    // Gains of the strips: the X strip 1 25 % higher, the X strip 2 20 % lower, the Y strip 3 10 % lower
+    std::map<int, double> trueGain;
+    for (int n = 0; n < kNChannels; n++) {
+        trueGain[XStrip(n)] = n == 1 ? 1.25 : (n == 2 ? 0.8 : 1);
+        trueGain[YStrip(n)] = n == 3 ? 0.9 : 1;
+    }
+    // Events of a peak: the charge split between the X and Y strips around a half, and among the strips of
+    // each group at random; a channel not in the readout (999) is not fitted. The X/Y split of each event
+    // is a noise of the fit (statistical error of a gain ~1.5 % with 3000 events, ~0.5 % with 20000)
+    TRandom3 random(5);
+    std::vector<ROOT::RVec<int>> ids;
+    std::vector<ROOT::RVec<double>> amplitudes;
+    for (int e = 0; e < 20000; e++) {
+        const double charge = random.Gaus(1000, 30);
+        const double fractionX = random.Uniform(0.45, 0.55);
+        ROOT::RVec<int> id;
+        ROOT::RVec<double> amplitude;
+        for (const bool x : {true, false}) {
+            std::vector<double> weights(kNChannels);
+            double sum = 0;
+            for (double& w : weights) {
+                w = random.Uniform(0.2, 1);
+                sum += w;
+            }
+            for (int n = 0; n < kNChannels; n++) {
+                const int channel = x ? XStrip(n) : YStrip(n);
+                id.push_back(channel);
+                amplitude.push_back(trueGain[channel] * charge * (x ? fractionX : 1 - fractionX) *
+                                    weights[n] / sum);
+            }
+        }
+        id.push_back(999);
+        amplitude.push_back(5);
+        ids.push_back(id);
+        amplitudes.push_back(amplitude);
+    }
+
+    EXPECT_EQ(TRestDataSetChannelGain::ChannelGroup(detector.readout, XStrip(0)), 1);  // x defined
+    EXPECT_EQ(TRestDataSetChannelGain::ChannelGroup(detector.readout, YStrip(0)), 2);  // y defined
+    EXPECT_EQ(TRestDataSetChannelGain::ChannelGroup(detector.readout, 999), -1);
+    EXPECT_EQ(TRestDataSetChannelGain::ChannelGroup(nullptr, 999), 0);
+
+    const auto result = TRestDataSetChannelGain::FitGains(ids, amplitudes, detector.readout);
+    EXPECT_EQ(result.events, 20000);
+    std::map<int, double> gain;
+    for (size_t c = 0; c < result.channels.size(); c++) gain[result.channels[c]] = result.gains[c];
+    ASSERT_EQ(gain.size(), 2u * kNChannels + 1);
+    EXPECT_DOUBLE_EQ(gain[999], 1);
+    // The gains relative to the X strip 0, the same for the X and the Y strips
+    for (const auto& [channel, g] : trueGain) EXPECT_NEAR(gain[channel] / g / gain[XStrip(0)], 1, 0.02);
+    EXPECT_NEAR(gain[YStrip(0)] / gain[XStrip(0)], 1, 0.02);
+    // The mean total amplitude is kept
+    double raw = 0, corrected = 0;
+    for (size_t e = 0; e < ids.size(); e++) {
+        for (size_t s = 0; s < ids[e].size(); s++) {
+            raw += amplitudes[e][s];
+            corrected += amplitudes[e][s] / gain[ids[e][s]];
+        }
+    }
+    EXPECT_NEAR(corrected / raw, 1, 1e-9);
+
+    // An excluded channel and the channels with few events keep the gain 1
+    const auto excluded = TRestDataSetChannelGain::FitGains(ids, amplitudes, detector.readout, {XStrip(1)});
+    std::map<int, double> excludedGain;
+    for (size_t c = 0; c < excluded.channels.size(); c++) {
+        excludedGain[excluded.channels[c]] = excluded.gains[c];
+    }
+    EXPECT_DOUBLE_EQ(excludedGain[XStrip(1)], 1);
+    EXPECT_NEAR(excludedGain[XStrip(2)] / 0.8 / excludedGain[XStrip(0)], 1, 0.05);
+    const auto few = TRestDataSetChannelGain::FitGains(ids, amplitudes, detector.readout, {}, 50000);
+    for (const double g : few.gains) EXPECT_DOUBLE_EQ(g, 1);
+}
+
+TEST(DataSetChannelGain, ProcessOfADataSet) {
+    // A dataset of one run with two channels in each event, the channel 2 with twice the gain; no readout:
+    // a single group
+    const auto* test = ::testing::UnitTest::GetInstance()->current_test_info();
+    const std::string path = std::string(TESTS_WORK_DIR) + "/channelgain_" + test->name() + ".root";
+    {
+        TFile file(path.c_str(), "RECREATE");
+        TTree tree("AnalysisTree", "AnalysisTree");
+        int runIndex = 0, eventID = 0;
+        std::vector<int> ids;
+        std::vector<double> amplitudes;
+        tree.Branch("runIndex", &runIndex);
+        tree.Branch("eventID", &eventID);
+        tree.Branch("rawToSignal_SignalsID", &ids);
+        tree.Branch("rawToSignal_SignalsMaxAmplitude", &amplitudes);
+        TRandom3 random(3);
+        for (int i = 0; i < 2000; i++) {
+            eventID = i;
+            const double share = random.Uniform(0.3, 0.7);
+            ids = {1, 2};
+            amplitudes = {100 * share, 2 * 100 * (1 - share)};
+            tree.Fill();
+        }
+        tree.Write();
+        TObjString runs("- run: {runNumber: 1}\n  fileName: a.root\n  entries: 2000\n  processing: 0\n");
+        file.WriteTObject(&runs, "RESTDataSetInfo");
+    }
+    TRestDataSet dataSet(path);
+    TRestDataSetChannelGain channelGain("channelGain",
+                                        YAML::Load("{class: TRestDataSetChannelGain, verbose: error}"));
+    channelGain.ObtainParameters(dataSet, nullptr);
+    EXPECT_EQ(channelGain.fEvents, 2000);
+    EXPECT_EQ(channelGain.fChannels, (std::vector<int>{1, 2}));
+    EXPECT_NEAR(channelGain.GetGain(2) / channelGain.GetGain(1), 2, 1e-6);
+    EXPECT_DOUBLE_EQ(channelGain.GetGain(77), 1);
+
+    // The column of the corrected amplitudes
+    channelGain.Apply(dataSet);
+    const auto corrected = *dataSet.GetDataFrame().Take<ROOT::RVec<double>>("channelGain_Amplitudes");
+    const auto raw = *dataSet.GetDataFrame().Take<ROOT::RVec<double>>("rawToSignal_SignalsMaxAmplitude");
+    ASSERT_EQ(corrected.size(), 2000u);
+    EXPECT_NEAR(corrected[0][1], raw[0][1] / channelGain.GetGain(2), 1e-9);
+
+    // Stored in the dataset and read back
+    channelGain.UpdateFile(path);
+    TRestDataSetChannelGain read;
+    read.ReadFromFile(path, "channelGain");
+    EXPECT_NEAR(read.GetGain(2), channelGain.GetGain(2), 1e-12);
+
+    // Errors: minEntries, results of different sizes, columns not in the dataset
+    EXPECT_THROW(TRestDataSetChannelGain("c", YAML::Load("{minEntries: 0}")), std::runtime_error);
+    EXPECT_THROW(TRestDataSetChannelGain("c", YAML::Load("{channels: [1], gains: []}")), std::runtime_error);
+    TRestDataSetChannelGain other("c", YAML::Load("{idColumn: missing}"));
+    TRestDataSet again(path);
+    EXPECT_THROW(other.ObtainParameters(again, nullptr), std::runtime_error);
 }
