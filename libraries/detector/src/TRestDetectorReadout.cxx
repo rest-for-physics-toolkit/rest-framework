@@ -1,16 +1,23 @@
 #include "TRestDetectorReadout.h"
 
+#include <TClass.h>
 #include <TGeoBBox.h>
+#include <TGeoBoolNode.h>
+#include <TGeoCompositeShape.h>
 #include <TGeoManager.h>
 #include <TGeoMatrix.h>
 #include <TGeoMedium.h>
 #include <TGeoNode.h>
 #include <TGeoOverlap.h>
+#include <TGeoScaledShape.h>
+#include <TGeoStateInfo.h>
 #include <TGeoVolume.h>
+#include <TGeoVoxelFinder.h>
 
 #include <algorithm>
 #include <fstream>
 #include <iostream>
+#include <memory>
 #include <mutex>
 #include <sstream>
 
@@ -82,6 +89,7 @@ void TRestDetectorReadout::ReleaseGeometry() {
     if (!fViewGeo) TRestTools::DeleteGeometry(fGeoManager);
     fGeoManager = nullptr;
     fViewGeo = nullptr;
+    fLocateChecked.store(nullptr, std::memory_order_release);
 }
 
 /// \brief Reads the readout parameters from YAML. The decoding file is only read by BuildGeometry: a
@@ -417,9 +425,144 @@ std::pair<ROOT::Math::XYZVector, ROOT::Math::XYZVector> TRestDetectorReadout::Ge
             ROOT::Math::XYZVector(maximum[0], maximum[1], maximum[2])};
 }
 
+namespace {
+/// Whether the Contains of a shape only reads it: no data of TGeo per thread (TGeoXtru, the divisions) and
+/// no gGeoManager (TGeoShapeAssembly, handled by LocateNode); the shapes not known are not
+bool ContainsOnlyReads(const TGeoShape* shape) {
+    if (!shape) return false;
+    const std::string name = shape->IsA()->GetName();
+    if (name == "TGeoCompositeShape") {
+        const TGeoBoolNode* node = static_cast<const TGeoCompositeShape*>(shape)->GetBoolNode();
+        return node && ContainsOnlyReads(node->GetLeftShape()) && ContainsOnlyReads(node->GetRightShape());
+    }
+    if (name == "TGeoScaledShape") {
+        return ContainsOnlyReads(static_cast<const TGeoScaledShape*>(shape)->GetShape());
+    }
+    static const std::set<std::string> kReadOnly = {
+        "TGeoBBox", "TGeoTube",  "TGeoTubeSeg", "TGeoCtub", "TGeoCone",       "TGeoConeSeg",  "TGeoTrd1",
+        "TGeoTrd2", "TGeoPara",  "TGeoArb8",    "TGeoTrap", "TGeoGtra",       "TGeoSphere",   "TGeoPcon",
+        "TGeoPgon", "TGeoTorus", "TGeoEltu",    "TGeoHype", "TGeoParaboloid", "TGeoHalfSpace"};
+    return kReadOnly.count(name) > 0;
+}
+
+/// The candidates of the voxel finders of a thread, one TGeoStateInfo per level of the search
+/// (TGeoVoxelFinder::GetCheckList writes them in the one given, as a TGeoNavigator in its cache)
+struct VoxelScratch {
+    std::vector<std::unique_ptr<TGeoStateInfo>> states;
+    std::vector<int> sizes;
+
+    TGeoStateInfo& At(size_t level, int daughters) {
+        if (states.size() <= level) {
+            states.resize(level + 1);
+            sizes.resize(level + 1, 0);
+        }
+        if (!states[level] || sizes[level] < daughters) {
+            states[level] = std::make_unique<TGeoStateInfo>(std::max(daughters, 1));
+            sizes[level] = std::max(daughters, 1);
+        }
+        return *states[level];
+    }
+};
+thread_local VoxelScratch tVoxelScratch;
+
+/// Bounding box of an assembly (computed by CanLocateUnlocked), without TGeoShapeAssembly::Contains
+bool InAssemblyBox(const TGeoVolume* assembly, const double* point) {
+    return static_cast<const TGeoBBox*>(assembly->GetShape())->TGeoBBox::Contains(point);
+}
+
+/// The deepest node below a volume containing a point (in the frame of the volume), as
+/// TGeoNavigator::SearchNode: the candidates of its voxels in order (all its nodes without voxels), the first
+/// whose shape contains the point, then its daughters; an assembly entered if one of its nodes contains it.
+/// The nodes are appended to branch, the point in the frame of the deepest one to deepest.
+bool Descend(TGeoVolume* volume, const double* point, size_t level, std::vector<const TGeoNode*>& branch,
+             double* deepest) {
+    const int daughters = volume->GetNdaughters();
+    if (daughters == 0) return false;
+    int count = daughters;
+    const int* candidates = nullptr;
+    if (TGeoVoxelFinder* voxels = volume->GetVoxels()) {
+        candidates = voxels->GetCheckList(point, count, tVoxelScratch.At(level, daughters));
+        if (!candidates) return false;
+    }
+    for (int c = 0; c < count; c++) {
+        TGeoNode* node = volume->GetNode(candidates ? candidates[c] : c);
+        double local[3];
+        node->MasterToLocal(point, local);
+        TGeoVolume* daughter = node->GetVolume();
+        if (daughter->IsAssembly()) {
+            if (!InAssemblyBox(daughter, local)) continue;
+            branch.push_back(node);
+            if (Descend(daughter, local, level + 1, branch, deepest)) return true;
+            branch.pop_back();
+            continue;
+        }
+        if (!daughter->GetShape()->Contains(local)) continue;
+        branch.push_back(node);
+        std::copy(local, local + 3, deepest);
+        Descend(daughter, local, level + 1, branch, deepest);
+        return true;
+    }
+    return false;
+}
+}  // namespace
+
+bool TRestDetectorReadout::CanLocateUnlocked() const {
+    if (!fGeoManager) return false;
+    if (fLocateChecked.load(std::memory_order_acquire) == fGeoManager) {
+        return fLocateUnlocked.load(std::memory_order_relaxed);
+    }
+    const GeometryLock lock(fGeoManager);
+    if (fLocateChecked.load(std::memory_order_acquire) != fGeoManager) {
+        bool unlocked = fGeoManager->IsClosed() && fGeoManager->GetTopNode();
+        TIter next(fGeoManager->GetListOfVolumes());
+        while (auto* volume = static_cast<TGeoVolume*>(next())) {
+            if (volume->GetFinder()) unlocked = false;  // divisions: data of TGeo per thread
+            const TGeoVoxelFinder* voxels = volume->GetVoxels();
+            if (voxels && voxels->NeedRebuild()) unlocked = false;  // GetCheckList would rebuild them
+            for (int n = 0; n < volume->GetNdaughters(); n++) {
+                if (volume->GetNode(n)->IsOverlapping()) unlocked = false;  // MANY: FindNode searches more
+            }
+            if (volume->IsAssembly()) {
+                volume->GetShape()->ComputeBBox();  // otherwise computed by its first Contains
+            } else if (!ContainsOnlyReads(volume->GetShape())) {
+                unlocked = false;
+            }
+        }
+        fLocateUnlocked.store(unlocked, std::memory_order_relaxed);
+        fLocateChecked.store(fGeoManager, std::memory_order_release);
+    }
+    return fLocateUnlocked.load(std::memory_order_relaxed);
+}
+
+bool TRestDetectorReadout::LocateNode(double x, double y, double z, bool withPath,
+                                      NodeLocation& location) const {
+    location = NodeLocation();
+    if (!CanLocateUnlocked()) return false;
+    const TGeoNode* top = fGeoManager->GetTopNode();
+    TGeoVolume* topVolume = top->GetVolume();
+    // The top node at the origin, as in TGeoNavigator
+    const double point[3] = {x, y, z};
+    const bool inTop =
+        topVolume->IsAssembly() ? InAssemblyBox(topVolume, point) : topVolume->GetShape()->Contains(point);
+    if (!inTop) return true;
+    thread_local std::vector<const TGeoNode*> branch;
+    branch.clear();
+    if (!Descend(topVolume, point, 0, branch, location.local)) return true;
+    location.node = branch.back();
+    if (withPath) {
+        location.path = std::string("/") + top->GetName();
+        for (const TGeoNode* node : branch) location.path += std::string("/") + node->GetName();
+    }
+    return true;
+}
+
 int TRestDetectorReadout::GetChannelFromPosition(double x, double y, double z) const {
     if (!fGeoManager || fPhysicalToDAQMap.empty()) return -1;
 
+    NodeLocation location;
+    if (LocateNode(x, y, z, !fPathToPhysicalIDMap.empty(), location)) {
+        return NodeChannel(location.node, location.path);
+    }
     const GeometryLock lock(fGeoManager);
     TGeoNode* node = fGeoManager->FindNode(x, y, z);
     if (!node || node == fGeoManager->GetTopNode()) return -1;
@@ -427,11 +570,15 @@ int TRestDetectorReadout::GetChannelFromPosition(double x, double y, double z) c
 }
 
 int TRestDetectorReadout::CurrentNodeChannel(const TGeoNode* node) const {
+    return NodeChannel(node, fPathToPhysicalIDMap.empty() ? std::string() : fGeoManager->GetPath());
+}
+
+int TRestDetectorReadout::NodeChannel(const TGeoNode* node, const std::string& path) const {
+    if (!node) return -1;
     int physicalID = -1;
 
     if (!fPathToPhysicalIDMap.empty()) {
-        std::string nodePath = fGeoManager->GetPath();
-        auto it = fPathToPhysicalIDMap.find(nodePath);
+        auto it = fPathToPhysicalIDMap.find(path);
         if (it != fPathToPhysicalIDMap.end()) physicalID = it->second;
     } else {
         physicalID = static_cast<int>(node->GetUniqueID());
@@ -446,21 +593,29 @@ bool TRestDetectorReadout::GetPixelPosition(const ROOT::Math::XYZVector& positio
                                             PixelPosition& pixel) const {
     pixel = PixelPosition();
     if (!fGeoManager) return false;
+    // Every shape is a TGeoBBox: its bounding box, centred at its origin
+    const auto fill = [this, &pixel](const TGeoNode* node, const double* local, const std::string& path) {
+        const auto* box = dynamic_cast<const TGeoBBox*>(node->GetVolume()->GetShape());
+        if (!box) return false;
+        const double* origin = box->GetOrigin();
+        pixel.daqID = NodeChannel(node, path);
+        pixel.local = ROOT::Math::XYZVector(local[0] - origin[0], local[1] - origin[1], local[2] - origin[2]);
+        pixel.halfSize = ROOT::Math::XYZVector(box->GetDX(), box->GetDY(), box->GetDZ());
+        return true;
+    };
+    NodeLocation location;
+    if (LocateNode(position.X(), position.Y(), position.Z(), !fPathToPhysicalIDMap.empty(), location)) {
+        return location.node && fill(location.node, location.local, location.path);
+    }
     const GeometryLock lock(fGeoManager);
     TGeoNode* node = fGeoManager->FindNode(position.X(), position.Y(), position.Z());
     if (!node || node == fGeoManager->GetTopNode()) return false;
-    const auto* box = dynamic_cast<const TGeoBBox*>(node->GetVolume()->GetShape());
     const TGeoHMatrix* matrix = fGeoManager->GetCurrentMatrix();
-    if (!box || !matrix) return false;
+    if (!matrix) return false;
     const double master[3] = {position.X(), position.Y(), position.Z()};
     double local[3];
     matrix->MasterToLocal(master, local);
-    // Every shape is a TGeoBBox: its bounding box, centred at its origin
-    const double* origin = box->GetOrigin();
-    pixel.daqID = CurrentNodeChannel(node);
-    pixel.local = ROOT::Math::XYZVector(local[0] - origin[0], local[1] - origin[1], local[2] - origin[2]);
-    pixel.halfSize = ROOT::Math::XYZVector(box->GetDX(), box->GetDY(), box->GetDZ());
-    return true;
+    return fill(node, local, fPathToPhysicalIDMap.empty() ? std::string() : fGeoManager->GetPath());
 }
 
 std::pair<int, int> TRestDetectorReadout::GetAdjacentChannels(int daqID) const {

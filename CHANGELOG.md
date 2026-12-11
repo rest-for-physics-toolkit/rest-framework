@@ -6,6 +6,12 @@ releases); the notes of the GitHub release list its pull requests.
 
 ## Unreleased
 
+- TRestDetectorReadout: the channels of positions (GetChannelFromPosition, GetPixelPosition) searched in
+  the geometry without the lock of the geometries (LocateNode: the search of TGeoManager::FindNode reading
+  only the geometry, the scratch of the voxel finders per thread, the assemblies entered by their nodes),
+  in parallel in the threads of restManager; with the lock for the geometries with divisions, MANY nodes
+  or other shapes (CanLocateUnlocked). TRestDetectorHitsToSignalProcess ran one thread at a time (IAXO-D1
+  Geant4ToRaw: 14 ms per event with 16 threads, 96 ms with 64).
 - TRestDataSetTMVA `folds` (cross-training): with N >= 2, a method per fold of an integer column
   (`foldColumn`, eventID by default) modulo N, trained with the entries of the other folds, scores the entries
   of its fold; with 2 folds, the method trained with the even events scores the odd ones and the other way

@@ -9,6 +9,8 @@
 
 #include <TCanvas.h>
 #include <TFile.h>
+#include <TGeoManager.h>
+#include <TGeoNode.h>
 #include <TGraph.h>
 #include <TH1.h>
 #include <TMultiGraph.h>
@@ -582,9 +584,9 @@ TEST(DetectorReadout, ExportAndImportWithManager) {
 
 TEST(DetectorReadout, PositionToChannelFromSeveralThreads) {
     // One readout shared by the threads (as the threads of restManager share the metadata of the main
-    // manager), the channels of positions and the positions of channels looked up at the same time: TGeo
-    // uses the navigator of gGeoManager (TGeoShapeAssembly::Contains, cd), so each lookup takes the lock of
-    // the geometries (GeometryLock)
+    // manager), the channels of positions and the positions of channels looked up at the same time: the
+    // channels of positions searched without the lock (LocateNode), the positions of channels (cd, the
+    // navigator of gGeoManager) with the lock of the geometries (GeometryLock)
     ROOT::EnableThreadSafety();
     const std::string fileName = std::string(TESTS_WORK_DIR) + "/detector_test_readout_threads.root";
     {
@@ -600,6 +602,7 @@ TEST(DetectorReadout, PositionToChannelFromSeveralThreads) {
     manager.LoadReadout();
     ASSERT_TRUE(manager.HasReadout("mmTest"));
     const TRestDetectorReadout* readout = manager.GetReadout("mmTest");
+    EXPECT_TRUE(readout->CanLocateUnlocked());
     // The positions of the channels from one thread: the volumes in the geometry (cd and current matrix, as
     // the GDML readouts; TRestMicromegasReadout gives the nominal strip positions, without geometry)
     const auto position = [readout](int daqID) {
@@ -825,6 +828,79 @@ TEST(DetectorReadout, GDMLWithoutReadoutVolume) {
     // Errors: a readout volume not in the module, an invalid expression
     EXPECT_THROW(BuildVetoReadout(", readoutVolume: notAVolume"), std::runtime_error);
     EXPECT_THROW(BuildVetoReadout(", readoutVolume: \"(lightGuide\""), std::runtime_error);
+}
+
+namespace {
+/// The DAQ channel of the node TGeoManager::FindNode gives (with gGeoManager the geometry, as GeometryLock),
+/// by unique ID or by path; -1 for none or the top
+int FindNodeChannel(const TRestDetectorReadout& readout, double x, double y, double z) {
+    TGeoManager* geometry = readout.GetGeoManager();
+    TGeoManager* previous = gGeoManager;
+    gGeoManager = geometry;
+    const TGeoNode* node = geometry->FindNode(x, y, z);
+    const std::string path = geometry->GetPath();
+    gGeoManager = previous;
+    if (!node || node == geometry->GetTopNode()) return -1;
+    int physicalID = static_cast<int>(node->GetUniqueID());
+    if (!readout.fPathToPhysicalIDMap.empty()) {
+        const auto it = readout.fPathToPhysicalIDMap.find(path);
+        physicalID = it == readout.fPathToPhysicalIDMap.end() ? -1 : it->second;
+    }
+    if (physicalID < 0) return -1;
+    return readout.GetDAQID(physicalID);
+}
+}  // namespace
+
+TEST(DetectorReadout, PositionToChannelWithoutTheLock) {
+    // The channels of positions searched in the geometry without the lock (LocateNode) are those of
+    // TGeoManager::FindNode: random points on the Micromegas planes (within their thickness), in the gas
+    // and outside, with the planes rotated about their normal and other normals
+    for (const std::string normal : {"[0, 0, 1]", "[0, -1, 0]", "[1, 0, 0]"}) {
+        for (const std::string rotation : {"0 deg", "30 deg", "45 deg"}) {
+            YAML::Node node = ReadoutNode(normal);
+            node["readoutParameters"]["globalRotation"] = rotation;
+            node["readoutParameters"]["positionRelative"] = YAML::Load("[0.3, -0.2, 0.1]");
+            TRestMicromegasReadout readout("mmTest", node);
+            readout.BuildGeometry();
+            ASSERT_TRUE(readout.CanLocateUnlocked()) << normal << " " << rotation;
+            const int axisX = readout.fReadoutParams.GetStripAxisX();
+            const int axisY = readout.fReadoutParams.GetStripAxisY();
+            const int axisNormal = readout.fReadoutParams.GetNormalAxis();
+            const double sign = readout.fReadoutParams.GetNormalSign();
+            const double heights[6] = {0, 0.04, -0.04, 0.06 * sign, 10 * sign, -10 * sign};
+            TRandom3 random(3);
+            int channels = 0;
+            for (int p = 0; p < 4000; p++) {
+                double position[3];
+                position[axisX] = random.Uniform(-4, 4);
+                position[axisY] = random.Uniform(-4, 4);
+                const int h = static_cast<int>(random.Integer(6));
+                position[axisNormal] = readout.fReadoutParams.fPositionRelative[axisNormal] + heights[h];
+                const int expected = FindNodeChannel(readout, position[0], position[1], position[2]);
+                EXPECT_EQ(readout.GetChannelFromPosition(position[0], position[1], position[2]), expected)
+                    << normal << " " << rotation << ", point " << position[0] << " " << position[1] << " "
+                    << position[2];
+                if (expected >= 0) channels++;
+            }
+            EXPECT_GT(channels, 400) << normal << " " << rotation;  // ~600: half the points on the plane
+        }
+    }
+
+    // A GDML readout, its channels by path
+    const auto veto = BuildVetoReadout(", readoutVolume: lightGuide");
+    ASSERT_TRUE(veto->CanLocateUnlocked());
+    ASSERT_FALSE(veto->fPathToPhysicalIDMap.empty());
+    TRandom3 random(5);
+    int channels = 0;
+    for (int p = 0; p < 4000; p++) {
+        const double x = random.Uniform(-300, 300);
+        const double y = random.Uniform(-60, 60);
+        const double z = random.Uniform(-120, 120);
+        const int expected = FindNodeChannel(*veto, x, y, z);
+        EXPECT_EQ(veto->GetChannelFromPosition(x, y, z), expected) << x << " " << y << " " << z;
+        if (expected >= 0) channels++;
+    }
+    EXPECT_GT(channels, 60);  // ~115: the scintillators, 3 % of the volume
 }
 
 TEST(DetectorMedium, FixedChargeResponse) {
