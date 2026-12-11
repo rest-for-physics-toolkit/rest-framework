@@ -77,7 +77,7 @@ Required:
 |---|---|---|
 | CMake | ≥ 3.18 | Build. |
 | C++ compiler | C++17 (GCC ≥ 8 or Clang) | Build. |
-| [ROOT](https://root.cern) | ≥ 6.26 (tested with 6.36), with the components Eve/OpenGL (RGL), Geom/GDML, RooFit and TMVA | Everything: files, trees, RDataFrame, viewers, peak fits (RooFit), TRestDataSetTMVA (TMVA). |
+| [ROOT](https://root.cern) | ≥ 6.26 (tested with 6.36), with the components Eve/OpenGL (RGL), Geom/GDML, Minuit2 (on by default), RooFit and TMVA | Everything: files, trees, RDataFrame, viewers, pulse fits (Minuit2), peak fits (RooFit), TRestDataSetTMVA (TMVA). |
 | [yaml-cpp](https://github.com/jbeder/yaml-cpp) | ≥ 0.6 | The YAML configurations. |
 
 Optional (each one enables a part of rest-for-physics-toolkit; without it that part is not built and CMake

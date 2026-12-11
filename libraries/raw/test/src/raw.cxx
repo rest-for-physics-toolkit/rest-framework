@@ -9,9 +9,11 @@
 #include <TFile.h>
 #include <TGraph.h>
 #include <TMultiGraph.h>
+#include <TObjString.h>
 #include <TPad.h>
 #include <TROOT.h>
 #include <TRandom.h>
+#include <TRandom3.h>
 #include <TRestEventProcessManager.h>
 #include <TRestEventViewer.h>
 #include <TRestManager.h>
@@ -809,6 +811,49 @@ TEST(RawAddNoise, SinNoiseBounded) {
     for (short v : output.GetSignal(0).GetData()) {
         ASSERT_LE(std::abs(v - 1000), 50);
     }
+}
+
+TEST(RawAddNoise, ShapedNoiseCorrelated) {
+    auto process = MakeProcess<TRestRawSignalAddNoiseProcess>(
+        "noise", "noise:\n  - method: Shaped\n    amplitude: 10\n    shapingTime: 10\n");
+    ASSERT_EQ(process->fNoiseParams.size(), 1u);
+    EXPECT_EQ(process->fNoiseParams[0].fNoiseMethod, "shaped");  // normalized option
+    EXPECT_EQ(process->fNoiseParams[0].fShapingType, "shaperSin");
+    process->Initialize();
+
+    gRandom->SetSeed(2468);
+    TRestRawSignalEvent input, output;
+    for (int id = 0; id < 4; id++) input.AddSignal(id, Flat(4096, 1000));
+    ASSERT_TRUE(process->ProcessEvent(input, output));
+
+    // rms of the amplitude (truncated to short: slightly below), the same at the start of the signal, and
+    // correlated between neighbouring samples (white noise: 0)
+    double sum2 = 0, sumLag = 0, sumStart = 0;
+    long n = 0, nStart = 0;
+    for (int s = 0; s < 4; s++) {
+        const auto data = output.GetSignal(s).GetData();
+        for (size_t i = 0; i < data.size(); i++) {
+            const double v = data[i] - 1000;
+            sum2 += v * v;
+            if (i + 1 < data.size()) sumLag += v * (data[i + 1] - 1000);
+            if (i < 100) {
+                sumStart += v * v;
+                nStart++;
+            }
+            n++;
+        }
+    }
+    EXPECT_GT(std::sqrt(sum2 / n), 9.0);
+    EXPECT_LT(std::sqrt(sum2 / n), 10.5);
+    EXPECT_GT(std::sqrt(sumStart / nStart), 8.0);
+    EXPECT_GT(sumLag / sum2, 0.9);
+    EXPECT_NE(output.GetSignal(0).GetData(), output.GetSignal(1).GetData());
+
+    // Without shapingTime or with an unknown response: errors
+    EXPECT_ANY_THROW(MakeProcess<TRestRawSignalAddNoiseProcess>(
+        "noise", "noise:\n  - method: shaped\n    amplitude: 1\n"));
+    EXPECT_ANY_THROW(MakeProcess<TRestRawSignalAddNoiseProcess>(
+        "noise", "noise:\n  - method: shaped\n    amplitude: 1\n    shapingTime: 5\n    shapingType: box\n"));
 }
 
 TEST(RawAddNoise, NoNoiseAndInvalidMethod) {

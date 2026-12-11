@@ -17,6 +17,16 @@ releases); the notes of the GitHub release list its pull requests.
   of its fold; with 2 folds, the method trained with the even events scores the odd ones and the other way
   round. `weights` is a list (a method per fold): process the datasets of TRestDataSetTMVA again. The ROC
   integral is computed from the scores of the test samples (TMVA::ROCCurve, the same as the factory).
+- The fits of the pulses (`gaussFit`, `landauFit` and `agetFit` of TRestDetectorSignalToHitsProcess, the
+  AGET fit of TRestRawSignalRecoverSaturationProcess) no longer serialize the threads of restManager: least
+  squares with a Minuit2 minimizer per thread and the functions as C++ code, instead of a TF1 of a ROOT
+  formula and TGraph::Fit per signal (parsing, global list of functions and minimizer from the plugin manager,
+  all under the global lock of ROOT). Same fit settings as TGraph::Fit (Migrad, strategy 1, tolerance 0.01);
+  the results may differ in the last digits. ROOT component Minuit2 required (on by default).
+- TRestRawSignalAddNoiseProcess: noise method `shaped`, gaussian noise of rms `amplitude` filtered by a
+  shaping response (`shapingType`, `shapingTime` in bins), correlated over the shaping time as the noise of
+  the AGET/AFTER electronics (white noise is averaged out by the pulse fits; shaped noise shifts the times
+  and amplitudes of the pulses). `TRestPulseShapeAnalysis::GetShapedNoise`.
 
 ## 3.1.0 (2026-12-09)
 

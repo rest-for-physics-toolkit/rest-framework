@@ -37,6 +37,7 @@ set(ROOT_REQUIRED_LIBRARIES
     Tree
     Graf
     Hist
+    Minuit2
     Physics
     Matrix
     Geom
