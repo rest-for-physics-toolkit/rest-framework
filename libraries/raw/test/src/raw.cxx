@@ -1046,22 +1046,23 @@ TEST(RawAddNoise, SinNoiseBounded) {
 
 TEST(RawAddNoise, ShapedNoiseCorrelated) {
     auto process = MakeProcess<TRestRawSignalAddNoiseProcess>(
-        "noise", "noise:\n  - method: Shaped\n    amplitude: 10\n    shapingTime: 10\n");
+        "noise", "seed: 2468\nnoise:\n  - method: Shaped\n    amplitude: 10\n    shapingTime: 10\n");
     ASSERT_EQ(process->fNoiseParams.size(), 1u);
     EXPECT_EQ(process->fNoiseParams[0].fNoiseMethod, "shaped");  // normalized option
     EXPECT_EQ(process->fNoiseParams[0].fShapingType, "shaperSin");
     process->Initialize();
 
-    gRandom->SetSeed(2468);
+    // seed: the same noise in every run (without it a random seed, and the rms of the first 100 samples,
+    // correlated over the shaping time, fluctuates by ~10 %); 16 signals for that rms
     TRestRawSignalEvent input, output;
-    for (int id = 0; id < 4; id++) input.AddSignal(id, Flat(4096, 1000));
+    for (int id = 0; id < 16; id++) input.AddSignal(id, Flat(4096, 1000));
     ASSERT_TRUE(process->ProcessEvent(input, output));
 
     // rms of the amplitude (truncated to short: slightly below), the same at the start of the signal, and
     // correlated between neighbouring samples (white noise: 0)
     double sum2 = 0, sumLag = 0, sumStart = 0;
     long n = 0, nStart = 0;
-    for (int s = 0; s < 4; s++) {
+    for (int s = 0; s < 16; s++) {
         const auto data = output.GetSignal(s).GetData();
         for (size_t i = 0; i < data.size(); i++) {
             const double v = data[i] - 1000;

@@ -6,6 +6,16 @@ releases); the notes of the GitHub release list its pull requests.
 
 ## Unreleased
 
+## 3.2.0 (2026-12-11)
+
+Simulated response of the Micromegas closer to the data (constant spreads of the drift, shaped noise, dead
+channels and relative gains of the channels), time offsets of the acquisition chips, TRestDataSetTMVA and
+TRestDataSetSignalSelection per fold (cross-training, the same efficiency in every fold), and the pulse fits
+and the readout lookups in parallel in the threads of restManager. Not compatible with 3.1.0 in three
+points: the ROOT component Minuit2 is required, `weights` of TRestDataSetTMVA is a list (process its
+datasets again, and their selections), and the channels of the positions on the boundaries of the volumes
+of a readout no longer depend on the order of the lookups. The pulse fits may differ in the last digits.
+
 - TRestDetectorHitsDriftProcess `transSpread` and `longSpread` (mm, 0 by default): constant gaussian spreads
   of each diffused electron along the readout plane and along the drift (in its arrival time), added to the
   diffusion of the medium (sigma^2 = spread^2 + D^2 * distance). IAXO-D1: with the diffusion alone tuned to
