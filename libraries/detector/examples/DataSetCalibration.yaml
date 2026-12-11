@@ -59,6 +59,16 @@ manager:
         - {energy: "5.9 keV"}  # decreasing energy
         - {energy: "2.9 keV", range: [4000, 7000]}
 
+    # Relative gain of each strip (optional): needs the observables rawToSignal_SignalsID and
+    # rawToSignal_SignalsMaxAmplitude in the dataset; the events of the 5.9 keV peak (a TRestCut on
+    # calib_Energy). The gains are given to the simulation, TRestDetectorHitsToSignalProcess
+    # channelGains: "Dataset_Calibration_Calibrated.root" (the data are not corrected for them)
+    # channelGain:
+    #   class: "TRestDataSetChannelGain"
+    #   referenceFileName: "Dataset_Calibration.root"
+    #   cuts: ["fiducial"]
+    #   excludeChannels: []  # e.g. dead channels
+
   # Spectra of the output dataset (no inputFileName)
   energyPlots:
     class: "TRestAnalysisPlot"

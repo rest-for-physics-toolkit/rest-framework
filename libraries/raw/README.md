@@ -43,9 +43,10 @@ Signal processing (`TRestRawSignalEvent` to `TRestRawSignalEvent`):
 | `TRestRawBaseLineCorrectionProcess` | Subtracts from each signal a moving-average baseline that excludes the pulse. |
 | `TRestRawCommonNoiseReductionProcess` | Subtracts the common-mode noise, bin by bin, per block of channels sharing a noise source (e.g. one AGET chip). |
 | `TRestRawZeroSupressionToRawProcess` | Removes the offset of zero-suppressed signals (first non-zero sample). |
+| `TRestRawSignalTimeShiftProcess` | Delays the signals of each block of channels by a whole number of samples: time offsets of the acquisition (e.g. AGET chips sampling a clock cycle apart), given in `channels` or measured on a calibration processed by it (`shiftsFile`: the time of each block in each event, observable `BlockTimes`, from the pulses of the zero suppression of `TRestRawToDetectorSignalProcess` with the same keys; offsets fitted on the medians of the pairs of blocks of different groups and applied to all the events of any run). |
 | `TRestRawSignalRecoverSaturationProcess` | Recovers ADC-saturated pulses by fitting the AGET response to the non-saturated bins; observables of the recovered signals. |
 | `TRestRawSignalShapingProcess` | Convolves the signals with a shaping kernel (gaus, exponential, shaper, shaperSin), to emulate the electronics in simulations; an event without signals passes empty. |
-| `TRestRawSignalAddNoiseProcess` | Adds white and sinusoidal noise to the signals, for simulations (`seed`: reproducible noise, independent of the threads). |
+| `TRestRawSignalAddNoiseProcess` | Adds white, sinusoidal and shaped noise (white noise filtered by a shaping response, correlated as the noise of real electronics) to the signals, for simulations (`seed`: reproducible noise, independent of the threads). |
 
 Analysis (observables in the analysis tree):
 
@@ -106,4 +107,5 @@ The example configurations using each process of this component (paths from the 
 | `TRestRawSignalChannelSelectionProcess` | `examples/TREXDMToTracks.yaml`, `libraries/raw/examples/FeminosRootToRaw.yaml`, `libraries/raw/examples/VetoAnalysis.yaml` |
 | `TRestRawSignalRecoverSaturationProcess` | `examples/TREXDMToTracks.yaml` |
 | `TRestRawSignalShapingProcess` | `libraries/raw/examples/RawSignalAnalysis.yaml` (commented) |
+| `TRestRawSignalTimeShiftProcess` | `libraries/raw/examples/RawSignalAnalysis.yaml` (commented) |
 | `TRestRawZeroSupressionToRawProcess` | `libraries/raw/examples/RawSignalAnalysis.yaml` (commented) |

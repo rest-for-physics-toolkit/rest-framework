@@ -32,7 +32,7 @@ A readout gives the channel of a position and the position of a channel, the dis
 
 | Class | Description |
 | --- | --- |
-| `TRestDetectorReadout` | Abstract base: ROOT `TGeoManager` geometry, decoding physical ID ↔ DAQ ID, position lookup, distance to the readout, export/import to ROOT files, 3D views. |
+| `TRestDetectorReadout` | Abstract base: ROOT `TGeoManager` geometry, decoding physical ID ↔ DAQ ID, position lookup (in the geometry, from several threads at the same time when its shapes allow it), distance to the readout, export/import to ROOT files, 3D views. |
 | `TRestMicromegasReadout` | Micromegas strip plane (X and Y strips of interleaved pixels) with `nChannels`, `pitch`, position, normal along an axis (X, Y or Z; the strips measure the two other axes), rotation about the normal and the drift volume (`gasThickness`, the cathode). |
 | `TRestMicromegasReadoutParameters` | The `readoutParameters` of a `TRestMicromegasReadout`. |
 | `TRestGDMLReadout` | Readout taken from the GDML geometry of the simulation (e.g. vetoes): channels selected by regular expressions on the volume paths, with an optional readout volume (light guide) for the light attenuation. |
@@ -61,7 +61,7 @@ Hits processes (`TRestDetectorHitsEvent` to `TRestDetectorHitsEvent`):
 
 | Class | Description |
 | --- | --- |
-| `TRestDetectorHitsDriftProcess` | Converts the energy of the hits into ionisation electrons (Fano or Poisson fluctuations) and drifts them to the readout with the diffusion and attachment of the medium: hits on the readout plane at their arrival time (drift velocity of the medium). `diffusion: false`: each hit projected whole on the readout at its drift time (charge fluctuation and mean attachment kept). Special simulations with a field map: `responseFile`, a `TRestDetectorDriftResponse` instead of the drift field of the medium (each electron survives with the arrived fraction at its position and reaches the readout plane with a displacement and a drift time sampled from the response; hits outside its grid removed). |
+| `TRestDetectorHitsDriftProcess` | Converts the energy of the hits into ionisation electrons (Fano or Poisson fluctuations) and drifts them to the readout with the diffusion and attachment of the medium: hits on the readout plane at their arrival time (drift velocity of the medium). `transSpread`/`longSpread`: constant gaussian spreads (mm) of each electron along the readout plane and along the drift (in its arrival time), added to the diffusion (widths that do not depend on the drift distance, e.g. avalanche, electronics). `diffusion: false`: each hit projected whole on the readout at its drift time (charge fluctuation and mean attachment kept). Special simulations with a field map: `responseFile`, a `TRestDetectorDriftResponse` instead of the drift field of the medium (each electron survives with the arrived fraction at its position and reaches the readout plane with a displacement and a drift time sampled from the response; hits outside its grid removed). |
 | `TRestDetectorHitsTimeProjectionProcess` | Inverse of the drift: the coordinate along the readout normal from the time of the hits (`driftVelocity`, or the one of the medium), e.g. after `TRestDetectorSignalToHitsProcess`; an X strip hit becomes XZ. Observable `NHitsWithoutDrift`. |
 | `TRestDetectorAvalancheProcess` | Multiplies the drifted electrons by the avalanche gain of the amplification gap, with Polya fluctuations, from a gain table of the medium. Special simulations with a field map: `responseFile`, a `TRestDetectorAmplificationResponse` (each electron amplified with its transparency, its gain and the time to the anode sampled from the response; with the map of the cell, the transparency and the mean gain of the position of the hit in its pixel of the readout, `TRestDetectorReadout::GetPixelPosition`, whatever the rotations of the readout; charge sharing between pads, each hit displaced in the readout plane by the Gaussian `GetSharingSigma` of the response). |
 | `TRestDetectorHitsSmearingProcess` | Applies the energy resolution of the detector (one gaussian gain per event), optionally without the Fano part. |
@@ -75,7 +75,7 @@ Signal processes:
 
 | Class | Input → output | Description |
 | --- | --- | --- |
-| `TRestDetectorHitsToSignalProcess` | hits → signals | Generic: adds the energy of each hit to the signal of the channel at its position, at its time (no drift: the hits are already on the readout, e.g. after `TRestDetectorHitsDriftProcess`); observable `NHitsRejected`. |
+| `TRestDetectorHitsToSignalProcess` | hits → signals | Generic: adds the energy of each hit to the signal of the channel at its position, at its time (no drift: the hits are already on the readout, e.g. after `TRestDetectorHitsDriftProcess`); `deadChannels` (DAQ IDs, e.g. floating strips) collect no charge, a fraction `deadChannelTransfer` of it going to the live channels around (the rest lost); `channelGains` (a dataset of `TRestDataSetChannelGain`) multiplies the charge of each channel by its relative gain measured in the data; observables `NHitsRejected`, `NHitsDead`. |
 | `TRestDetectorSignalShapingProcess` | signals → signals | Convolves the signals with the response of the electronics in physical time units (gaus, exponential, shaper, shaperSin). |
 | `TRestDetectorSignalRecoveryProcess` | signals → signals | Recovers the signals of dead channels from their adjacent channels, preserving the charge. |
 | `TRestDetectorSignalPeaksFinderProcess` | signals → signals | Finds the peaks of all the signals and groups them in time coincidence windows (observables of the peaks and windows). |
@@ -105,6 +105,7 @@ The conversions to raw signals and back (`TRestDetectorSignalToRawSignalProcess`
 | Class | Description |
 | --- | --- |
 | `TRestDataSetTardis` | Dataset process (`TRestDataSetProcessManager`): adds `<name>_timeDelay`, the time since the previous event in chronological order across the runs, or with `channels` since the previous event in the same channels of the readout (neighbours within `channelTolerance`, each group of channels: X and Y strips, fibre families), optionally only since the events with `previousObservable` over `previousThreshold` (e.g. high energy events); its `cuts` filter the dataset. |
+| `TRestDataSetChannelGain` | Dataset process (`TRestDataSetProcessManager`): relative gain of each channel from the events of a peak (the amplitudes of the signals, `rawToSignal_SignalsID` and `rawToSignal_SignalsMaxAmplitude`), least squares with the corrected amplitudes of each group of channels (X and Y strips, from the readout of the reference) adding up to the same value; `excludeChannels` (e.g. dead), `minEntries`; results `channels`, `gains` (amplitudes proportional to them); column `<name>_Amplitudes` (divided by the gains). Given to the simulation by `TRestDetectorHitsToSignalProcess` (`channelGains`); the data are not corrected for them (`TRestDataSetGainMap` corrects the energy by position). Replaces legacy `TRestDetectorSingleChannelAnalysisProcess`. |
 | `TRestDataSetGainMap` | Dataset process (`TRestDataSetProcessManager`): divides the extent of the readout in segments, fits the calibration peaks of each segment and adds the columns of the energy calibrated per segment and with the whole readout; refits and drawings in restRoot. |
 
 ## Macros
@@ -181,6 +182,7 @@ The example configurations using each process of this component (paths from the 
 
 | Process | Examples |
 | --- | --- |
+| `TRestDataSetChannelGain` | `libraries/detector/examples/DataSetCalibration.yaml` (commented) |
 | `TRestDataSetGainMap` | `libraries/detector/examples/DataSetCalibration.yaml` |
 | `TRestDataSetTardis` | `examples/DataSetTardis.yaml`, `examples/TREXDMTardis.yaml` |
 | `TRestDetectorAvalancheProcess` | `libraries/connectors/examples/Geant4ToDriftHits.yaml` (commented) |

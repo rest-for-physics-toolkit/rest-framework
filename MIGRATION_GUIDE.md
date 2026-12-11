@@ -518,7 +518,8 @@ are not migrated.
 | TRestDetectorHitsGaussAnalysisProcess, TRestDetectorHitsReadoutAnalysisProcess | Not migrated: TRestDetectorHitsAnalysisProcess (`gaussFit`, FiducialEnergy). GaussSigma: gaussian integrated over each strip (centre and sigma fitted, without Minuit), not evaluated at the strip centres; -1 with fewer than three strips with energy (1% of the largest); continuous coordinates (the drift) with a resolution per hit, `gaussResolution` (default [0, 0, 0.1 mm]) |
 | TRestDetectorHitmapAnalysisProcess | Not migrated: TRestDetectorHitsTransformationProcess + MeanX/Y/Z |
 | TRestDetectorHitsReductionProcess | Not migrated: TRestTrackReductionProcess |
-| TRestDetectorSingleChannelAnalysisProcess, TRestDetectorGainMap, TRestDetectorPositionMappingProcess | Not migrated: TRestDataSetGainMap |
+| TRestDetectorSingleChannelAnalysisProcess | TRestDataSetChannelGain (dataset process: least squares gains of all the channels, groups balanced) + TRestDetectorHitsToSignalProcess `channelGains` (the gains given to the simulation, the data not corrected) |
+| TRestDetectorGainMap, TRestDetectorPositionMappingProcess | Not migrated: TRestDataSetGainMap |
 | TRestDetectorSignalChannelActivityProcess | Not migrated: TRestAnalysisPlot of SignalsID/SignalsPhysicalID (`connectors/examples/ChannelActivity.yaml`) |
 | TRestDetectorHitsShuffleProcess, TRestDetectorHits3DReconstructionProcess, TRestDetectorTriggerAnalysisProcess, TRestDetectorDaqChannelSwitchingProcess, TRestDetector | Not migrated |
 | TRestDetectorHitsEventViewer, TRestDetectorReadoutEventViewer, TRestDetectorSignalViewerProcess | Not migrated (DrawEvent, TRestBrowser, TRestEventViewer) |

@@ -213,6 +213,15 @@ template <typename T>
 void GetSinNoise(std::vector<T>& noise, double maxAmplitude, double period, double phase = 0,
                  TRandom* random = nullptr);
 
+/// \brief Fills `noise` (its size kept) with shaped noise: gaussian white noise (one draw per sample, from
+/// `random`, gRandom if nullptr) convolved with `response` (e.g. BuildResponse) and scaled to an rms of
+/// `amplitude`, the noise of an electronics whose shaper filters it (correlated over the length of the
+/// response). The white noise starts a response length before the first sample, so all the samples have the
+/// same rms. Zeros if amplitude is not positive or the response is empty or null.
+template <typename T>
+void GetShapedNoise(std::vector<T>& noise, double amplitude, const std::vector<double>& response,
+                    TRandom* random = nullptr);
+
 /// \brief Points grouped in time windows [k * intWindow, (k + 1) * intWindow) (any integer k): (center of
 /// the window, mean value of its points), in increasing time. Throws std::invalid_argument if intWindow is
 /// not positive.

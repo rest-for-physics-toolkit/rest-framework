@@ -908,10 +908,11 @@ objects in `RESTDataSetStore/<class>/<name>`.
 | Process | Library | Columns added | Parameters obtained |
 |---|---|---|---|
 | `TRestDataSetCalibration` | analysis | `<name>_<calibratedObservable>` (default `calib_Energy`) = slope · observable + intercept (keV) | `slope`, `intercept`, fit of each peak (`peaks`, RooFit, gaussian or Crystal Ball) |
+| `TRestDataSetChannelGain` | detector | `<name>_Amplitudes` (the amplitudes of the signals divided by the gains of their channels) | Relative gain of each channel (`channels`, `gains`), least squares on the events of a peak with the groups of channels (X/Y strips) balanced; given to the simulation by `TRestDetectorHitsToSignalProcess` `channelGains` (the data are not corrected) |
 | `TRestDataSetGainMap` | detector | `<name>_<calibratedObservable>` per segment of the readout and `..NoSegmentation` | Calibration of each segment (`segments`, `splitX/Y`) and of the whole readout |
 | `TRestDataSetLogOdds` | analysis | `<name>_<observable>` = −log(p / w) (the probability density) for each observable, and `<name>_total` | PDF of each observable in the reference (`nBins`, or automatic bins of width 2 IQR / n^(1/3)) |
 | `TRestDataSetTMVA` | analysis | `<name>_score` (NaN for an entry with an observable not finite or out of its `ranges`) | A trained TMVA method (BDT by default), signal = reference, background = `backgroundFileName`, or a method per fold of `foldColumn` (eventID) modulo `folds` scoring the entries of its fold; ROC integral, separation, KS tests |
-| `TRestDataSetSignalSelection` | analysis | (filters the entries: the range, its `selectionCuts`, and its `cuts` with `applyCuts` or when the reference is the dataset itself; NaN and entries failing `selectionCuts` never kept, counted in the efficiency) | `range` of `observable` between the `quantiles` of the reference, and its `efficiency` |
+| `TRestDataSetSignalSelection` | analysis | (filters the entries: the range, its `selectionCuts`, and its `cuts` with `applyCuts` or when the reference is the dataset itself; NaN and entries failing `selectionCuts` never kept, counted in the efficiency) | `range` of `observable` between the `quantiles` of the reference, and its `efficiency`; with `folds` (those of the `TRestDataSetTMVA` of a score, `foldColumn` modulo `folds`), the `ranges` and `efficiencies` of each fold, every entry selected with the range of its fold |
 | `TRestDataSetCombine` | analysis | The columns of another dataset of the same events (`combineFileName`, `observables`, `prefix`), matched by run, `eventID` and `subEventID`, and `<name>_matched` (0 where the event is not there: default values, or filtered without `keepUnmatched`) | None (e.g. the vetoes and the Micromegas analysed apart, combined) |
 | `TRestDataSetTardis` | detector | `<name>_timeDelay`: time in seconds since the previous event in chronological order across all runs (with `channels`: in the same place of the readout); NaN for the first event | None (its `cuts` filter the dataset) |
 
@@ -1003,7 +1004,9 @@ The [detector library](../libraries/detector/README.md) describes the detector:
   (`charge`, `light` or `wls`), so a scintillator, its fibres and a gas need no names unless two media have
   the same key.
   The drift is only in the processes of the charge: `TRestDetectorHitsDriftProcess` (simulation: the
-  electrons on the readout plane at their arrival time) and `TRestDetectorHitsTimeProjectionProcess`
+  electrons on the readout plane at their arrival time; `transSpread` and `longSpread` add constant
+  gaussian spreads, in mm, to the diffusion of the medium, for widths that do not depend on the drift
+  distance) and `TRestDetectorHitsTimeProjectionProcess`
   (data: the coordinate along the drift from the time, after `TRestDetectorSignalToHitsProcess`).
   `TRestDetectorHitsToSignalProcess` and `TRestDetectorSignalToHitsProcess` are generic (channel, energy and
   time), the same for charge and light.

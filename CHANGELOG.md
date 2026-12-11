@@ -6,11 +6,57 @@ releases); the notes of the GitHub release list its pull requests.
 
 ## Unreleased
 
+- TRestDetectorHitsDriftProcess `transSpread` and `longSpread` (mm, 0 by default): constant gaussian spreads
+  of each diffused electron along the readout plane and along the drift (in its arrival time), added to the
+  diffusion of the medium (sigma^2 = spread^2 + D^2 * distance). IAXO-D1: with the diffusion alone tuned to
+  the mean widths of a 55Fe calibration, the simulated widths were spread too much (narrow events too
+  narrow), and the log odds selected 75 % of the simulated 55Fe instead of 81 %.
+- TRestDetectorReadout: the channels of positions (GetChannelFromPosition, GetPixelPosition) searched in
+  the geometry without the lock of the geometries (LocateNode: the search of TGeoManager::FindNode reading
+  only the geometry, the scratch of the voxel finders per thread, the assemblies entered by their nodes),
+  in parallel in the threads of restManager; with the lock for the geometries with divisions, MANY nodes
+  or other shapes (CanLocateUnlocked). TRestDetectorHitsToSignalProcess ran one thread at a time (IAXO-D1
+  Geant4ToRaw: 14 ms per event with 16 threads, 96 ms with 64).
+- TRestRawSignalTimeShiftProcess (raw): time offsets of the acquisition between blocks of channels (e.g.
+  AGET chips sampling a clock cycle apart). It stores the time of each block in each event (`BlockTimes`,
+  pulses found as in the zero suppression of TRestRawToDetectorSignalProcess); with `shiftsFile`, a
+  calibration processed by it, it fits the offsets on the medians of the time differences of the pairs of
+  blocks of different `group` (e.g. X and Y strips, the same charge at the same time) and delays the
+  signals of each block of every event by the rounded offset, in whole samples (or a `shift` given).
+  IAXO-D1: two of its four AGET chips one sample early in a calibration.
+- TRestRawCommonNoiseReductionProcess: block key `signalRange` [first, second), the bins where the real
+  signal of a channel is searched (the whole signal by default); the correction is applied to all the bins.
+  IAXO-D1 LSC data: the first bin of the FEMDAQ files far from the baseline in every channel, so no chip was
+  corrected.
+- TRestDataSetSignalSelection `folds`, `foldColumn`: with the folds of the TRestDataSetTMVA of a score, a
+  range per fold holding the quantiles of the reference entries of that fold (results `ranges`,
+  `efficiencies`), each entry selected with the range of its fold: the same efficiency in every fold (the
+  methods of the folds score on slightly different scales; IAXO-D1: 79.6 vs 80.2 % at the 55Fe peak with
+  one range).
 - TRestDataSetTMVA `folds` (cross-training): with N >= 2, a method per fold of an integer column
   (`foldColumn`, eventID by default) modulo N, trained with the entries of the other folds, scores the entries
   of its fold; with 2 folds, the method trained with the even events scores the odd ones and the other way
   round. `weights` is a list (a method per fold): process the datasets of TRestDataSetTMVA again. The ROC
   integral is computed from the scores of the test samples (TMVA::ROCCurve, the same as the factory).
+- The fits of the pulses (`gaussFit`, `landauFit` and `agetFit` of TRestDetectorSignalToHitsProcess, the
+  AGET fit of TRestRawSignalRecoverSaturationProcess) no longer serialize the threads of restManager: least
+  squares with a Minuit2 minimizer per thread and the functions as C++ code, instead of a TF1 of a ROOT
+  formula and TGraph::Fit per signal (parsing, global list of functions and minimizer from the plugin manager,
+  all under the global lock of ROOT). Same fit settings as TGraph::Fit (Migrad, strategy 1, tolerance 0.01);
+  the results may differ in the last digits. ROOT component Minuit2 required (on by default).
+- TRestRawSignalAddNoiseProcess: noise method `shaped`, gaussian noise of rms `amplitude` filtered by a
+  shaping response (`shapingType`, `shapingTime` in bins), correlated over the shaping time as the noise of
+  the AGET/AFTER electronics (white noise is averaged out by the pulse fits; shaped noise shifts the times
+  and amplitudes of the pulses). `TRestPulseShapeAnalysis::GetShapedNoise`.
+- TRestDetectorHitsToSignalProcess: `deadChannels` (DAQ IDs) collect no charge, e.g. strips disconnected
+  from the detector (floating); a fraction `deadChannelTransfer` of the charge of their hits is collected by
+  the live channels around them, the rest is lost. Observable `NHitsDead`.
+- TRestDataSetChannelGain (detector library), a dataset process: relative gain of each readout channel
+  from the events of a peak, a least squares fit of the amplitudes of the signals (SignalsID,
+  SignalsMaxAmplitude of TRestRawToDetectorSignalProcess) with the groups of channels (X and Y strips)
+  balanced. TRestDetectorHitsToSignalProcess `channelGains` gives them to the simulation (the charge of
+  each channel multiplied by its gain); the data are not corrected for them (the energy is corrected by
+  position with TRestDataSetGainMap). Replaces the legacy TRestDetectorSingleChannelAnalysisProcess.
 
 ## 3.1.0 (2026-12-09)
 

@@ -1,13 +1,15 @@
 #include "TRestPulseShapeAnalysis.h"
 
+#include <Math/Functor.h>
+#include <Minuit2/Minuit2Minimizer.h>
 #include <TF1.h>
-#include <TFitResult.h>
 #include <TRandom.h>
 
 #include <algorithm>
 #include <cmath>
 #include <functional>
 #include <iostream>
+#include <limits>
 #include <map>
 #include <memory>
 #include <numeric>
@@ -17,16 +19,96 @@ namespace {
 
 constexpr double kAgetPeakU = 1.1664;  // u where u^3 e^{-3u} sin(u) is maximum
 
-using TF1Maker = std::function<std::unique_ptr<TF1>(double lower, double upper)>;
+/// A fitted function of x and its parameters
+using Model = std::function<double(double x, const double* p)>;
 
-/// Fits the function (parameter 0 = amplitude, 1 = position, 2 = width) to the top of the pulse: the points
+/// A parameter of FitLeastSquares: its initial (then fitted) value, its limits (infinite: none) and
+/// whether it is fixed
+struct FitParameter {
+    double value;
+    double low = -std::numeric_limits<double>::infinity();
+    double high = std::numeric_limits<double>::infinity();
+    bool fixed = false;
+    double error = 0;  ///< Fitted
+};
+
+/// Least-squares fit of the model to the points of the graph with x in [xLow, xHigh], all with weight 1, as
+/// TGraph::Fit of a graph without errors and with the same settings: Minuit2 Migrad (the default minimizer of
+/// ROOT), strategy 1, tolerance 0.01, at most 1000 + 100 n + 5 n^2 calls (FitConfig), initial steps as HFit
+/// (30 % of the value, 0.3 if 0; with two limits 0.1 of their range, less near a limit). A minimizer per
+/// thread, reused: TGraph::Fit creates one per fit through the plugin manager and reads the default options
+/// under the global lock of ROOT, which serialized the threads of restManager (one fit per signal). Returns
+/// whether the minimum is valid; the parameters get the fitted values.
+bool FitLeastSquares(const TGraph& signal, double xLow, double xHigh, const Model& model,
+                     std::vector<FitParameter>& parameters, int printLevel = 0) {
+    std::vector<double> xs, ys;
+    for (int i = 0; i < signal.GetN(); i++) {
+        const double x = signal.GetPointX(i);
+        if (x < xLow || x > xHigh) continue;
+        xs.push_back(x);
+        ys.push_back(signal.GetPointY(i));
+    }
+    const auto chi2 = [&](const double* p) {
+        double sum = 0;
+        for (size_t i = 0; i < xs.size(); i++) {
+            const double residual = ys[i] - model(xs[i], p);
+            sum += residual * residual;
+        }
+        return sum;
+    };
+    const int n = static_cast<int>(parameters.size());
+    const ROOT::Math::Functor function(chi2, n);
+
+    thread_local ROOT::Minuit2::Minuit2Minimizer minimizer(ROOT::Minuit2::kMigrad);
+    minimizer.Clear();
+    minimizer.SetPrintLevel(printLevel);
+    minimizer.SetStrategy(1);
+    minimizer.SetTolerance(0.01);
+    minimizer.SetErrorDef(1);  // before SetFunction, which takes it
+    minimizer.SetMaxFunctionCalls(1000 + 100 * n + 5 * n * n);
+    minimizer.SetMaxIterations(0);
+    minimizer.SetFunction(function);
+    for (int i = 0; i < n; i++) {
+        const FitParameter& par = parameters[i];
+        const std::string name = "p" + std::to_string(i);
+        if (par.fixed) {
+            minimizer.SetFixedVariable(i, name, par.value);
+            continue;
+        }
+        const bool hasLow = std::isfinite(par.low), hasHigh = std::isfinite(par.high);
+        double step = par.value != 0 ? 0.3 * std::abs(par.value) : 0.3;
+        if (hasLow && hasHigh) {
+            step = 0.1 * (par.high - par.low);
+            if (par.value < par.high && par.high - par.value < 2 * step) {
+                step = (par.high - par.value) / 2;
+            } else if (par.value > par.low && par.value - par.low < 2 * step) {
+                step = (par.value - par.low) / 2;
+            }
+            minimizer.SetLimitedVariable(i, name, par.value, step, par.low, par.high);
+        } else if (hasLow) {
+            minimizer.SetLowerLimitedVariable(i, name, par.value, step, par.low);
+        } else if (hasHigh) {
+            minimizer.SetUpperLimitedVariable(i, name, par.value, step, par.high);
+        } else {
+            minimizer.SetVariable(i, name, par.value, step);
+        }
+    }
+    const bool valid = minimizer.Minimize();
+    for (int i = 0; i < n; i++) {
+        parameters[i].value = minimizer.X()[i];
+        parameters[i].error = minimizer.Errors() ? minimizer.Errors()[i] : 0;
+    }
+    return valid;
+}
+
+/// Fits the model (parameter 0 = amplitude, 1 = position, 2 = width) to the top of the pulse: the points
 /// over half the maximum around it and one more on each side. The initial values come from the pulse (the
 /// amplitude is the maximum value times amplitudeScale, the position the time of the maximum, the width from
 /// the width at half maximum) and the position is limited to the window, so the fit does not depend on where
 /// the pulse is in the time window. Returns {position, amplitude}; the maximum point if the top has less
 /// than 4 points or the fit fails (with a warning); {-1, -1} for an empty graph.
 std::pair<double, double> FitAroundMaximum(TGraph& signal, const char* label, double amplitudeScale,
-                                           const TF1Maker& make) {
+                                           const Model& model) {
     const int n = signal.GetN();
     if (n == 0) return {-1, -1};
 
@@ -43,21 +125,16 @@ std::pair<double, double> FitAroundMaximum(TGraph& signal, const char* label, do
     if (right - left + 1 < 4 || !(upper > lower)) return {maxTime, maxValue};
 
     const double width = (upper - lower) / 2.355;  // FWHM (plus a point on each side) to sigma
-    std::unique_ptr<TF1> f = make(lower, upper);
-    f->SetParameters(maxValue * amplitudeScale, maxTime, width);
-    f->SetParLimits(1, lower, upper);
-    f->SetParLimits(2, width / 20, width * 20);
-    // B: the initial values and limits are used also with the predefined functions (gaus, landau)
-    TFitResultPtr fitResult = signal.Fit(f.get(), "QNRSB");
-
-    if (!fitResult.Get() || !fitResult->IsValid()) {
+    std::vector<FitParameter> parameters = {
+        {maxValue * amplitudeScale}, {maxTime, lower, upper}, {width, width / 20, width * 20}};
+    if (!FitLeastSquares(signal, lower, upper, model, parameters)) {
         std::cout << "WARNING: bad " << label << " fit with maximum at time = " << maxTime
                   << ". Failed parameters:";
-        for (int i = 0; i < f->GetNpar(); i++) std::cout << " " << f->GetParameter(i);
+        for (const auto& parameter : parameters) std::cout << " " << parameter.value;
         std::cout << ". The maximum point is used" << std::endl;
         return {maxTime, maxValue};
     }
-    return {f->GetParameter(1), f->GetParameter(0)};
+    return {parameters[1].value, parameters[0].value};
 }
 
 template <typename T>
@@ -623,8 +700,11 @@ std::vector<std::pair<double, double>> TRestPulseShapeAnalysis::GetPeaks(
 /// than 4 points or the fit fails; (-1, -1) for an empty graph.
 ///
 std::pair<double, double> TRestPulseShapeAnalysis::GetMaxGauss(TGraph& signal) {
-    return FitAroundMaximum(signal, "gaussian", 1.0, [](double lo, double hi) {
-        return std::make_unique<TF1>("gaus", "gaus", lo, hi);
+    // The function of ROOT's "gaus" as C++ code, without TF1: a TF1 of a formula is parsed by TFormula and
+    // listed in gROOT under the global lock of ROOT, which serialized the threads of restManager
+    return FitAroundMaximum(signal, "gaussian", 1.0, [](double x, const double* p) {
+        const double u = (x - p[1]) / p[2];
+        return p[0] * std::exp(-0.5 * u * u);
     });
 }
 
@@ -638,9 +718,9 @@ std::pair<double, double> TRestPulseShapeAnalysis::GetMaxGauss(TGraph& signal) {
 ///
 std::pair<double, double> TRestPulseShapeAnalysis::GetMaxLandau(TGraph& signal) {
     // landau(mpv, sigma) has its maximum ~0.18 times the constant
-    return FitAroundMaximum(signal, "landau", 1 / 0.1806, [](double lo, double hi) {
-        return std::make_unique<TF1>("landau", "landau", lo, hi);
-    });
+    // ROOT's "landau" as C++ code (GetMaxGauss)
+    return FitAroundMaximum(signal, "landau", 1 / 0.1806,
+                            [](double x, const double* p) { return p[0] * TMath::Landau(x, p[1], p[2]); });
 }
 
 ///////////////////////////////////////////////
@@ -669,30 +749,39 @@ std::unique_ptr<TF1> TRestPulseShapeAnalysis::FitAget(TGraph& signal, bool withS
     }
     width = std::max(width, 1e-3);
 
-    auto f = std::make_unique<TF1>(
-        "agetFit",
-        [withSine, peakU](const double* x, const double* p) {
-            const double u = (x[0] - p[2]) / p[3] + peakU;
-            if (u <= 0) return p[0];
-            return p[0] + p[1] * AgetShape(u, withSine) / AgetShape(peakU, withSine);
-        },
-        xMin, xMax, 4);
-    f->SetParNames("Baseline", "Amplitude", "Time", "Width");
+    const auto model = [withSine, peakU](double x, const double* p) {
+        const double u = (x - p[2]) / p[3] + peakU;
+        if (u <= 0) return p[0];
+        return p[0] + p[1] * AgetShape(u, withSine) / AgetShape(peakU, withSine);
+    };
+    std::vector<FitParameter> parameters = {{0, -100, 350.0},
+                                            {maxAbove, 0, maxAbove * 100},
+                                            {maxTime, xMin, xMax + (xMax - xMin)},
+                                            {width, width * 1e-3, width * 1e3}};
     if (fixedBaseline) {
-        f->FixParameter(0, *fixedBaseline);
-    } else {
-        f->SetParameter(0, 0);
-        f->SetParLimits(0, -100, 350.0);
+        parameters[0] = FitParameter{*fixedBaseline};
+        parameters[0].fixed = true;
     }
-    f->SetParameter(1, maxAbove);
-    f->SetParLimits(1, 0, maxAbove * 100);
-    f->SetParameter(2, maxTime);
-    f->SetParLimits(2, xMin, xMax + (xMax - xMin));
-    f->SetParameter(3, width);
-    f->SetParLimits(3, width * 1e-3, width * 1e3);
+    // Fitted without TF1 (FitLeastSquares: a TF1 per signal and TGraph::Fit serialize the threads)
+    if (!FitLeastSquares(signal, xMin, xMax, model, parameters, verbose ? 1 : 0)) return nullptr;
 
-    TFitResultPtr fitResult = signal.Fit(f.get(), verbose ? "RS" : "RNQS");
-    if (!fitResult.Get() || !fitResult->IsValid()) return nullptr;
+    auto f = std::make_unique<TF1>(
+        "agetFit", [model](const double* x, const double* p) { return model(x[0], p); }, xMin, xMax, 4, 1,
+        TF1::EAddToList::kNo);
+    f->SetParNames("Baseline", "Amplitude", "Time", "Width");
+    for (int i = 0; i < 4; i++) {
+        f->SetParameter(i, parameters[i].value);
+        f->SetParError(i, parameters[i].error);
+    }
+    if (fixedBaseline) f->FixParameter(0, *fixedBaseline);
+    if (verbose) {
+        std::cout << "FitAget:";
+        for (int i = 0; i < 4; i++) {
+            std::cout << " " << f->GetParName(i) << " = " << parameters[i].value << " +- "
+                      << parameters[i].error;
+        }
+        std::cout << std::endl;
+    }
     return f;
 }
 
@@ -982,6 +1071,35 @@ template void TRestPulseShapeAnalysis::GetSinNoise(std::vector<float>& noise, do
                                                    double period, double phase, TRandom* random);
 template void TRestPulseShapeAnalysis::GetSinNoise(std::vector<double>& noise, double maxAmplitude,
                                                    double period, double phase, TRandom* random);
+
+template <typename T>
+void TRestPulseShapeAnalysis::GetShapedNoise(std::vector<T>& noise, double amplitude,
+                                             const std::vector<double>& response, TRandom* random) {
+    if (!random) random = gRandom;
+    const size_t size = noise.size(), length = response.size();
+    double norm = 0;  // variance of the convolution of white noise of sigma 1
+    for (double r : response) norm += r * r;
+    if (size == 0 || length == 0 || !(amplitude > 0) || !(norm > 0)) {
+        std::fill(noise.begin(), noise.end(), static_cast<T>(0));
+        return;
+    }
+    const double scale = amplitude / std::sqrt(norm);
+    // White noise from length - 1 samples before the first one: every output sample is a full sum
+    std::vector<double> white(size + length - 1);
+    for (double& w : white) w = random->Gaus(0.0, 1.0);
+    for (size_t i = 0; i < size; ++i) {
+        double sum = 0;
+        for (size_t k = 0; k < length; ++k) sum += response[k] * white[i + length - 1 - k];
+        noise[i] = static_cast<T>(scale * sum);
+    }
+}
+
+template void TRestPulseShapeAnalysis::GetShapedNoise(std::vector<short>& noise, double amplitude,
+                                                      const std::vector<double>& response, TRandom* random);
+template void TRestPulseShapeAnalysis::GetShapedNoise(std::vector<float>& noise, double amplitude,
+                                                      const std::vector<double>& response, TRandom* random);
+template void TRestPulseShapeAnalysis::GetShapedNoise(std::vector<double>& noise, double amplitude,
+                                                      const std::vector<double>& response, TRandom* random);
 
 double TRestPulseShapeAnalysis::ShapingFunction(const std::string& type, double u) {
     if (type == "gaus") return std::exp(-0.5 * u * u);

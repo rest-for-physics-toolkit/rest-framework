@@ -2,6 +2,7 @@
 
 #include <TRandom.h>
 
+#include <stdexcept>
 #include <vector>
 
 #include "TRestPulseShapeAnalysis.h"
@@ -21,12 +22,17 @@ using namespace TRestPulseShapeAnalysis;
 //        - method: "sin"
 //          amplitude: 100
 //          period: 55
+//        - method: "shaped"
+//          amplitude: 5
+//          shapingTime: 25
 
 static const bool TRestNoiseParameters_FieldsRegistered = []() {
     auto& reg = TRestMetadataFieldRegistry::Instance();
     reg.RegisterField<TRestNoiseParameters>("method", &TRestNoiseParameters::fNoiseMethod);
     reg.RegisterField<TRestNoiseParameters>("amplitude", &TRestNoiseParameters::fNoiseAmplitude);
     reg.RegisterField<TRestNoiseParameters>("period", &TRestNoiseParameters::fNoisePeriod);
+    reg.RegisterField<TRestNoiseParameters>("shapingType", &TRestNoiseParameters::fShapingType);
+    reg.RegisterField<TRestNoiseParameters>("shapingTime", &TRestNoiseParameters::fShapingTime);
     return true;
 }();
 
@@ -39,7 +45,20 @@ TRestNoiseParameters::TRestNoiseParameters(const std::string& name, const YAML::
 
 void TRestNoiseParameters::LoadConfig() {
     UpdateParamsFromYAML<TRestNoiseParameters>(fNode);
-    fNoiseMethod = TRestTools::NormalizeOption("method", fNoiseMethod, {"white", "sin", "sinusoidal"});
+    fNoiseMethod =
+        TRestTools::NormalizeOption("method", fNoiseMethod, {"white", "sin", "sinusoidal", "shaped"});
+    fShapingType = TRestTools::NormalizeOption("shapingType", fShapingType, kShapingTypes);
+    fResponse.clear();
+    if (fNoiseMethod == "shaped") {
+        if (!(fShapingTime > 0)) {
+            throw std::runtime_error("TRestNoiseParameters: the shaped noise needs shapingTime > 0 (bins)");
+        }
+        int center = 0;  // a shift of the response does not change the noise
+        fResponse = BuildResponse(fShapingType, fShapingTime, 1, center);
+        if (fResponse.empty()) {
+            throw std::runtime_error("TRestNoiseParameters: empty response of the shaped noise");
+        }
+    }
     UpdateYAMLFromParams<TRestNoiseParameters>(fNode);
 }
 
@@ -114,6 +133,13 @@ bool TRestRawSignalAddNoiseProcess::ProcessEvent(const TRestEvent& input, TRestE
                 auto& sig = signalEvent->GetSignal(s);
                 noiseData.resize(sig.GetNPoints());
                 GetWhiteNoise(noiseData, noiseAmp, &fRandom);
+                for (int b = 0; b < sig.GetNPoints(); b++) sig.IncreaseBinByClamped(b, noiseData[b]);
+            }
+        } else if (method == "shaped") {
+            for (int s = 0; s < signalEvent->GetNumberOfSignals(); s++) {
+                auto& sig = signalEvent->GetSignal(s);
+                noiseData.resize(sig.GetNPoints());
+                GetShapedNoise(noiseData, noiseAmp, noisePar.fResponse, &fRandom);
                 for (int b = 0; b < sig.GetNPoints(); b++) sig.IncreaseBinByClamped(b, noiseData[b]);
             }
         } else {                                                           // sin or sinusoidal

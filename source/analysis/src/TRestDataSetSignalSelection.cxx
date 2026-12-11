@@ -5,6 +5,8 @@
 #include <filesystem>
 #include <limits>
 #include <stdexcept>
+#include <string>
+#include <utility>
 #include <vector>
 
 #include "TRestDataSet.h"
@@ -35,6 +37,13 @@
 /// efficiency, are then those of the selection with these cuts: [0, 0.8] keeps 80% of the reference (within
 /// `cuts`), the cut included, as long as the entries failing it are fewer than the 20% cut away.
 ///
+/// ### Folds
+/// With a score of TRestDataSetTMVA trained in `folds` (a method per fold of `foldColumn` modulo folds, each
+/// scoring the entries of its fold), the score scales of the methods may differ slightly, and one range for
+/// all the folds gives them different efficiencies. With the same `folds` and `foldColumn`, the range is
+/// computed in each fold with the reference entries of that fold, and each entry of the dataset processed is
+/// selected with the range of its fold: the same efficiency in every fold.
+///
 /// ### Parameters
 /// * observable: column of the datasets.
 /// * quantiles: [lower, upper] quantiles of the reference kept, 0 <= lower < upper <= 1 (0 and 1: no limit
@@ -46,10 +55,15 @@
 ///   energy window. When the reference is the dataset processed itself (referenceFileName empty or the same
 ///   file) the cuts are always applied: the efficiency is then that of the entries kept.
 /// * selectionCuts: names of the TRestCut of the manager that are part of the selection (see above).
+/// * folds (1), foldColumn ("eventID"): a range per fold, foldColumn modulo folds (see Folds), as the
+///   `folds` of the TRestDataSetTMVA that computed the observable.
 ///
 /// ### Results
-/// * range: [min, max] of the observable kept (-.inf and .inf: no limit on that side).
-/// * efficiency: fraction of the reference in the range.
+/// * range: [min, max] of the observable kept (-.inf and .inf: no limit on that side); with folds, the
+///   lowest min and the highest max of the ranges.
+/// * efficiency: fraction of the reference in the range (with folds, in the range of the fold of each entry).
+/// * ranges, efficiencies: with folds, the range of each fold and the fraction of the reference entries of
+///   the fold in it.
 /// * referenceUsed, parametersFileName: see TRestDataSetProcess.
 ///
 /// Example (in a TRestDataSetProcessManager, the energy and fiducial cuts defined in the manager):
@@ -60,6 +74,7 @@
 ///      cuts: ["energy", "fiducial"]
 ///      observable: "bdt_score"
 ///      quantiles: [0.2, 1]
+///      folds: 2  # the folds of the TRestDataSetTMVA (foldColumn eventID)
 
 static const bool TRestDataSetSignalSelection_FieldsRegistered = []() {
     auto& reg = TRestMetadataFieldRegistry::Instance();
@@ -68,8 +83,13 @@ static const bool TRestDataSetSignalSelection_FieldsRegistered = []() {
     reg.RegisterField<TRestDataSetSignalSelection>("applyCuts", &TRestDataSetSignalSelection::fApplyCuts);
     reg.RegisterField<TRestDataSetSignalSelection>("selectionCuts",
                                                    &TRestDataSetSignalSelection::fSelectionCuts);
+    reg.RegisterField<TRestDataSetSignalSelection>("folds", &TRestDataSetSignalSelection::fFolds);
+    reg.RegisterField<TRestDataSetSignalSelection>("foldColumn", &TRestDataSetSignalSelection::fFoldColumn);
     reg.RegisterField<TRestDataSetSignalSelection>("range", &TRestDataSetSignalSelection::fRange);
     reg.RegisterField<TRestDataSetSignalSelection>("efficiency", &TRestDataSetSignalSelection::fEfficiency);
+    reg.RegisterField<TRestDataSetSignalSelection>("ranges", &TRestDataSetSignalSelection::fRanges);
+    reg.RegisterField<TRestDataSetSignalSelection>("efficiencies",
+                                                   &TRestDataSetSignalSelection::fEfficiencies);
     return true;
 }();
 
@@ -81,6 +101,33 @@ const bool kRegistered = []() {
         });
     return true;
 }();
+
+/// The range between the quantiles of the values of a fold (the NaN ones placed at nanValue, nNaN of them)
+/// and the number of values in it, the NaN ones not counted
+std::pair<std::pair<double, double>, size_t> QuantileRange(std::vector<double> values,
+                                                           const std::pair<double, double>& quantiles,
+                                                           double nanValue, size_t nNaN) {
+    constexpr double infinity = std::numeric_limits<double>::infinity();
+    std::pair<double, double> range = {-infinity, infinity};
+    const size_t n = values.size();
+    if (n == 0) return {range, 0};
+    std::sort(values.begin(), values.end());
+    // The lowest value above the lower fraction of the entries, the highest below the upper one
+    if (quantiles.first > 0) {
+        const auto index = static_cast<size_t>(std::floor(quantiles.first * n));
+        range.first = values[std::min(index, n - 1)];
+    }
+    if (quantiles.second < 1) {
+        const auto index = static_cast<size_t>(std::ceil(quantiles.second * n));
+        range.second = values[index > 0 ? index - 1 : 0];
+    }
+    const auto first = std::lower_bound(values.begin(), values.end(), range.first);
+    const auto last = std::upper_bound(values.begin(), values.end(), range.second);
+    if (!(last > first)) return {range, 0};
+    // The NaN entries in the range (only if they are more than the part cut away) are not selected
+    const auto nanInRange = std::min(nNaN, static_cast<size_t>(std::count(first, last, nanValue)));
+    return {range, static_cast<size_t>(last - first) - nanInRange};
+}
 }  // namespace
 
 TRestDataSetSignalSelection::TRestDataSetSignalSelection() : TRestDataSetProcess() {
@@ -99,18 +146,33 @@ void TRestDataSetSignalSelection::LoadConfig() {
     if (fObservable.empty()) throw std::runtime_error(context + ": no observable");
     if (!(fQuantiles.first >= 0 && fQuantiles.first < fQuantiles.second && fQuantiles.second <= 1))
         throw std::runtime_error(context + ": quantiles [lower, upper] with 0 <= lower < upper <= 1 needed");
+    if (fFolds < 1) throw std::runtime_error(context + ": folds " + std::to_string(fFolds) + " (at least 1)");
+    if (fFolds > 1 && fFoldColumn.empty()) throw std::runtime_error(context + ": folds without foldColumn");
     UpdateYAMLFromParams<TRestDataSetSignalSelection>(fNode);
+}
+
+std::string TRestDataSetSignalSelection::GetFoldExpression() const {
+    if (fFolds == 1) return "0";
+    // Non-negative also for a negative value of the column (as TRestDataSetTMVA)
+    const std::string n = std::to_string(fFolds) + "LL";
+    return "static_cast<int>((static_cast<long long>(" + fFoldColumn + ") % " + n + " + " + n + ") % " + n +
+           ")";
 }
 
 void TRestDataSetSignalSelection::ComputeParameters(const TRestDataSet&, ROOT::RDF::RNode frame) {
     const std::string context = "TRestDataSetSignalSelection '" + fName + "'";
     auto taken = frame.Take<double>(AsDouble(frame, fObservable));
-    // Whether each entry passes the selection cuts (booked in the same event loop)
+    // Whether each entry passes the selection cuts, and its fold (booked in the same event loop)
     const std::string selection = GetCutExpression(fSelectionCuts);
     ROOT::RDF::RResultPtr<std::vector<bool>> passing;
     if (!selection.empty()) {
         const std::string column = fName + "_selectionCuts";
         passing = frame.Define(column, "static_cast<bool>(" + selection + ")").Take<bool>(column);
+    }
+    ROOT::RDF::RResultPtr<std::vector<int>> foldsTaken;
+    if (fFolds > 1) {
+        const std::string column = fName + "_fold";
+        foldsTaken = frame.Define(column, GetFoldExpression()).Take<int>(column);
     }
     std::vector<double> values = *taken;
     if (values.empty()) throw std::runtime_error(context + ": no entries in the reference");
@@ -128,31 +190,46 @@ void TRestDataSetSignalSelection::ComputeParameters(const TRestDataSet&, ROOT::R
     // the efficiency: placed at the side cut away, the low one when only the lower quantile limits
     // (e.g. a score), otherwise the high one (std::sort is undefined with NaN)
     const double nanValue = fQuantiles.second < 1 ? infinity : -infinity;
+    // The values and the NaN entries of each fold
+    std::vector<std::vector<double>> foldValues(fFolds);
+    std::vector<size_t> foldNaN(fFolds, 0);
     size_t nNaN = 0;
-    for (double& value : values) {
+    for (size_t i = 0; i < values.size(); i++) {
+        const int fold = foldsTaken ? (*foldsTaken)[i] : 0;
+        double value = values[i];
         if (std::isnan(value)) {
             value = nanValue;
+            foldNaN[fold]++;
             nNaN++;
         }
+        foldValues[fold].push_back(value);
     }
-    std::sort(values.begin(), values.end());
     const size_t n = values.size();
 
-    // The lowest value above the lower fraction of the entries, the highest below the upper one
-    fRange = {-infinity, infinity};
-    if (fQuantiles.first > 0) {
-        const auto index = static_cast<size_t>(std::floor(fQuantiles.first * n));
-        fRange.first = values[std::min(index, n - 1)];
+    fRanges.clear();
+    fEfficiencies.clear();
+    size_t selected = 0;
+    for (int fold = 0; fold < fFolds; fold++) {
+        const auto [range, kept] = QuantileRange(foldValues[fold], fQuantiles, nanValue, foldNaN[fold]);
+        if (fFolds > 1 && foldValues[fold].empty()) {
+            throw std::runtime_error(context + ": no reference entries in the fold " + std::to_string(fold) +
+                                     " of " + fFoldColumn);
+        }
+        selected += kept;
+        if (fFolds == 1) {
+            fRange = range;
+            continue;
+        }
+        fRanges.push_back(range);
+        fEfficiencies.push_back(static_cast<double>(kept) / foldValues[fold].size());
+        fRange = fold == 0 ? range
+                           : std::pair<double, double>{std::min(fRange.first, range.first),
+                                                       std::max(fRange.second, range.second)};
+        RESTInfo << context << ": fold " << fold << ", " << fObservable << " in [" << range.first << ", "
+                 << range.second << "], efficiency " << fEfficiencies.back() << " of "
+                 << foldValues[fold].size() << " reference entries" << RESTendl;
     }
-    if (fQuantiles.second < 1) {
-        const auto index = static_cast<size_t>(std::ceil(fQuantiles.second * n));
-        fRange.second = values[index > 0 ? index - 1 : 0];
-    }
-    const auto first = std::lower_bound(values.begin(), values.end(), fRange.first);
-    const auto last = std::upper_bound(values.begin(), values.end(), fRange.second);
-    // The NaN entries in the range (only if they are more than the part cut away) are not selected
-    const auto nanInRange = std::min(nNaN, static_cast<size_t>(std::count(first, last, nanValue)));
-    fEfficiency = last > first ? static_cast<double>(last - first - nanInRange) / n : 0;
+    fEfficiency = static_cast<double>(selected) / n;
 
     RESTInfo << context << ": " << fObservable << " in [" << fRange.first << ", " << fRange.second
              << "], efficiency " << fEfficiency << " of " << n << " reference entries" << RESTendl;
@@ -180,8 +257,26 @@ void TRestDataSetSignalSelection::Apply(TRestDataSet& dataSet) const {
     const std::string selection = GetCutExpression(fSelectionCuts);
     if (!selection.empty()) frame = frame.Filter(selection, fName + "_selectionCuts");
     const std::string input = AsDouble(frame, fObservable);
-    const auto range = fRange;
-    frame = frame.Filter([range](double value) { return value >= range.first && value <= range.second; },
-                         {input}, fName);
+    if (fFolds > 1) {
+        if (fRanges.size() != static_cast<size_t>(fFolds)) {
+            throw std::runtime_error("TRestDataSetSignalSelection '" + fName +
+                                     "': " + std::to_string(fRanges.size()) + " ranges for " +
+                                     std::to_string(fFolds) + " folds");
+        }
+        // The fold of each entry in a hidden column (not written)
+        const std::string foldColumn = fName + "_fold";
+        frame = DefineColumn(frame, foldColumn, GetFoldExpression());
+        const auto ranges = fRanges;
+        frame = frame.Filter(
+            [ranges](double value, int fold) {
+                const auto& range = ranges[fold];
+                return value >= range.first && value <= range.second;
+            },
+            {input, foldColumn}, fName);
+    } else {
+        const auto range = fRange;
+        frame = frame.Filter([range](double value) { return value >= range.first && value <= range.second; },
+                             {input}, fName);
+    }
     dataSet.SetDataFrame(frame, {});
 }

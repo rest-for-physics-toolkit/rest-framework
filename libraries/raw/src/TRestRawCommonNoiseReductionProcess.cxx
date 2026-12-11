@@ -41,6 +41,7 @@ static const bool TRestCommonNoiseBlock_FieldsRegistered = []() {
                                              &TRestCommonNoiseBlock::fBaselineSigmaThreshold);
     reg.RegisterField<TRestCommonNoiseBlock>("signalSigmaThreshold",
                                              &TRestCommonNoiseBlock::fSignalSigmaThreshold);
+    reg.RegisterField<TRestCommonNoiseBlock>("signalRange", &TRestCommonNoiseBlock::fSignalRange);
     return true;
 }();
 
@@ -135,6 +136,13 @@ void TRestRawCommonNoiseReductionProcess::ProcessBlock(TRestRawSignalEvent& sign
     std::vector<std::vector<short>> activeData;
     std::vector<size_t> cleanIdx;
 
+    // The bins where real signal is searched: signalRange, or the whole signal
+    int signalBegin = 0, signalEnd = nBins;
+    if (block.fSignalRange.second > block.fSignalRange.first) {
+        signalBegin = std::clamp(block.fSignalRange.first, 0, nBins);
+        signalEnd = std::clamp(block.fSignalRange.second, signalBegin, nBins);
+    }
+
     for (int pos : members) {
         std::vector<short> data = signalEvent.GetSignal(pos).GetData();
 
@@ -147,8 +155,8 @@ void TRestRawCommonNoiseReductionProcess::ProcessBlock(TRestRawSignalEvent& sign
         if (sigma > 0) {
             const double limit = block.fSignalSigmaThreshold * sigma;
             const double hi = baseline + limit, lo = baseline - limit;
-            for (short v : data) {
-                if (v > hi || v < lo) {
+            for (int b = signalBegin; b < signalEnd; b++) {
+                if (data[b] > hi || data[b] < lo) {
                     hasSignal = true;
                     break;
                 }

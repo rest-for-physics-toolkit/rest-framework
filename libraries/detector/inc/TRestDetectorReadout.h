@@ -2,6 +2,7 @@
 #define TRESTDETECTORREADOUT_H
 
 #include <algorithm>
+#include <atomic>
 #include <cmath>
 #include <limits>
 #include <map>
@@ -225,6 +226,12 @@ class TRestDetectorReadout : public TRestMetadata {
     /// \return false if no volume of the readout contains the position.
     bool GetPixelPosition(const ROOT::Math::XYZVector& position, PixelPosition& pixel) const;
 
+    /// \brief Whether the channels of positions (GetChannelFromPosition, GetPixelPosition) are searched in
+    /// the geometry without the lock of the geometries (LocateNode), from several threads at the same time:
+    /// closed, without divisions, nodes overlapping (MANY) or shapes whose Contains uses data of TGeo per
+    /// thread (TGeoXtru, shapes not known). Checked once per geometry, with the lock.
+    bool CanLocateUnlocked() const;
+
     /// \brief A channel near a position (GetChannelsInRange).
     struct ChannelInRange {
         int daqID = -1;                  ///< DAQ channel
@@ -381,7 +388,8 @@ class TRestDetectorReadout : public TRestMetadata {
     /// (TRestTools::GetGeometryMutex) taken and gGeoManager set to the geometry (restored at the end).
     /// Every method that navigates or iterates the geometry (FindNode, cd, the current node or matrix,
     /// TGeoIterator) takes it: TGeo uses the navigator of gGeoManager (TGeoShapeAssembly::Contains, the top
-    /// volume is an assembly), and the threads of restManager share the readouts and gGeoManager.
+    /// volume is an assembly), and the threads of restManager share the readouts and gGeoManager. The
+    /// channels of positions are searched without it when possible (LocateNode, CanLocateUnlocked).
     class GeometryLock {
        public:
         explicit GeometryLock(TGeoManager* geometry);
@@ -396,6 +404,29 @@ class TRestDetectorReadout : public TRestMetadata {
 
     /// \brief DAQ channel of a node found by fGeoManager->FindNode (its path or unique ID), -1 if none.
     int CurrentNodeChannel(const TGeoNode* node) const;
+
+    /// \brief DAQ channel of a node: by its path (fPathToPhysicalIDMap, path as TGeoNavigator::GetPath) or
+    /// by its unique ID; -1 if none (also for a null node).
+    int NodeChannel(const TGeoNode* node, const std::string& path) const;
+
+    /// \brief The deepest node of the geometry containing a position (LocateNode).
+    struct NodeLocation {
+        const TGeoNode* node = nullptr;  ///< nullptr: no node below the top contains the position
+        double local[3] = {0, 0, 0};     ///< The position in the frame of the volume of the node
+        std::string path;                ///< "/<top>/.../<node>" (TGeoNavigator::GetPath), if asked for
+    };
+
+    /// \brief The node TGeoManager::FindNode would give, without the lock of the geometries: the same
+    /// search (the candidates of the voxels of each volume, in order; the first node whose shape contains
+    /// the position, then its daughters) reading only the geometry, with the scratch of the voxel finders of
+    /// the thread, and the assemblies entered by their nodes (TGeoShapeAssembly::Contains takes the
+    /// navigator of gGeoManager, a global shared by the threads).
+    /// \return false if the geometry cannot be searched this way (CanLocateUnlocked): FindNode with the lock.
+    bool LocateNode(double x, double y, double z, bool withPath, NodeLocation& location) const;
+
+    /// Geometry checked by CanLocateUnlocked (nullptr: none) and its result
+    mutable std::atomic<const TGeoManager*> fLocateChecked{nullptr};  //!
+    mutable std::atomic<bool> fLocateUnlocked{false};                 //!
 
     /// \brief Deletes fGeoManager (TRestTools::DeleteGeometry), unless a view was drawn: the view uses its
     /// shapes and may still be displayed, so both are then left to ROOT. Resets both pointers.
