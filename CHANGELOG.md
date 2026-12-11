@@ -2,7 +2,8 @@
 
 Changes of each release of rest-for-physics-toolkit (rest-framework). The pull request that sets the
 `VERSION` of a release moves the entries of "Unreleased" under its version (CONTRIBUTING.md, Versions and
-releases); the notes of the GitHub release list its pull requests.
+releases); the notes of the GitHub release are the section of its version, followed by the list of its pull
+requests.
 
 ## Unreleased
 

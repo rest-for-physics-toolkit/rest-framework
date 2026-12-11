@@ -86,13 +86,19 @@ the tag `vX.Y.Z` of the commit whose `VERSION` is `X.Y.Z` (a different tag on th
 the build). Builds without git give the commit with `-DREST_GIT_COMMIT=<commit>`.
 
 A release, once `VERSION` is `X.Y.Z` in master (changed by a pull request, which also moves the entries of
-"Unreleased" in CHANGELOG.md under `X.Y.Z`; a pull request with a notable change adds its entry there):
+"Unreleased" in CHANGELOG.md under `X.Y.Z`; a pull request with a notable change adds its entry there), and
+only after that pull request is merged (the tag on the commit of master whose `VERSION` is `X.Y.Z`):
 
 ```bash
 git switch master && git pull
+awk '/^## X\.Y\.Z/{on=1; next} on && /^## /{exit} on' CHANGELOG.md > notes.md   # its section
 git tag vX.Y.Z && git push origin vX.Y.Z      # documentation vX.Y.Z (docs.yml)
-gh release create vX.Y.Z --generate-notes     # validation and image ghcr.io/<owner>/rest:vX.Y.Z
+gh release create vX.Y.Z --notes-file notes.md --generate-notes   # validation, image rest:vX.Y.Z
+rm notes.md
 ```
+
+The notes of the release are the section of `X.Y.Z` in CHANGELOG.md followed by the list of its pull requests
+(`--generate-notes`).
 
 The validation of the release fails if its tag is not `vX.Y.Z` of `VERSION` (or `vX.Y.Z-<suffix>`, a
 pre-release: `gh release create vX.Y.Z-rc1 --prerelease`, image without documentation), and the image is
