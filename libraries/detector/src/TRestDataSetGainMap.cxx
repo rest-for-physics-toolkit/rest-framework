@@ -77,7 +77,9 @@
 /// fullIntercept of the whole readout; referenceUsed and parametersFileName (see TRestDataSetProcess).
 ///
 /// Objects (folder RESTDataSetStore/TRestDataSetGainMap/<name> of the output dataset): `spectrum` and
-/// `spectrum_<x>_<y>` (with the peak fits g0, g1..., drawn with them), `linearFit` and `linearFit_<x>_<y>`.
+/// `spectrum_<x>_<y>` (with the peak fits g0, g1..., drawn with them), `linearFit` and `linearFit_<x>_<y>`,
+/// and `relativeGain_<peak>` (TH2D, a bin per segment with the edges of the segments: the position of the
+/// peak in the segment over the one of the whole readout, GetGainMap; draw it with "colz text").
 ///
 /// ### Review and refit (restRoot)
 /// The gain map of a dataset processed by it is loaded with ReadFromFile; after a refit, UpdateFile saves
@@ -612,15 +614,15 @@ void TRestDataSetGainMap::DrawLinearFit(TCanvas* canvas) const {
     }
 }
 
-void TRestDataSetGainMap::DrawGainMap(size_t peak, bool fullReadoutAsReference, bool showText) const {
+std::unique_ptr<TH2D> TRestDataSetGainMap::GetGainMap(size_t peak, bool fullReadoutAsReference) const {
     if (peak >= fPeaks.size()) {
         RESTError << "TRestDataSetGainMap '" << fName << "': no peak " << peak << RESTendl;
-        return;
+        return nullptr;
     }
     const int nX = static_cast<int>(fSegmentSpectra.size());
     if (nX == 0 || !fFullSpectrum) {
         RESTError << "TRestDataSetGainMap '" << fName << "': no spectra (fitted or read?)" << RESTendl;
-        return;
+        return nullptr;
     }
     const int nY = static_cast<int>(fSegmentSpectra[0].size());
     // Position of the peak: mean of its fit
@@ -632,19 +634,33 @@ void TRestDataSetGainMap::DrawGainMap(size_t peak, bool fullReadoutAsReference, 
                                  ? position(fFullSpectrum.get())
                                  : position(GetSegmentSpectrum((nX - 1) / 2, (nY - 1) / 2));
 
-    const std::string name = fName + "_gainMap" + std::to_string(peak);
-    auto* canvas = new TCanvas(name.c_str(), name.c_str());
-    canvas->cd();
     const std::string title =
         TRestTools::Format("Gain map for energy %g keV;%s;%s", static_cast<double>(fPeaks[peak].fEnergy),
                            fSpatialObservableX.c_str(), fSpatialObservableY.c_str());
-    auto* map = new TH2D(("h" + name).c_str(), title.c_str(), nX, fSplitX.data(), nY, fSplitY.data());
+    // Not attached to the current directory (e.g. the output file while the objects are written)
+    const bool addDirectory = TH1::AddDirectoryStatus();
+    TH1::AddDirectory(false);
+    auto map = std::make_unique<TH2D>(("relativeGain_" + std::to_string(peak)).c_str(), title.c_str(), nX,
+                                      fSplitX.data(), nY, fSplitY.data());
+    TH1::AddDirectory(addDirectory);
     for (int i = 0; i < nX; i++) {
         for (int j = 0; j < nY; j++) {
             map->SetBinContent(i + 1, j + 1, position(GetSegmentSpectrum(i, j)) / reference);
         }
     }
     map->SetStats(false);
+    return map;
+}
+
+void TRestDataSetGainMap::DrawGainMap(size_t peak, bool fullReadoutAsReference, bool showText) const {
+    std::unique_ptr<TH2D> owned = GetGainMap(peak, fullReadoutAsReference);
+    if (!owned) return;
+    const std::string name = fName + "_gainMap" + std::to_string(peak);
+    auto* canvas = new TCanvas(name.c_str(), name.c_str());
+    canvas->cd();
+    // Left to the canvas, drawn twice (colz and text): not deleted by it
+    TH2D* map = owned.release();
+    map->SetName(("h" + name).c_str());
     map->Draw("colz");
     map->SetBarOffset(0.2);
     if (showText) map->Draw("TEXT SAME");
@@ -659,6 +675,10 @@ void TRestDataSetGainMap::WriteObjects(TDirectory* directory) const {
     for (const auto& column : fSegmentLinearFits)
         for (const auto& graph : column)
             if (graph) directory->WriteObject(graph.get(), graph->GetName());
+    // The relative gain of the segments for each peak (derived from the spectra: not read back)
+    for (size_t peak = 0; peak < fPeaks.size() && fFullSpectrum && !fSegmentSpectra.empty(); peak++) {
+        if (auto map = GetGainMap(peak)) directory->WriteObject(map.get(), map->GetName());
+    }
 }
 
 void TRestDataSetGainMap::ReadObjects(TDirectory* directory) {

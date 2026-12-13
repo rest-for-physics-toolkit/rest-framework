@@ -13,6 +13,7 @@
 #include <TGeoNode.h>
 #include <TGraph.h>
 #include <TH1.h>
+#include <TH2D.h>
 #include <TMultiGraph.h>
 #include <TObjString.h>
 #include <TPad.h>
@@ -2549,6 +2550,15 @@ TEST(DataSetGainMap, SegmentsCalibratedWithTheirGain) {
                     1e-9);
     }
 
+    // The relative gain of the segments: the 22.5 keV peak over the one of the whole readout (on the left)
+    const auto map = gainMap.GetGainMap(0);
+    ASSERT_NE(map, nullptr);
+    EXPECT_EQ(map->GetNbinsX(), 2);
+    EXPECT_EQ(map->GetNbinsY(), 1);
+    EXPECT_NEAR(map->GetBinContent(1, 1), 1, 0.01);
+    EXPECT_NEAR(map->GetBinContent(2, 1), 2, 0.02);
+    EXPECT_EQ(gainMap.GetGainMap(2), nullptr);
+
     // A refit of a peak of a segment keeps its calibration
     gainMap.RefitAt(5, 0, 22.5, {4000, 5000});
     EXPECT_NEAR(gainMap.GetSlope(5, 0), 0.005, 5e-5);
@@ -2561,6 +2571,14 @@ TEST(DataSetGainMap, SegmentsCalibratedWithTheirGain) {
     EXPECT_NEAR(read.fFullSlope, gainMap.fFullSlope, 1e-12);
     ASSERT_NE(read.GetSegmentSpectrum(0, 0), nullptr);
     EXPECT_NEAR(read.GetSegmentSpectrum(0, 0)->Integral(), 6000, 1);
+    // The gain map of each peak in the dataset
+    TFile stored(path.c_str());
+    for (const std::string peak : {"0", "1"}) {
+        const std::string key = "RESTDataSetStore/TRestDataSetGainMap/gainMap/relativeGain_" + peak;
+        auto* storedMap = stored.Get<TH2D>(key.c_str());
+        ASSERT_NE(storedMap, nullptr) << peak;
+        EXPECT_NEAR(storedMap->GetBinContent(2, 1), 2, 0.02) << peak;
+    }
 }
 
 TEST(DataSetGainMap, Errors) {

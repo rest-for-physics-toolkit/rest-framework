@@ -3,6 +3,7 @@
 
 #include <TGraph.h>
 #include <TH1D.h>
+#include <TH2D.h>
 
 #include <memory>
 #include <string>
@@ -156,7 +157,10 @@ class TRestDataSetGainMap : public TRestDataSetProcess {
     /// \brief Linear fit of a segment in the current pad
     void DrawSegmentLinearFit(int x, int y) const;
     /// \brief Relative gain of each segment for a peak (index in peaks): its position over the one of the
-    /// whole readout, or of the central segment
+    /// whole readout, or of the central segment; a bin per segment, with the edges of the segments (nullptr
+    /// before the parameters are obtained). Stored in the output dataset as relativeGain_<peak>.
+    std::unique_ptr<TH2D> GetGainMap(size_t peak = 0, bool fullReadoutAsReference = true) const;
+    /// \brief Draws GetGainMap in a new canvas (colz, and the values with showText)
     void DrawGainMap(size_t peak = 0, bool fullReadoutAsReference = true, bool showText = true) const;
 
     /// \brief Spectra and linear fits of a segment [x][y] and of the whole readout (nullptr before the

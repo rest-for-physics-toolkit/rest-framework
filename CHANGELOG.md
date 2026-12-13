@@ -7,6 +7,11 @@ requests.
 
 ## Unreleased
 
+- TRestDataSetGainMap: the relative gain of the segments for each peak (the position of the peak in each
+  segment over the one of the whole readout, a bin per segment) stored in the output dataset as the TH2D
+  `relativeGain_<peak>` (RESTDataSetStore/TRestDataSetGainMap/<name>), also by UpdateFile after a refit;
+  `GetGainMap(peak)` returns it, DrawGainMap draws it. Before, the map was only drawn in restRoot.
+
 ## 3.2.0 (2026-12-11)
 
 Simulated response of the Micromegas closer to the data (constant spreads of the drift, shaped noise, dead

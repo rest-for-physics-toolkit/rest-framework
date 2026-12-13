@@ -909,7 +909,7 @@ objects in `RESTDataSetStore/<class>/<name>`.
 |---|---|---|---|
 | `TRestDataSetCalibration` | analysis | `<name>_<calibratedObservable>` (default `calib_Energy`) = slope · observable + intercept (keV) | `slope`, `intercept`, fit of each peak (`peaks`, RooFit, gaussian or Crystal Ball) |
 | `TRestDataSetChannelGain` | detector | `<name>_Amplitudes` (the amplitudes of the signals divided by the gains of their channels) | Relative gain of each channel (`channels`, `gains`), least squares on the events of a peak with the groups of channels (X/Y strips) balanced; given to the simulation by `TRestDetectorHitsToSignalProcess` `channelGains` (the data are not corrected) |
-| `TRestDataSetGainMap` | detector | `<name>_<calibratedObservable>` per segment of the readout and `..NoSegmentation` | Calibration of each segment (`segments`, `splitX/Y`) and of the whole readout |
+| `TRestDataSetGainMap` | detector | `<name>_<calibratedObservable>` per segment of the readout and `..NoSegmentation` | Calibration of each segment (`segments`, `splitX/Y`) and of the whole readout; the relative gain of the segments for each peak stored as `relativeGain_<peak>` (TH2D) |
 | `TRestDataSetLogOdds` | analysis | `<name>_<observable>` = −log(p / w) (the probability density) for each observable, and `<name>_total` | PDF of each observable in the reference (`nBins`, or automatic bins of width 2 IQR / n^(1/3)) |
 | `TRestDataSetTMVA` | analysis | `<name>_score` (NaN for an entry with an observable not finite or out of its `ranges`) | A trained TMVA method (BDT by default), signal = reference, background = `backgroundFileName`, or a method per fold of `foldColumn` (eventID) modulo `folds` scoring the entries of its fold; ROC integral, separation, KS tests |
 | `TRestDataSetSignalSelection` | analysis | (filters the entries: the range, its `selectionCuts`, and its `cuts` with `applyCuts` or when the reference is the dataset itself; NaN and entries failing `selectionCuts` never kept, counted in the efficiency) | `range` of `observable` between the `quantiles` of the reference, and its `efficiency`; with `folds` (those of the `TRestDataSetTMVA` of a score, `foldColumn` modulo `folds`), the `ranges` and `efficiencies` of each fold, every entry selected with the range of its fold |
@@ -957,7 +957,8 @@ Examples (each file documents how to run it):
 [TREXDMTardis.yaml](../examples/TREXDMTardis.yaml) (see
 [examples/README.md](../examples/README.md)).
 The macro `REST_ViewTMVA(dataset, name[, pdf])` draws the results of a `TRestDataSetTMVA`, and
-`TRestDataSetGainMap::ReadFromFile`, `DrawSpectrum`, `DrawGainMap` and `Refit` inspect a gain map in restRoot.
+`TRestDataSetGainMap::ReadFromFile`, `DrawSpectrum`, `DrawGainMap` (or `GetGainMap`, the TH2D stored in the
+dataset) and `Refit` inspect a gain map in restRoot.
 
 ## 8. Detector, simulation and data taking
 
