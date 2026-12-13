@@ -121,7 +121,9 @@ The CLI interface allows to set a few different parameters without having to mod
 
 - `restG4 simulation.yaml -o output.root` to specify the output file.
 - `restG4 simulation.yaml -n 1000` to set the number of processed events (`n` in Geant4's `/run/beamOn n` or
-  `nEvents` in the configuration). The scientific notation is accepted (`-n 1e6` or `-n 1E6`).
+  `nEvents` in the configuration). The scientific notation is accepted (`-n 1e6` or `-n 1E6`). At most
+  2146483647 (the limit of `int` in Geant4 less a margin: Geant4 11.0 aborts a run near the limit at its end),
+  also the number simulated when only `-e` or `--time` end the simulation.
 - `restG4 simulation.yaml -g geometry.gdml` to specify the geometry file.
 - `restG4 simulation.yaml -s 12345` to set the random seed (a positive number).
 - `restG4 simulation.yaml --runNumber 10` to set the run number.
@@ -153,6 +155,11 @@ additional conditions to end the simulation early.
 The same limits can be given in the configuration (`nRequestedEntries`, `simulationMaxTimeSeconds` of the
 `TRestGeant4Metadata`). With the `cry` generator and `maxExposureTime` the simulation also ends when CRY has
 simulated that time.
+
+The output trees are saved in the file every 5 minutes: if the job dies (a crash, `kill -9`, the time limit of
+a batch system), ROOT recovers the file when it is opened and its trees keep the events written up to the last
+save. The metadata (the run, the number of events processed, the exposure) is only written at the end, so
+such a file cannot be processed by restManager.
 
 ## Volume biasing
 

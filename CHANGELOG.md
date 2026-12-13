@@ -7,6 +7,13 @@ requests.
 
 ## Unreleased
 
+- restG4: at most 2146483647 events in a Geant4 run (`nEvents`, `-n`, the default with only `-e` or
+  `--time`, the biasing stages), the limit of `int` less a margin. Geant4 11.0 (G4MTRunManager::SetUpNEvents)
+  overflows in the last block of events of a run near the limit: a run with `-e` that did not reach its
+  entries aborted at its end (G4Exception Run0115 in G4RNGHelper::GetSeed) and its output was lost.
+- restG4 saves the output trees every 5 minutes (TTree::AutoSave): a job that dies keeps the events written
+  up to the last save (the trees of the file recovered by ROOT, without the metadata, written at the end).
+  Before, TRestRun disabled the automatic saves and nothing of the trees was left in the file.
 - TRestDataSetGainMap rejects the segments with fewer entries than `minEntries` (0 by default, in the spectrum
   or in the fit window of a peak), a peak fitted at the edge of its window, no calibration line or a relative
   gain further from 1 than `maxGainDeviation` (0 by default, no limit): their events are calibrated with the

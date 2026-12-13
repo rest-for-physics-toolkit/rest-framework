@@ -80,7 +80,8 @@ class SimulationManager {
     // blocking=false returns immediately if another thread is already writing (it drains the queue)
     /// \brief Writes the queued events in the event tree of the TRestRun (the tracks are cleared if the
     /// metadata does not store them) and stops the simulation when the requested number of entries is
-    /// reached
+    /// reached. Every kAutoSaveSeconds the output trees are saved in the file (TTree::AutoSave), so a job
+    /// that dies keeps the events written up to then
     /// \param blocking if false, returns immediately when another thread is already writing
     void WriteEvents(bool blocking = true);
 
@@ -196,6 +197,10 @@ class SimulationManager {
     std::mutex fSimulationManagerMutex;
     std::mutex fWriteMutex;  // serializes fEvent and TTree::Fill, never held while pushing events
     std::queue<std::unique_ptr<TRestGeant4Event> > fEventContainer;
+    /// Seconds between two saves of the output trees (TTree::AutoSave) by WriteEvents
+    static constexpr double kAutoSaveSeconds = 300;
+    /// Elapsed time (GetElapsedTime) of the last save of the output trees (fWriteMutex)
+    double fLastAutoSaveTime = 0;
 
     TRestRun* fRestRun = nullptr;
     TRestGeant4PhysicsLists* fRestGeant4PhysicsLists = nullptr;

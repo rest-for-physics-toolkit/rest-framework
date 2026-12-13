@@ -195,6 +195,8 @@ TEST(restG4Examples, TREXDM) {
 
     // A source particle unknown to Geant4 (mass number before the element) stops restG4 before simulating
     EXPECT_FALSE(RestG4("02.TREXDM", "FullChainFromReadout.yaml", "-n 20 --set isotope=222Rn -o Wrong.root"));
+    // Events near the limit of int, aborted by Geant4 at the end of the run, rejected before simulating
+    EXPECT_FALSE(RestG4("02.TREXDM", "FullChainFromReadout.yaml", "-n 2147483647 -o Wrong.root"));
 }
 
 // --- 03.Fluorescence: copper fluorescences (8.05 keV) of 30 keV gammas ---

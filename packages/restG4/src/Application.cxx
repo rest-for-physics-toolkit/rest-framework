@@ -45,6 +45,14 @@
 
 using namespace std;
 
+namespace {
+// The events of a Geant4 run (nEvents), below the limit of int: G4MTRunManager::SetUpNEvents (Geant4 11.0)
+// adds the events of the next block (the event modulo, at most sqrt(nEvents) ~ 46341) to the events
+// processed in an int, which overflows in the last block of a run near the limit (G4Exception Run0115 in
+// G4RNGHelper::GetSeed, the job aborted at its end). Also the events without nEvents (-e or --time only).
+constexpr int kMaxGeant4Events = numeric_limits<int>::max() - 1000000;
+}  // namespace
+
 namespace CommandLineOptions {
 
 void ShowUsage() {
@@ -393,9 +401,13 @@ void Application::Run(const CommandLineOptions::Options& options) {
     if (options.seed != 0) {
         metadata->SetSeed(options.seed);
     }
-    constexpr int maxPrimariesAllowed = numeric_limits<int>::max();
     if (options.nEvents != 0) {
         metadata->SetNumberOfEvents(options.nEvents);
+    }
+    if (metadata->GetNumberOfEvents() > kMaxGeant4Events) {
+        cerr << "ERROR: 'nEvents' (or --events) " << metadata->GetNumberOfEvents() << " above the limit of "
+             << kMaxGeant4Events << " events of a Geant4 run (the limit of int with a margin)" << endl;
+        exit(1);
     }
     // The cry generator needs restG4 built with CRY: an error before Geant4, not a G4Exception
     if (metadata->GetGeant4PrimaryGeneratorInfo().IsCRY() && !TRestGeant4SpatialGeneratorCRY::HasEngine()) {
@@ -406,9 +418,9 @@ void Application::Run(const CommandLineOptions::Options& options) {
     }
     if (metadata->GetNumberOfBiasingVolumes() > 0) {
         // The stages need the events of the generator, and nested volumes
-        if (metadata->GetNumberOfEvents() <= 0 || metadata->GetNumberOfEvents() > maxPrimariesAllowed) {
-            cerr << "ERROR: 'biasingVolumes' needs 'nEvents' (or --events) between 1 and "
-                 << maxPrimariesAllowed << endl;
+        if (metadata->GetNumberOfEvents() <= 0) {
+            cerr << "ERROR: 'biasingVolumes' needs 'nEvents' (or --events) between 1 and " << kMaxGeant4Events
+                 << endl;
             exit(1);
         }
         try {
@@ -420,7 +432,7 @@ void Application::Run(const CommandLineOptions::Options& options) {
     }
     metadata->InitializeBiasingStages();
     if (metadata->GetNumberOfEvents() == 0) {
-        metadata->SetNumberOfEvents(maxPrimariesAllowed);
+        metadata->SetNumberOfEvents(kMaxGeant4Events);
     }
     if (options.nRequestedEntries != 0) {
         metadata->SetNumberOfRequestedEntries(options.nRequestedEntries);
@@ -719,9 +731,9 @@ void Application::RunBiasingStages(int64_t nEvents) {
                  << ": the next stages are not simulated and the output has no events" << endl;
             return;
         }
-        if (particles > numeric_limits<int>::max() / factor) {
+        if (particles > kMaxGeant4Events / factor) {
             cerr << "ERROR: the biasing stage " << stage + 1 << " would simulate " << particles << " x "
-                 << factor << " events, above the Geant4 limit (" << numeric_limits<int>::max()
+                 << factor << " events, above the limit of a Geant4 run (" << kMaxGeant4Events
                  << "): reduce nEvents or the biasingFactor of the volume " << stage << endl;
             return;
         }

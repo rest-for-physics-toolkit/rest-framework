@@ -229,6 +229,16 @@ void SimulationManager::WriteEvents(bool blocking) {
 
         fNumberOfStoredEvents = fRestRun->GetSavedEntries();
 
+        // The trees of the file saved from time to time (TRestRun disables the automatic saves): a job that
+        // dies (a crash, a kill) keeps the events written up to then, the trees readable after the recovery
+        // of the file by ROOT; the metadata is only written at the end
+        const double elapsed = GetElapsedTime();
+        if (elapsed - fLastAutoSaveTime > kAutoSaveSeconds && !fRestRun->HasNullOutput()) {
+            for (auto& [name, tree] : fRestRun->fOutputEventTrees) tree->AutoSave("SaveSelf");
+            if (fRestRun->fOutputAnalysisTree) fRestRun->fOutputAnalysisTree->AutoSave("SaveSelf");
+            fLastAutoSaveTime = elapsed;
+        }
+
         const auto nRequestedEntries = GetRestMetadata()->GetNumberOfRequestedEntries();
         if (nRequestedEntries > 0 && !fAbortFlag && fNumberOfStoredEvents >= nRequestedEntries) {
             G4cout << "Stopping Run! We have reached the number of requested entries (" << nRequestedEntries
