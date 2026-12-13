@@ -37,8 +37,8 @@ class TRestDataSetGainMap : public TRestDataSetProcess {
     const TRestDetectorReadout& FindReadout(const TRestDataSet& dataSet) const;
     /// \brief Fits the peaks of a spectrum (see TRestDataSetGainMap.cxx) and the line of the calibration:
     /// (intercept, slope). The graph gets the points and the linear fit.
-    /// problem: the first problem of the peak fits (no significant peak, few counts in the window, not
-    /// converged, mean out of the window), empty if none
+    /// problem: the first problem of the peak fits (no significant peak, few counts in the window, mean at
+    /// the edge of the window), empty if none
     std::pair<double, double> FitPeaks(TH1D& spectrum, TGraph& graph, std::string* problem = nullptr) const;
     /// \brief Why a segment is rejected (calibrated with the whole readout) from the entries of its spectrum,
     /// the problem of its peak fits and the slope of its line; empty if it is accepted

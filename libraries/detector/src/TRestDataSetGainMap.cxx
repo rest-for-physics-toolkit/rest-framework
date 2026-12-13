@@ -77,12 +77,12 @@
 /// * referenceFileName, cuts: see TRestDataSetProcess.
 ///
 /// A segment with fewer than minEntries (in its spectrum or in the window of a peak), no significant peak
-/// with peakSearch, a peak fit that did not converge or with its mean out of its window, no calibration
-/// line or a gain beyond maxGainDeviation is rejected (with a warning giving the
-/// reason): its events are calibrated with the whole readout (its slope and intercept are fullSlope and
-/// fullIntercept), so the gain map does not spoil the resolution with the segments of low statistics or bad
-/// fits. A refit of a segment (Refit) that
-/// gives a calibration line accepts it again.
+/// with peakSearch, a peak fitted at the edge of its window (the mean of the fit is bounded to it), no
+/// calibration line or a gain beyond maxGainDeviation is rejected, with a warning giving the reason (a fit
+/// status other than 0 is only warned: RooFit gives it to good fits). Its events are calibrated with the
+/// whole readout (its slope and intercept are fullSlope and fullIntercept), so the gain map does not spoil
+/// the resolution with the segments of low statistics or bad fits. A refit of a segment (Refit) that gives a
+/// calibration line accepts it again.
 ///
 /// ### Results
 /// splitX, splitY (edges of the segments), slope and intercept of each segment ([x][y]), fullSlope and
@@ -361,14 +361,18 @@ std::pair<double, double> TRestDataSetGainMap::FitPeaks(TH1D& spectrum, TGraph& 
             TRestPeakFit::FitPeak(spectrum, start, end, FitName(c), TRestPeakFit::ModelFromString(fPeakModel),
                                   TRestPeakFit::BackgroundFromString(fBackground));
         const double counts = spectrum.Integral(spectrum.FindFixBin(start), spectrum.FindFixBin(end));
+        // The mean of the fit is bounded to the window: at its edge (within a bin), not a peak
+        const double binWidth = spectrum.GetXaxis()->GetBinWidth(1);
         if (counts < fMinEntries) {
             report(TRestTools::Format("%g counts in the window of %g keV (%g, %g), minEntries %d", counts,
                                       energy, start, end, fMinEntries));
+        } else if (!(fit.mean > start + binWidth && fit.mean < end - binWidth)) {
+            report(TRestTools::Format("the peak of %g keV fitted at %g, at the edge of its window (%g, %g)",
+                                      energy, fit.mean, start, end));
         } else if (!fit.valid) {
-            report(TRestTools::Format("the fit of %g keV in (%g, %g) did not converge", energy, start, end));
-        } else if (!(fit.mean > start && fit.mean < end)) {
-            report(TRestTools::Format("the peak of %g keV fitted at %g, out of its window (%g, %g)", energy,
-                                      fit.mean, start, end));
+            // Not a reason to reject: RooFit gives a status other than 0 for good fits (HESSE warnings)
+            RESTWarning << "TRestDataSetGainMap '" << fName << "': " << spectrum.GetName() << ": fit of "
+                        << energy << " keV with status " << fit.status << RESTendl;
         }
         RESTDebug << "  " << spectrum.GetName() << ": peak " << energy << " keV fitted in (" << start << ", "
                   << end << "): " << fit.mean << RESTendl;
