@@ -76,17 +76,19 @@
 ///   by more than this is rejected (0, no limit; e.g. 0.3).
 /// * referenceFileName, cuts: see TRestDataSetProcess.
 ///
-/// A segment with fewer than minEntries (in its spectrum or in the window of a peak), no significant peak
-/// with peakSearch, a peak fitted at the edge of its window (the mean of the fit is bounded to it), no
-/// calibration line or a gain beyond maxGainDeviation is rejected, with a warning giving the reason (a fit
-/// status other than 0 is only warned: RooFit gives it to good fits). Its events are calibrated with the
+/// A segment with fewer than minEntries (in its spectrum or in the window of a peak), a peak fitted at the
+/// edge of its window (the mean of the fit is bounded to it), no calibration line or a gain beyond
+/// maxGainDeviation is rejected, with a warning giving the reason (only warned: a fit status other than 0,
+/// which RooFit gives to good fits, and no significant peak with peakSearch, as the maximum of a wide peak
+/// may be at the edge of its search zone). Its events are calibrated with the
 /// whole readout (its slope and intercept are fullSlope and fullIntercept), so the gain map does not spoil
 /// the resolution with the segments of low statistics or bad fits. A refit of a segment (Refit) that gives a
 /// calibration line accepts it again.
 ///
 /// ### Results
 /// splitX, splitY (edges of the segments), slope and intercept of each segment ([x][y]), fullSlope and
-/// fullIntercept of the whole readout, rejected (the segments [x, y] calibrated with the whole readout; their
+/// fullIntercept of the whole readout, rejected (the segments [x, y] calibrated with the whole readout) and
+/// rejectionReasons (the reason of each one, GetRejection; their
 /// spectra drawn with "rejected" in the title and without fits);
 /// referenceUsed and parametersFileName (see TRestDataSetProcess).
 ///
@@ -160,6 +162,7 @@ static const bool TRestDataSetGainMap_FieldsRegistered = []() {
     reg.RegisterField<G>("minEntries", &G::fMinEntries);
     reg.RegisterField<G>("maxGainDeviation", &G::fMaxGainDeviation);
     reg.RegisterField<G>("rejected", &G::fRejected);
+    reg.RegisterField<G>("rejectionReasons", &G::fRejectionReasons);
     reg.RegisterField<G>("slope", &G::fSlope);
     reg.RegisterField<G>("intercept", &G::fIntercept);
     reg.RegisterField<G>("fullSlope", &G::fFullSlope);
@@ -352,8 +355,11 @@ std::pair<double, double> TRestDataSetGainMap::FitPeaks(TH1D& spectrum, TGraph& 
             if (const auto found = TRestPeakFit::FindPeakWindow(spectrum, zone, fractions)) {
                 window = *found;
             } else {
-                report(TRestTools::Format("no significant peak of %g keV in (%g, %g), fitted in it", energy,
-                                          zone.first, zone.second));
+                // Not a reason to reject: a wide peak may have its maximum at the edge of the zone; a fit
+                // on something else is caught by its mean at the edge of the window or by its gain
+                RESTWarning << "TRestDataSetGainMap '" << fName << "': " << spectrum.GetName()
+                            << ": no significant peak of " << energy << " keV in (" << zone.first << ", "
+                            << zone.second << "), fitted in it" << RESTendl;
             }
         }
         const auto [start, end] = window;
@@ -392,6 +398,13 @@ std::string TRestDataSetGainMap::Rejection(double entries, const std::string& pr
     if (fMaxGainDeviation > 0 && std::isfinite(gain) && std::abs(gain - 1) > fMaxGainDeviation)
         return TRestTools::Format("relative gain %.3f, maxGainDeviation %g", gain, fMaxGainDeviation);
     return "";
+}
+
+std::string TRestDataSetGainMap::GetRejection(int x, int y) const {
+    const auto found = std::find(fRejected.begin(), fRejected.end(), std::vector<int>{x, y});
+    if (found == fRejected.end()) return "";
+    const size_t index = std::distance(fRejected.begin(), found);
+    return index < fRejectionReasons.size() ? fRejectionReasons[index] : "rejected";
 }
 
 bool TRestDataSetGainMap::IsRejected(int x, int y) const {
@@ -500,6 +513,7 @@ void TRestDataSetGainMap::ComputeParameters(const TRestDataSet& reference, ROOT:
     fSlope.assign(nX, std::vector<double>(nY, 0));
     fIntercept.assign(nX, std::vector<double>(nY, 0));
     fRejected.clear();
+    fRejectionReasons.clear();
     for (int i = 0; i < nX; i++) {
         for (int j = 0; j < nY; j++) {
             fSegmentSpectra[i].push_back(keep(*segments[i][j]));
@@ -516,6 +530,7 @@ void TRestDataSetGainMap::ComputeParameters(const TRestDataSet& reference, ROOT:
                 RESTWarning << "TRestDataSetGainMap '" << fName << "': segment [" << i << "][" << j
                             << "] rejected (" << reason << "): calibrated with the whole readout" << RESTendl;
                 fRejected.push_back({i, j});
+                fRejectionReasons.push_back(reason);
                 fSlope[i][j] = fFullSlope;
                 fIntercept[i][j] = fFullIntercept;
             }
@@ -581,11 +596,18 @@ void TRestDataSetGainMap::Refit(int x, int y, size_t peak, const std::pair<doubl
                           TRestPeakFit::BackgroundFromString(fBackground));
     std::tie(fIntercept[x][y], fSlope[x][y]) = UpdateLinearFit(*spectrum, *graph);
     // A refit giving a calibration line accepts a rejected segment; otherwise the whole readout
+    const auto found = std::find(fRejected.begin(), fRejected.end(), std::vector<int>{x, y});
     if (std::isfinite(fSlope[x][y]) && fSlope[x][y] > 0) {
-        fRejected.erase(std::remove(fRejected.begin(), fRejected.end(), std::vector<int>{x, y}),
-                        fRejected.end());
+        if (found != fRejected.end()) {
+            const size_t index = std::distance(fRejected.begin(), found);
+            fRejected.erase(found);
+            if (index < fRejectionReasons.size()) fRejectionReasons.erase(fRejectionReasons.begin() + index);
+        }
     } else {
-        if (!IsRejected(x, y)) fRejected.push_back({x, y});
+        if (found == fRejected.end()) {
+            fRejected.push_back({x, y});
+            fRejectionReasons.push_back("no calibration line after a refit");
+        }
         fSlope[x][y] = fFullSlope;
         fIntercept[x][y] = fFullIntercept;
     }

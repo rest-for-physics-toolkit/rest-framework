@@ -37,8 +37,8 @@ class TRestDataSetGainMap : public TRestDataSetProcess {
     const TRestDetectorReadout& FindReadout(const TRestDataSet& dataSet) const;
     /// \brief Fits the peaks of a spectrum (see TRestDataSetGainMap.cxx) and the line of the calibration:
     /// (intercept, slope). The graph gets the points and the linear fit.
-    /// problem: the first problem of the peak fits (no significant peak, few counts in the window, mean at
-    /// the edge of the window), empty if none
+    /// problem: the first problem of the peak fits (few counts in the window, mean at the edge of the
+    /// window), empty if none
     std::pair<double, double> FitPeaks(TH1D& spectrum, TGraph& graph, std::string* problem = nullptr) const;
     /// \brief Why a segment is rejected (calibrated with the whole readout) from the entries of its spectrum,
     /// the problem of its peak fits and the slope of its line; empty if it is accepted
@@ -104,6 +104,8 @@ class TRestDataSetGainMap : public TRestDataSetProcess {
     double fMaxGainDeviation = 0;
     /// Results: the rejected segments [x, y], calibrated with the whole readout
     std::vector<std::vector<int>> fRejected = {};
+    /// Results: the reason of each rejected segment (as rejected)
+    std::vector<std::string> fRejectionReasons = {};
     /// Results: calibration of each segment [x][y], energy = slope * observable + intercept
     std::vector<std::vector<double>> fSlope = {};
     /// Results: intercept of the calibration of each segment [x][y]
@@ -174,6 +176,8 @@ class TRestDataSetGainMap : public TRestDataSetProcess {
     std::unique_ptr<TH2D> GetGainMap(size_t peak = 0, bool fullReadoutAsReference = true) const;
     /// \brief Whether the segment [x][y] is rejected (calibrated with the whole readout)
     bool IsRejected(int x, int y) const;
+    /// \brief The reason why the segment [x][y] is rejected, empty if it is not
+    std::string GetRejection(int x, int y) const;
     /// \brief Draws GetGainMap in a new canvas (colz, and the values with showText)
     void DrawGainMap(size_t peak = 0, bool fullReadoutAsReference = true, bool showText = true) const;
 

@@ -2592,6 +2592,9 @@ TEST(DataSetGainMap, RejectedSegments) {
     deviation.ObtainParameters(dataSet, nullptr);
     EXPECT_FALSE(deviation.IsRejected(0, 0));
     EXPECT_TRUE(deviation.IsRejected(1, 0));
+    EXPECT_EQ(deviation.GetRejection(0, 0), "");
+    EXPECT_NE(deviation.GetRejection(1, 0).find("maxGainDeviation"), std::string::npos)
+        << deviation.GetRejection(1, 0);
     EXPECT_NEAR(deviation.GetSlope(-5, 0), 0.01, 1e-4);
     EXPECT_DOUBLE_EQ(deviation.GetSlope(5, 0), deviation.fFullSlope);
     EXPECT_DOUBLE_EQ(deviation.GetIntercept(5, 0), deviation.fFullIntercept);
@@ -2602,6 +2605,7 @@ TEST(DataSetGainMap, RejectedSegments) {
     // A refit giving a calibration line accepts it again
     deviation.RefitAt(5, 0, 22.5, {4000, 5000});
     EXPECT_FALSE(deviation.IsRejected(1, 0));
+    EXPECT_TRUE(deviation.fRejectionReasons.empty());
     EXPECT_NEAR(deviation.GetSlope(5, 0), 0.005, 5e-5);
 
     // Fewer entries than minEntries (6000 in each segment): not fitted, both rejected
