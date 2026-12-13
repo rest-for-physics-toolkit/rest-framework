@@ -55,9 +55,12 @@ manager:
       readout: ""  # the data readout of the dataset (its manager); its extent is divided in segments
       segments: [4, 4]
       range: [0, 20000]
+      # Segments and peak windows with less than minEntries (the edge of the beam spot: a few hundred
+      # events; the 2.9 keV window of a central segment: 600-1000 counts) calibrated with the whole readout
+      minEntries: 500
       peaks:
         - {energy: "5.9 keV"}  # decreasing energy
-        - {energy: "2.9 keV", range: [4000, 7000]}
+        - {energy: "2.9 keV"}  # its window from the 5.9 keV peak of each segment (gains differ)
 
     # Relative gain of each strip (optional): needs the observables rawToSignal_SignalsID and
     # rawToSignal_SignalsMaxAmplitude in the dataset; the events of the 5.9 keV peak (a TRestCut on
