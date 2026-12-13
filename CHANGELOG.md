@@ -7,11 +7,13 @@ requests.
 
 ## Unreleased
 
-- TRestDataSetGainMap rejects the segments with fewer entries than `minEntries` (0 by default), a peak fit
-  that did not converge, no calibration line or a relative gain further from 1 than `maxGainDeviation` (0
-  by default, no limit): their events are calibrated with the whole readout (before, a failed segment gave
-  NaN energies and a bad fit was used), result `rejected`, 0 in `relativeGain_<peak>`; a refit giving a
-  calibration line accepts the segment again.
+- TRestDataSetGainMap rejects the segments with fewer entries than `minEntries` (0 by default, in the
+  spectrum or in the fit window of a peak), no significant peak (`peakSearch`), a peak fit that did not
+  converge or with its mean out of its window, no calibration line or a relative gain further from 1 than
+  `maxGainDeviation` (0 by default, no limit): their events are calibrated with the whole readout (before,
+  a failed segment gave NaN energies and a bad fit was used), result `rejected`, 0 in `relativeGain_<peak>`,
+  their spectra drawn as "rejected" without fits; a refit giving a calibration line accepts the segment
+  again.
 - TRestDataSetGainMap: the relative gain of the segments for each peak (the position of the peak in each
   segment over the one of the whole readout, a bin per segment) stored in the output dataset as the TH2D
   `relativeGain_<peak>` (RESTDataSetStore/TRestDataSetGainMap/<name>), also by UpdateFile after a refit;

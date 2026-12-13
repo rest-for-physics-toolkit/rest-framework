@@ -37,10 +37,12 @@ class TRestDataSetGainMap : public TRestDataSetProcess {
     const TRestDetectorReadout& FindReadout(const TRestDataSet& dataSet) const;
     /// \brief Fits the peaks of a spectrum (see TRestDataSetGainMap.cxx) and the line of the calibration:
     /// (intercept, slope). The graph gets the points and the linear fit.
-    std::pair<double, double> FitPeaks(TH1D& spectrum, TGraph& graph, bool* valid = nullptr) const;
+    /// problem: the first problem of the peak fits (no significant peak, few counts in the window, not
+    /// converged, mean out of the window), empty if none
+    std::pair<double, double> FitPeaks(TH1D& spectrum, TGraph& graph, std::string* problem = nullptr) const;
     /// \brief Why a segment is rejected (calibrated with the whole readout) from the entries of its spectrum,
-    /// whether its peak fits converged and the slope of its line; empty if it is accepted
-    std::string Rejection(double entries, bool valid, double slope) const;
+    /// the problem of its peak fits and the slope of its line; empty if it is accepted
+    std::string Rejection(double entries, const std::string& problem, double slope) const;
     /// \brief The calibration line from the peak fits g0, g1... kept in the spectrum (after a refit):
     /// (intercept, slope)
     std::pair<double, double> UpdateLinearFit(TH1D& spectrum, TGraph& graph) const;
@@ -95,7 +97,8 @@ class TRestDataSetGainMap : public TRestDataSetProcess {
     /// Search each peak in its range (or estimated window) and fit it around the peak found
     /// (TRestPeakFit::FindPeak)
     bool fPeakSearch = false;
-    /// A segment with fewer entries in its spectrum is not fitted (rejected)
+    /// A segment with fewer entries in its spectrum is not fitted, one with fewer in the window of a peak is
+    /// rejected
     int fMinEntries = 0;
     /// A segment with a relative gain (fullSlope / slope) further from 1 is rejected; 0: no limit
     double fMaxGainDeviation = 0;

@@ -70,20 +70,24 @@
 ///   peak found, inside the range (false); useful when the gain of the segments differs. The search
 ///   (TRestPeakFit::FindPeak) only accepts significant peaks (prominence over 3 times the statistical
 ///   fluctuation, smoothed spectrum): if there is none, the peak is fitted in the whole range.
-/// * minEntries: a segment whose spectrum has fewer entries is not fitted (0, all fitted).
+/// * minEntries: a segment whose spectrum has fewer entries is not fitted, and one with fewer in the fit
+///   window of a peak is rejected (0, no limit; e.g. 500).
 /// * maxGainDeviation: a segment whose gain relative to the whole readout (fullSlope / slope) differs from 1
 ///   by more than this is rejected (0, no limit; e.g. 0.3).
 /// * referenceFileName, cuts: see TRestDataSetProcess.
 ///
-/// A segment with fewer than minEntries, a peak fit that did not converge, no calibration line or a gain
-/// beyond maxGainDeviation is rejected (with a warning giving the reason): its events are calibrated with
-/// the whole readout (its slope and intercept are fullSlope and fullIntercept), so the gain map does not
-/// spoil the resolution with the segments of low statistics or bad fits. A refit of a segment (Refit) that
+/// A segment with fewer than minEntries (in its spectrum or in the window of a peak), no significant peak
+/// with peakSearch, a peak fit that did not converge or with its mean out of its window, no calibration
+/// line or a gain beyond maxGainDeviation is rejected (with a warning giving the
+/// reason): its events are calibrated with the whole readout (its slope and intercept are fullSlope and
+/// fullIntercept), so the gain map does not spoil the resolution with the segments of low statistics or bad
+/// fits. A refit of a segment (Refit) that
 /// gives a calibration line accepts it again.
 ///
 /// ### Results
 /// splitX, splitY (edges of the segments), slope and intercept of each segment ([x][y]), fullSlope and
-/// fullIntercept of the whole readout, rejected (the segments [x, y] calibrated with the whole readout);
+/// fullIntercept of the whole readout, rejected (the segments [x, y] calibrated with the whole readout; their
+/// spectra drawn with "rejected" in the title and without fits);
 /// referenceUsed and parametersFileName (see TRestDataSetProcess).
 ///
 /// Objects (folder RESTDataSetStore/TRestDataSetGainMap/<name> of the output dataset): `spectrum` and
@@ -318,18 +322,25 @@ std::pair<double, double> FitLineOrNaN(TGraph& graph, const std::string& name) {
 }
 }  // namespace
 
-std::pair<double, double> TRestDataSetGainMap::FitPeaks(TH1D& spectrum, TGraph& graph, bool* valid) const {
+std::pair<double, double> TRestDataSetGainMap::FitPeaks(TH1D& spectrum, TGraph& graph,
+                                                        std::string* problem) const {
     graph.Set(0);
-    if (valid) *valid = false;
     if (spectrum.Integral() <= 0) {
+        if (problem) *problem = "empty spectrum";
         RESTError << "TRestDataSetGainMap '" << fName << "': empty spectrum " << spectrum.GetName()
                   << RESTendl;
         return {0, 0};
     }
+    // The first problem of the fits of the peaks (empty: none)
+    std::string first;
+    auto report = [&](const std::string& message) {
+        RESTWarning << "TRestDataSetGainMap '" << fName << "': " << spectrum.GetName() << ": " << message
+                    << RESTendl;
+        if (first.empty()) first = message;
+    };
 
     // The position of the peaks from the maximum of the spectrum, the first peak
     const double maximumEnergy = fPeaks.front().fEnergy;
-    bool allValid = true;
     for (size_t c = 0; c < fPeaks.size(); c++) {
         const double energy = fPeaks[c].fEnergy;
         const auto fractions = fPeaks[c].GetWindow(fWindow);
@@ -341,34 +352,37 @@ std::pair<double, double> TRestDataSetGainMap::FitPeaks(TH1D& spectrum, TGraph& 
             if (const auto found = TRestPeakFit::FindPeakWindow(spectrum, zone, fractions)) {
                 window = *found;
             } else {
-                RESTWarning << "TRestDataSetGainMap '" << fName << "': no peak found for " << energy << " keV"
-                            << " of " << spectrum.GetName() << " in (" << zone.first << ", " << zone.second
-                            << "), fitted in it" << RESTendl;
+                report(TRestTools::Format("no significant peak of %g keV in (%g, %g), fitted in it", energy,
+                                          zone.first, zone.second));
             }
         }
         const auto [start, end] = window;
         const auto fit =
             TRestPeakFit::FitPeak(spectrum, start, end, FitName(c), TRestPeakFit::ModelFromString(fPeakModel),
                                   TRestPeakFit::BackgroundFromString(fBackground));
-        if (!fit.valid) {
-            allValid = false;
-            RESTWarning << "TRestDataSetGainMap '" << fName << "': the fit of the peak " << energy
-                        << " keV of " << spectrum.GetName() << " in (" << start << ", " << end
-                        << ") did not converge" << RESTendl;
+        const double counts = spectrum.Integral(spectrum.FindFixBin(start), spectrum.FindFixBin(end));
+        if (counts < fMinEntries) {
+            report(TRestTools::Format("%g counts in the window of %g keV (%g, %g), minEntries %d", counts,
+                                      energy, start, end, fMinEntries));
+        } else if (!fit.valid) {
+            report(TRestTools::Format("the fit of %g keV in (%g, %g) did not converge", energy, start, end));
+        } else if (!(fit.mean > start && fit.mean < end)) {
+            report(TRestTools::Format("the peak of %g keV fitted at %g, out of its window (%g, %g)", energy,
+                                      fit.mean, start, end));
         }
         RESTDebug << "  " << spectrum.GetName() << ": peak " << energy << " keV fitted in (" << start << ", "
                   << end << "): " << fit.mean << RESTendl;
         graph.SetPoint(graph.GetN(), fit.mean, energy);
     }
     if (fZeroPoint) graph.SetPoint(graph.GetN(), 0, 0);
-    if (valid) *valid = allValid;
+    if (problem) *problem = first;
     return FitLineOrNaN(graph, spectrum.GetName());
 }
 
-std::string TRestDataSetGainMap::Rejection(double entries, bool valid, double slope) const {
+std::string TRestDataSetGainMap::Rejection(double entries, const std::string& problem, double slope) const {
     if (entries <= 0) return "empty spectrum";
     if (entries < fMinEntries) return TRestTools::Format("%g entries, minEntries %d", entries, fMinEntries);
-    if (!valid) return "a peak fit did not converge";
+    if (!problem.empty()) return problem;
     if (!std::isfinite(slope) || slope <= 0) return "no calibration line";
     const double gain = fFullSlope / slope;
     if (fMaxGainDeviation > 0 && std::isfinite(gain) && std::abs(gain - 1) > fMaxGainDeviation)
@@ -487,13 +501,13 @@ void TRestDataSetGainMap::ComputeParameters(const TRestDataSet& reference, ROOT:
             fSegmentSpectra[i].push_back(keep(*segments[i][j]));
             fSegmentLinearFits[i].push_back(newGraph(SegmentName("linearFit", i, j)));
             TH1D& spectrum = *fSegmentSpectra[i][j];
-            bool valid = false;
+            std::string problem;
             if (spectrum.GetEntries() >= fMinEntries) {
                 std::tie(fIntercept[i][j], fSlope[i][j]) =
-                    FitPeaks(spectrum, *fSegmentLinearFits[i][j], &valid);
+                    FitPeaks(spectrum, *fSegmentLinearFits[i][j], &problem);
             }
             // A rejected segment: calibrated with the whole readout
-            const std::string reason = Rejection(spectrum.GetEntries(), valid, fSlope[i][j]);
+            const std::string reason = Rejection(spectrum.GetEntries(), problem, fSlope[i][j]);
             if (!reason.empty()) {
                 RESTWarning << "TRestDataSetGainMap '" << fName << "': segment [" << i << "][" << j
                             << "] rejected (" << reason << "): calibrated with the whole readout" << RESTendl;
@@ -608,11 +622,14 @@ void TRestDataSetGainMap::DrawSegmentSpectrum(int x, int y, bool drawFits, int c
                   << RESTendl;
         return;
     }
-    spectrum->SetTitle(TRestTools::Format("x=[%g, %g) y=[%g, %g);%s;Counts", fSplitX[x], fSplitX[x + 1],
-                                          fSplitY[y], fSplitY[y + 1], fObservable.c_str())
+    // A rejected segment (calibrated with the whole readout): marked, its fits not drawn
+    const bool rejected = IsRejected(x, y);
+    spectrum->SetTitle(TRestTools::Format("x=[%g, %g) y=[%g, %g)%s;%s;Counts", fSplitX[x], fSplitX[x + 1],
+                                          fSplitY[y], fSplitY[y + 1], rejected ? " rejected" : "",
+                                          fObservable.c_str())
                            .c_str());
     if (color >= 0) spectrum->SetLineColor(color);
-    SetFitsDrawn(*spectrum, fPeaks.size(), drawFits);
+    SetFitsDrawn(*spectrum, fPeaks.size(), drawFits && !rejected);
     spectrum->Draw("same");
 }
 

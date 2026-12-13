@@ -2613,6 +2613,10 @@ TEST(DataSetGainMap, RejectedSegments) {
     EXPECT_DOUBLE_EQ(fewEntries.GetSlope(-5, 0), fewEntries.fFullSlope);
     ASSERT_NE(fewEntries.GetSegmentLinearFit(0, 0), nullptr);
     EXPECT_EQ(fewEntries.GetSegmentLinearFit(0, 0)->GetN(), 0);
+    // A rejected segment drawn as rejected
+    fewEntries.DrawSegmentSpectrum(0, 0);
+    const std::string title = fewEntries.GetSegmentSpectrum(0, 0)->GetTitle();
+    EXPECT_NE(title.find("rejected"), std::string::npos) << title;
 }
 
 TEST(DataSetGainMap, Errors) {
