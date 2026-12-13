@@ -37,7 +37,10 @@ class TRestDataSetGainMap : public TRestDataSetProcess {
     const TRestDetectorReadout& FindReadout(const TRestDataSet& dataSet) const;
     /// \brief Fits the peaks of a spectrum (see TRestDataSetGainMap.cxx) and the line of the calibration:
     /// (intercept, slope). The graph gets the points and the linear fit.
-    std::pair<double, double> FitPeaks(TH1D& spectrum, TGraph& graph) const;
+    std::pair<double, double> FitPeaks(TH1D& spectrum, TGraph& graph, bool* valid = nullptr) const;
+    /// \brief Why a segment is rejected (calibrated with the whole readout) from the entries of its spectrum,
+    /// whether its peak fits converged and the slope of its line; empty if it is accepted
+    std::string Rejection(double entries, bool valid, double slope) const;
     /// \brief The calibration line from the peak fits g0, g1... kept in the spectrum (after a refit):
     /// (intercept, slope)
     std::pair<double, double> UpdateLinearFit(TH1D& spectrum, TGraph& graph) const;
@@ -92,6 +95,12 @@ class TRestDataSetGainMap : public TRestDataSetProcess {
     /// Search each peak in its range (or estimated window) and fit it around the peak found
     /// (TRestPeakFit::FindPeak)
     bool fPeakSearch = false;
+    /// A segment with fewer entries in its spectrum is not fitted (rejected)
+    int fMinEntries = 0;
+    /// A segment with a relative gain (fullSlope / slope) further from 1 is rejected; 0: no limit
+    double fMaxGainDeviation = 0;
+    /// Results: the rejected segments [x, y], calibrated with the whole readout
+    std::vector<std::vector<int>> fRejected = {};
     /// Results: calibration of each segment [x][y], energy = slope * observable + intercept
     std::vector<std::vector<double>> fSlope = {};
     /// Results: intercept of the calibration of each segment [x][y]
@@ -160,6 +169,8 @@ class TRestDataSetGainMap : public TRestDataSetProcess {
     /// whole readout, or of the central segment; a bin per segment, with the edges of the segments (nullptr
     /// before the parameters are obtained). Stored in the output dataset as relativeGain_<peak>.
     std::unique_ptr<TH2D> GetGainMap(size_t peak = 0, bool fullReadoutAsReference = true) const;
+    /// \brief Whether the segment [x][y] is rejected (calibrated with the whole readout)
+    bool IsRejected(int x, int y) const;
     /// \brief Draws GetGainMap in a new canvas (colz, and the values with showText)
     void DrawGainMap(size_t peak = 0, bool fullReadoutAsReference = true, bool showText = true) const;
 

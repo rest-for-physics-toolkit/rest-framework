@@ -2522,6 +2522,7 @@ TEST(DataSetGainMap, SegmentsCalibratedWithTheirGain) {
     EXPECT_NEAR(gainMap.GetSlope(5, 0), 0.005, 5e-5);
     EXPECT_NEAR(gainMap.GetIntercept(-5, 0), 0, 0.2);
     EXPECT_NEAR(gainMap.GetIntercept(5, 0), 0, 0.2);
+    EXPECT_TRUE(gainMap.fRejected.empty());
     // The whole readout: the windows from the maximum of its spectrum (the 22.5 keV peak on the left)
     EXPECT_NEAR(gainMap.fFullSlope, 0.01, 1e-4);
 
@@ -2581,6 +2582,39 @@ TEST(DataSetGainMap, SegmentsCalibratedWithTheirGain) {
     }
 }
 
+TEST(DataSetGainMap, RejectedSegments) {
+    // A gain beyond maxGainDeviation (the right half, gain 2 relative to the whole readout): calibrated with
+    // the whole readout, 0 in the gain map
+    YAML::Node config = YAML::Load(kGainMapConfig);
+    config["maxGainDeviation"] = 0.3;
+    TRestDataSet dataSet(WriteGainMapDataSet());
+    TRestDataSetGainMap deviation("gainMap", config);
+    deviation.ObtainParameters(dataSet, nullptr);
+    EXPECT_FALSE(deviation.IsRejected(0, 0));
+    EXPECT_TRUE(deviation.IsRejected(1, 0));
+    EXPECT_NEAR(deviation.GetSlope(-5, 0), 0.01, 1e-4);
+    EXPECT_DOUBLE_EQ(deviation.GetSlope(5, 0), deviation.fFullSlope);
+    EXPECT_DOUBLE_EQ(deviation.GetIntercept(5, 0), deviation.fFullIntercept);
+    const auto map = deviation.GetGainMap(0);
+    ASSERT_NE(map, nullptr);
+    EXPECT_NEAR(map->GetBinContent(1, 1), 1, 0.01);
+    EXPECT_EQ(map->GetBinContent(2, 1), 0);
+    // A refit giving a calibration line accepts it again
+    deviation.RefitAt(5, 0, 22.5, {4000, 5000});
+    EXPECT_FALSE(deviation.IsRejected(1, 0));
+    EXPECT_NEAR(deviation.GetSlope(5, 0), 0.005, 5e-5);
+
+    // Fewer entries than minEntries (6000 in each segment): not fitted, both rejected
+    config = YAML::Load(kGainMapConfig);
+    config["minEntries"] = 7000;
+    TRestDataSetGainMap fewEntries("gainMap", config);
+    fewEntries.ObtainParameters(dataSet, nullptr);
+    EXPECT_EQ(fewEntries.fRejected.size(), 2u);
+    EXPECT_DOUBLE_EQ(fewEntries.GetSlope(-5, 0), fewEntries.fFullSlope);
+    ASSERT_NE(fewEntries.GetSegmentLinearFit(0, 0), nullptr);
+    EXPECT_EQ(fewEntries.GetSegmentLinearFit(0, 0)->GetN(), 0);
+}
+
 TEST(DataSetGainMap, Errors) {
     YAML::Node noPeaks = YAML::Load(kGainMapConfig);
     noPeaks.remove("peaks");
@@ -2591,6 +2625,12 @@ TEST(DataSetGainMap, Errors) {
     YAML::Node noSpatial = YAML::Load(kGainMapConfig);
     noSpatial.remove("spatialObservableY");
     EXPECT_THROW(TRestDataSetGainMap("gainMap", noSpatial), std::runtime_error);
+    YAML::Node negative = YAML::Load(kGainMapConfig);
+    negative["minEntries"] = -1;
+    EXPECT_THROW(TRestDataSetGainMap("gainMap", negative), std::runtime_error);
+    negative = YAML::Load(kGainMapConfig);
+    negative["maxGainDeviation"] = -0.1;
+    EXPECT_THROW(TRestDataSetGainMap("gainMap", negative), std::runtime_error);
 
     // Segments without edges need the readout of the dataset (none here)
     YAML::Node segments = YAML::Load(kGainMapConfig);
