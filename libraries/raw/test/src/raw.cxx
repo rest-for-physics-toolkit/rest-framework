@@ -872,7 +872,7 @@ std::vector<short> SaturatedAgetPulse(double amplitude = 6000) {
 
 TEST(RawRecoverSaturation, RecoversClippedPulse) {
     auto process = MakeProcess<TRestRawSignalRecoverSaturationProcess>(
-        "recSat", "observables: [SignalsSaturated, SignalsRecovered, AddedAmplitude]");
+        "recSat", "observables: [SignalsSaturated, SignalsRecovered, AddedAmplitude, AddedIntegral]");
     ObservableRun obs;
     obs.Init(*process);
 
@@ -890,13 +890,18 @@ TEST(RawRecoverSaturation, RecoversClippedPulse) {
     // True maximum 250 + 6000
     EXPECT_GT(maximum, 5800);
     EXPECT_LT(maximum, 6700);
-    // Only the saturated bins change
+    // Only the saturated bins change; the observables are the amounts actually added (rounded once)
     const auto original = input.GetSignal(0).GetData();
+    double addedIntegral = 0, addedAmplitude = 0;
     for (int b = 0; b < 512; b++) {
         if (original[b] < 4095) {
             ASSERT_EQ(data[b], original[b]) << "bin " << b;
         }
+        addedIntegral += data[b] - original[b];
+        addedAmplitude = std::max(addedAmplitude, (double)(data[b] - original[b]));
     }
+    EXPECT_DOUBLE_EQ(obs.Get<double>("recSat_AddedIntegral"), addedIntegral);
+    EXPECT_DOUBLE_EQ(obs.Get<double>("recSat_AddedAmplitude"), addedAmplitude);
 }
 
 TEST(RawRecoverSaturation, NotSaturatedSignalUnchanged) {

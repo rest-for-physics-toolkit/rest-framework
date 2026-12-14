@@ -10,7 +10,8 @@
 /// Signals whose maximum is below minSaturationValue are skipped unless processAllSignals is true. With
 /// processAllSignals, signals with fewer than minSaturatedBins flat bins at the maximum are also processed:
 /// the nBinsIfNotSaturated bins around the maximum are replaced by the fit values (each bin is moved by
-/// the difference between the fit and its own value). Recovered values are clamped to the short range.
+/// the difference between the fit and its own value). The amount added to each bin is the difference
+/// rounded to the nearest integer, clamped to the short range; the observables add up these amounts.
 ///
 /// Parameters: minSaturatedBins (3), minSaturationValue (4095), processAllSignals (false),
 /// nBinsIfNotSaturated (20), baselineRange ([5,55]), baselineOption (""), pointsThreshold (2),
@@ -219,15 +220,16 @@ bool TRestRawSignalRecoverSaturationProcess::ProcessEvent(const TRestEvent& inpu
         double signalAddedAmplitude = 0, signalAddedIntegral = 0;
         std::vector<int> deltas(nPoints, 0);
         for (int b : saturatedBins) {
-            // Difference to each bin value (the window of processAllSignals is not flat), keeping the
-            // recovered value within the range of a short sample
-            const double value =
-                std::clamp(fit->Eval(b) - data[b], (double)SHRT_MIN - data[b], (double)SHRT_MAX - data[b]);
-            if (value > 0 || fProcessAllSignals) {
-                deltas[b] = (int)value;
+            // Difference to each bin value (the window of processAllSignals is not flat), rounded to the
+            // nearest integer once (the amount stored and the one in the observables), keeping the recovered
+            // value within the range of a short sample
+            const int delta = (int)std::lround(
+                std::clamp(fit->Eval(b) - data[b], (double)SHRT_MIN - data[b], (double)SHRT_MAX - data[b]));
+            if (delta > 0 || (fProcessAllSignals && delta != 0)) {
+                deltas[b] = delta;
                 anyBinRecovered = true;
-                signalAddedIntegral += value;
-                signalAddedAmplitude = std::max(signalAddedAmplitude, value);
+                signalAddedIntegral += delta;
+                signalAddedAmplitude = std::max(signalAddedAmplitude, (double)delta);
             }
         }
 

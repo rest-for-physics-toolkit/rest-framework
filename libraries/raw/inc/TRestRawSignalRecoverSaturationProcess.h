@@ -16,7 +16,8 @@ class TRestRawSignalEvent;
 /// `nPointsFlat`.
 ///
 /// Observables:
-/// - **AddedAmplitude**: sum over the recovered signals of the largest amount added to a bin.
+/// - **AddedAmplitude**: sum over the recovered signals of the largest amount added to a bin (amounts are
+///   integers: the difference between the fit and the bin rounded to the nearest integer).
 /// - **AddedIntegral**: sum of the amounts added to all the recovered bins.
 /// - **SignalsSaturated**: signals considered saturated (or processed, with processAllSignals).
 /// - **SignalsRecovered**: signals modified by the fit.
