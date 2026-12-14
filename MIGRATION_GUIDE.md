@@ -387,6 +387,7 @@ Examples: `libraries/detector/examples/DataSetCalibration.yaml`, `examples/DataS
 | `<parameter name="gdmlFile" .../>` | `gdmlFilename` |
 | `<detector><parameter name="energyRange" value="(0,2*${E})" units="MeV"/>` | `energyRangeStored: [0, 10 MeV]` |
 | `<detector><volume name="gas" sensitive="true" maxStepSize="0.5mm"/>` | `activeVolumes: [{name: "gas", sensitive: true, maxStep: 0.5 mm}]` (no `sensitiveVolumes` list; only active volumes can be sensitive) |
+| `<parameter name="ionLimitStepList" value="F20,Ne20"/>` | Removed: `maxStep` applies to every charged particle (legacy: only e-, e+, mu-, mu+ and the listed ions) |
 | `<generator type="volume" from="source"><source particle="alpha"><energy type="mono" .../>` | `generator: {type: "volume", from: "source", source: {particle: "alpha", energy: {type: "mono", energy: 5 MeV}, ...}}` |
 | `<physicsList name="X"><option name="ICM" value="true"/>` | `physicsList: [{name: "X", option: [{name: "ICM", value: "true"}]}]` |
 | `${REST_ENERGY}` | `parameters` + `${PARAM:energy}`, `--set energy=1` |

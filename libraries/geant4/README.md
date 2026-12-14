@@ -42,7 +42,7 @@ units (e.g. `5.3 MeV`, `2 cm`, `30 deg`).
 
 | Class | Description |
 | --- | --- |
-| `TRestGeant4PhysicsLists` | Geant4 physics lists (with their options), production cuts and ions with step limit. A physics list name restG4 does not support is a configuration error (the error lists the valid ones). |
+| `TRestGeant4PhysicsLists` | Geant4 physics lists (with their options) and production cuts. A physics list name restG4 does not support is a configuration error (the error lists the valid ones). |
 | `TRestPhysicsListItem` | An entry of `physicsList`: name and options. |
 | `TRestPhysicsListOption` | An option (`name`, `value`) of a physics list. |
 

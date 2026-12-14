@@ -53,7 +53,6 @@ g4Manager:
     cutForNeutron: 1 mm
     minEnergyRangeProductionCuts: 1 keV
     maxEnergyRangeProductionCuts: 1 GeV
-    ionLimitStepList: ["F20", "Ne20"]
 
     physicsList:
       - name: "G4EmStandardPhysics_option4"

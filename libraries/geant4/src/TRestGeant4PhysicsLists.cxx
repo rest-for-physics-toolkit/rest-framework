@@ -56,8 +56,6 @@ static const bool TRestGeant4PhysicsLists_FieldsRegistered = []() {
                                                &TRestGeant4PhysicsLists::fMinEnergyRangeProductionCuts);
     reg.RegisterField<TRestGeant4PhysicsLists>("maxEnergyRangeProductionCuts",
                                                &TRestGeant4PhysicsLists::fMaxEnergyRangeProductionCuts);
-    reg.RegisterField<TRestGeant4PhysicsLists>("ionLimitStepList",
-                                               &TRestGeant4PhysicsLists::fIonLimitStepList);
 
     reg.RegisterField<TRestGeant4PhysicsLists>("physicsList", &TRestGeant4PhysicsLists::fPhysicsLists);
     return true;

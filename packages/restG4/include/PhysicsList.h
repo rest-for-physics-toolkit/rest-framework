@@ -34,11 +34,12 @@ class PhysicsList : public G4VModularPhysicsList {
 
     /// \brief Defines the geantino and the particles of the enabled physics constructors
     void ConstructParticle() override;
-    /// \brief Builds the processes of the enabled physics constructors, plus the step limiters (user
-    /// limits of the active volumes)
+    /// \brief Builds the processes of the enabled physics constructors, plus a step limiter for every
+    /// charged particle (the `maxStep` of the active volumes)
     void ConstructProcess() override;
     /// \brief Production cuts of gamma, e-, e+, mu+/mu- and neutron, from the TRestGeant4PhysicsLists
     void SetCuts() override;
+    void AddStepLimiters();
 
    private:
     SimulationManager* fSimulationManager = nullptr;

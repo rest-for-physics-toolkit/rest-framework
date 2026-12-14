@@ -29,7 +29,7 @@ class DetectorConstruction;
 ///     activeVolumes:
 ///       - name: "gas"          # regular expression of physical (or logical) volume names
 ///         chance: 1.0          # probability to store the hits of an event in the volume
-///         maxStep: 10 um       # Geant4 maximum step in the volume (0: no limit)
+///         maxStep: 10 um       # Geant4 maximum step of every charged particle in the volume (0: no limit)
 ///         sensitive: true      # an event is stored only with energy in a sensitive volume
 ///
 /// `chance` (0 to 1, default 1): restG4 draws, for each Geant4 event, whether the hits in the volume are
@@ -40,7 +40,9 @@ class TRestGeant4ActiveVolumeMetadata : public TRestMetadata {
    public:
     std::string fVolumeName;  ///< `name`: regular expression of physical (or logical) volume names
     double fChance = 1.0;     ///< `chance`: probability (0 to 1) to store the hits of an event in the volume
-    TRestWithUnits fMaxStep = 0.0;  ///< `maxStep`: Geant4 maximum step in the volume (mm, 0: no limit)
+    /// `maxStep`: Geant4 maximum step of every charged particle (electrons, muons, hadrons, alphas, ions) in
+    /// the volume (mm, 0: no limit)
+    TRestWithUnits fMaxStep = 0.0;
     /// If true, the volume is also sensitive (it triggers the event storage)
     bool fSensitive = false;
 

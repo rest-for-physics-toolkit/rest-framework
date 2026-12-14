@@ -310,6 +310,15 @@ TEST(restG4Examples, IonRecoils) {
         // legacy (only the secondary nuclei go to a sub-event): the energy range stored, (0, 30) keV
         EXPECT_GT(event.GetSensitiveVolumeEnergy(), 0);
         EXPECT_LE(event.GetSensitiveVolumeEnergy(), 30 + 1e-6);
+        // maxStep (5 um) of the gas applies to the recoil (an ion of the process manager of GenericIon): its
+        // steps in the gas (a hit per step, at its end) at most 5 um long
+        for (const auto& track : event.GetTracks()) {
+            if (track.GetParentID() != 0) continue;
+            for (size_t hit = 1; hit < track.GetNumberOfHits(); hit++) {
+                const double step = (track.GetHitPosition(hit) - track.GetHitPosition(hit - 1)).R();
+                EXPECT_LE(step, 0.005 + 1e-9) << "event " << event.GetID() << " hit " << hit;
+            }
+        }
     });
 }
 
@@ -372,6 +381,27 @@ TEST(restG4Examples, Alphas) {
         Simulation simulation(Path("08.Alphas", "data/Run_" + tag + ".root"));
         EXPECT_EQ(simulation.run.GetRunTag(), tag);
         EXPECT_NEAR(double(simulation.run.GetEntries()) / events, fraction, 0.04) << tag;
+
+        // maxStep (0.5 mm) of the gas applies to the alphas: each step of a primary alpha in the gas (a hit
+        // per step, at its end; the volume of a hit is the one of the step) at most 0.5 mm long. Without the
+        // step limiter the first steps of a 5 MeV alpha are ~10% of its range in argon (~4 mm)
+        double maxStep = 0;
+        size_t steps = 0;
+        simulation.ForEachEvent([&](const TRestGeant4Event& event) {
+            for (const auto& track : event.GetTracks()) {
+                if (track.GetParentID() != 0 || track.GetParticleName() != "alpha") continue;
+                for (size_t hit = 1; hit < track.GetNumberOfHits(); hit++) {
+                    if (track.GetHitVolumeName(hit) != "gas" || track.GetHitVolumeName(hit - 1) != "gas") {
+                        continue;
+                    }
+                    const double step = (track.GetHitPosition(hit) - track.GetHitPosition(hit - 1)).R();
+                    maxStep = std::max(maxStep, step);
+                    steps++;
+                }
+            }
+        });
+        EXPECT_GT(steps, 0u) << tag;
+        EXPECT_LE(maxStep, 0.5 + 1e-6) << tag;
 
         // Isotropic: mean theta pi/2, mean phi 0
         ROOT::RDataFrame frame("AnalysisTree", Path("08.Alphas", "data/Run_g4Analysis_" + tag + ".root"));

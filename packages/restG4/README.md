@@ -32,11 +32,11 @@ the sections are free, their `class` identifies them):
 
 - a `TRestRun`: run number, tags, `outputFileName` (e.g. `"data/Run_[runTag].root"`), `mainDataPath`...
 - a `TRestGeant4Metadata`: the geometry (`gdmlFilename`, `geometryPath`), `nEvents`, `seed`, the `generator`
-  (sources, energy and angular distributions, `cry`...), the `activeVolumes` (`sensitive`, `maxStep`, `chance`:
-  probability to store the hits of the volume in an event), `activateAllVolumes` (all the volumes active),
-  `killVolumes`, `energyRangeStored`, `saveAllEvents`, `storeTracks`, `registerEmptyTracks` (false: the tracks
-  without hits in the stored volumes are not stored), `subEventTimeDelay`, `fullChain`, `biasingVolumes` (see
-  Volume biasing)...
+  (sources, energy and angular distributions, `cry`...), the `activeVolumes` (`sensitive`, `maxStep`: maximum
+  step of every charged particle in the volume, `chance`: probability to store the hits of the volume in an
+  event), `activateAllVolumes` (all the volumes active), `killVolumes`, `energyRangeStored`, `saveAllEvents`,
+  `storeTracks`, `registerEmptyTracks` (false: the tracks without hits in the stored volumes are not stored),
+  `subEventTimeDelay`, `fullChain`, `biasingVolumes` (see Volume biasing)...
 - a `TRestGeant4PhysicsLists`: the Geant4 physics lists (`physicsList`, only the ones supported by restG4, an
   unknown name is an error) and the production cuts.
 - only with the generator `type: "cry"`, a `TRestGeant4CRY`: the options of CRY (see Cosmic-ray showers with

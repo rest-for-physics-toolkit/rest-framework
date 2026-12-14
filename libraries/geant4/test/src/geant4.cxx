@@ -893,7 +893,6 @@ TEST(Geant4PhysicsLists, ListsOptionsAndCuts) {
         "cutForGamma: 1 mm\n"
         "cutForElectron: 2 cm\n"
         "maxEnergyRangeProductionCuts: 1 GeV\n"
-        "ionLimitStepList: [F20, Ne20]\n"
         "physicsList:\n"
         "  - name: G4EmLivermorePhysics\n"
         "    option:\n"
@@ -905,7 +904,6 @@ TEST(Geant4PhysicsLists, ListsOptionsAndCuts) {
     EXPECT_DOUBLE_EQ(lists.GetCutForElectron(), 20);
     EXPECT_DOUBLE_EQ(lists.GetCutForPositron(), 1);  // default
     EXPECT_DOUBLE_EQ(lists.GetMaximumEnergyProductionCuts(), 1e6);
-    EXPECT_EQ(lists.GetIonStepList(), (std::vector<std::string>{"F20", "Ne20"}));
 
     ASSERT_EQ(lists.fPhysicsLists.size(), 2u);
     EXPECT_EQ(lists.FindPhysicsList("G4DecayPhysics"), 1);
@@ -919,6 +917,9 @@ TEST(Geant4PhysicsLists, ListsOptionsAndCuts) {
     EXPECT_THROW(
         TRestGeant4PhysicsLists("physics", YAML::Load("{physicsList: [{name: G4EmLivermorePhysicz}]}")),
         std::runtime_error);
+    // ionLimitStepList removed (maxStep applies to every charged particle): an unknown key
+    EXPECT_ANY_THROW(MetadataClassRegistry::Instance().Create("TRestGeant4PhysicsLists", "physics",
+                                                              YAML::Load("{ionLimitStepList: [F20, Ne20]}")));
 }
 
 TEST(Geant4Metadata, BiasingVolumes) {

@@ -7,6 +7,18 @@ requests.
 
 ## Unreleased
 
+- restG4: the `maxStep` of an active volume applies to every charged particle (a G4StepLimiter for each, as
+  G4StepLimiterPhysics). Before, only e-, e+, mu-, mu+ and the ions of `ionLimitStepList` were limited:
+  alphas, protons and the other ions kept the Geant4 steps (mm in a gas), with the energy of a long step at
+  one point. `ionLimitStepList` removed (an unknown key). Simulations with alphas or ions and `maxStep`
+  (alpha tracks, radon chains) change: redo them.
+- TRestRawSignalRecoverSaturationProcess rounds the amount added to each recovered bin to the nearest integer
+  (it was truncated, up to 1 ADC low); `AddedIntegral` and `AddedAmplitude` are the amounts actually added.
+- Simulated noise (TRestPulseShapeAnalysis white, sine and shaped noise, TRestRawSignalAddNoiseProcess)
+  rounded to the nearest integer instead of truncated toward zero, which gave a smaller noise than configured
+  (rms 1.64 for a sigma of 2). AddNoise adds its components as double and rounds the sum once (as an ADC).
+  The noise amplitudes tuned to data give a larger simulated noise: retune them.
+
 - restG4: at most 2146483647 events in a Geant4 run (`nEvents`, `-n`, the default with only `-e` or
   `--time`, the biasing stages), the limit of `int` less a margin. Geant4 11.0 (G4MTRunManager::SetUpNEvents)
   overflows in the last block of events of a run near the limit: a run with `-e` that did not reach its
