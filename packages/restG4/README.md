@@ -105,13 +105,12 @@ significantly increase simulation speed.
 
 By default `restG4` is executed in serial mode (one single thread) and is equivalent to the `-t 0` option.
 
-Simulation results are determined by the random seed and the number of threads, so using different number of
-threads with the same seed will produce different results. Using the same seed and same number of threads
-produces the same results.
-
-The multithreading implementation of `restG4` is new and although it looks to be working properly it may have
-some bugs. If you find one of such bugs, please post an issue [here](https://github.com/rest-for-physics/restG4/issues)
-with the `multithreading` label.
+With threads, the results are determined by the random seed only: the primaries of each event are drawn from
+the seed and the event ID (also the CRY showers), Geant4 (MixMax engine, seeded with the whole seed) seeds
+each event from the seed, and the events are written in event ID order. The same seed gives the same output
+with any number of threads (`-t 1`, `-t 8`...); the serial mode (`-t 0`) gives the same primaries but another
+Geant4 tracking (Geant4 does not re-seed each event there). Jobs with different seeds, consecutive ones
+included, draw independent numbers.
 
 We encourage our users to use the multithreading feature especially when performing exploratory simulations.
 

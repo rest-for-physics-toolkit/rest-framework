@@ -18,8 +18,11 @@
 #include <regex>
 #include <set>
 #ifndef GEANT4_WITHOUT_G4RunManagerFactory
+#include <G4MTRunManager.hh>
 #include <G4RunManagerFactory.hh>
 #endif
+
+#include <CLHEP/Random/MixMaxRng.h>
 
 #include <G4UImanager.hh>
 #include <G4VSteppingVerbose.hh>
@@ -504,9 +507,10 @@ void Application::Run(const CommandLineOptions::Options& options) {
     }
     run->RegisterEvent<TRestGeant4Event>("TRestGeant4Event", fSimulationManager.fEvent);
 
-    // choose the Random engine
-    CLHEP::HepRandom::setTheEngine(new CLHEP::RanecuEngine);
-    long seed = metadata->GetSeed();
+    // The random engine of Geant4: MixMax (the Geant4 default) takes the whole seed; RanecuEngine (used
+    // before) took only seed % 215, so seeds differing by a multiple of 215 gave the same Geant4 numbers
+    CLHEP::HepRandom::setTheEngine(new CLHEP::MixMaxRng);
+    const long seed = metadata->GetSeed();
     CLHEP::HepRandom::setTheSeed(seed);
 
     G4VSteppingVerbose::SetInstance(new SteppingVerbose(&fSimulationManager));
@@ -527,6 +531,9 @@ void Application::Run(const CommandLineOptions::Options& options) {
     if (!serialMode) {
         ROOT::EnableThreadSafety();
         runManager->SetNumberOfThreads(options.nThreads);
+        // One event per request of a worker: the events are written in event ID order, so a worker holding
+        // a block of IDs would keep the stored events of the other workers in memory until it ends it
+        if (auto* mtRunManager = dynamic_cast<G4MTRunManager*>(runManager)) mtRunManager->SetEventModulo(1);
     }
 #else
     cout << "Using serial run manager" << endl;

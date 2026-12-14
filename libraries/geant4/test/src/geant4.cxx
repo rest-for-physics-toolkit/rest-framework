@@ -594,9 +594,40 @@ TEST(Geant4Metadata, PointGenerator) {
     EXPECT_DOUBLE_EQ(particles[0].GetEnergy(), 30);
     EXPECT_NEAR(particles[0].GetDirection().Z(), 1, 1e-12);
     EXPECT_NEAR(particles[0].GetOrigin().Z(), -200, 1e-12);
+
+    // The primaries of an event depend only on the seed and the event ID (SeedEvent): two generators
+    // (threads) give the same event whatever they generated before; another event or seed, others
+    TRestGeant4Metadata box("geant4Metadata",
+                            YAML::Load("seed: 1\n"
+                                       "generator:\n"
+                                       "  type: volume\n"
+                                       "  shape: box\n"
+                                       "  size: [10 mm, 10 mm, 10 mm]\n"
+                                       "  source:\n"
+                                       "    particle: gamma\n"
+                                       "    angular: {type: isotropic}\n"
+                                       "    energy: {type: flat, range: [1 keV, 2 keV]}\n"));
+    auto& boxInfo = box.GetGeant4PrimaryGeneratorInfo();
+    boxInfo.LoadDistributions();
+    TRestGeant4PrimaryGenerator first(boxInfo, 1), second(boxInfo, 1), otherSeed(boxInfo, 2);
+    const auto event = [](TRestGeant4PrimaryGenerator& generator, int eventID) {
+        generator.SeedEvent(eventID);
+        return generator.Generate().at(0);
+    };
+    const auto a = event(first, 3);
+    event(first, 4);
+    const auto b = event(second, 3);
+    EXPECT_DOUBLE_EQ(a.GetEnergy(), b.GetEnergy());
+    EXPECT_DOUBLE_EQ((a.GetOrigin() - b.GetOrigin()).R(), 0);
+    EXPECT_DOUBLE_EQ((a.GetDirection() - b.GetDirection()).R(), 0);
+    EXPECT_NE(a.GetEnergy(), event(first, 5).GetEnergy());
+    EXPECT_NE(a.GetEnergy(), event(otherSeed, 3).GetEnergy());
 }
 
 namespace {
+/// The seeds given to the FakeCRYEngine (SetSeed)
+std::vector<long> gFakeCRYSeeds;
+
 /// A CRY engine for the tests (no CRY): a muon per shower at (100, 0, 0) mm going down, 1 s per shower
 class FakeCRYEngine : public TRestGeant4CRYEngine {
    public:
@@ -610,6 +641,7 @@ class FakeCRYEngine : public TRestGeant4CRYEngine {
         return {muon};
     }
     double GetTimeSimulated() const override { return fShowers * 1e6; }
+    void SetSeed(long seed) override { gFakeCRYSeeds.push_back(seed); }
 
    private:
     int fShowers = 0;
@@ -633,6 +665,7 @@ class FakeCRYShowersEngine : public TRestGeant4CRYEngine {
         return {particle("mu-", 5000)};
     }
     double GetTimeSimulated() const override { return fShowers * 1e6; }
+    void SetSeed(long) override {}
 
    private:
     int fShowers = 0;
@@ -689,8 +722,10 @@ TEST(Geant4Metadata, CRYGenerator) {
     EXPECT_TRUE(seeds.empty());  // each generator (thread) creates its CRY at its first shower
 
     // Two generators (threads), each with its own CRY (seeds 5 and 6) and the exposure of both: the CRY +Z
-    // is +Y, the plane at y = 1 m
+    // is +Y, the plane at y = 1 m. The seed of an event (SeedEvent) re-seeds the CRY of the generator once
     TRestGeant4PrimaryGenerator first(info, 1), second(info, 2);
+    gFakeCRYSeeds.clear();
+    first.SeedEvent(7);
     for (auto* generator : {&first, &second, &first}) {
         const auto particles = generator->Generate();
         ASSERT_EQ(particles.size(), 1u);
@@ -701,6 +736,7 @@ TEST(Geant4Metadata, CRYGenerator) {
         EXPECT_NEAR(particles[0].GetDirection().Y(), -1, 1e-12);
     }
     EXPECT_EQ(seeds, (std::vector<long>{5, 6}));
+    EXPECT_EQ(gFakeCRYSeeds, (std::vector<long>{static_cast<long>(TRestEvent::EventSeed(1, 7, 0, "CRY"))}));
     EXPECT_NE(setup.find("latitude 42"), std::string::npos);
     EXPECT_NE(setup.find("subboxLength 2"), std::string::npos);
     // maxExposureTime (3 s: 2 of the first CRY and 1 of the second) reached: no more showers

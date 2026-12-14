@@ -246,12 +246,13 @@
 ///
 /// TRestGeant4PrimaryGeneratorInfo::LoadDistributions loads the formulas, histograms and Decay0 files
 /// and starts CRY once (restG4 master thread) to report any error before the simulation. Each thread has
-/// its own TRestGeant4PrimaryGenerator, with its own random generator (seed: metadata seed + thread ID + 1)
-/// and copies (Clone) of the spatial generator and of the sources, which load their own distributions, so
-/// no locks are needed, except for the CRY generator, shared by the copies and called under a lock (one
-/// shower at a time). The GDML positions need the Geant4 geometry: restG4 implements SampleGdmlPosition;
-/// everything else does not depend on Geant4. restG4
-/// (PrimaryGeneratorAction) only fills the particle gun.
+/// its own TRestGeant4PrimaryGenerator, with its own random generator and copies (Clone) of the spatial
+/// generator and of the sources, which load their own distributions, so no locks are needed, except for the
+/// totals of the CRY generators. restG4 re-seeds it at every event (SeedEvent: the metadata seed mixed
+/// with the event ID), and the CRY of the thread too: the primaries of an event are the same whatever the
+/// thread or the number of threads, and jobs with consecutive seeds draw independent primaries. The GDML
+/// positions need the Geant4 geometry: restG4 implements SampleGdmlPosition; everything else does not
+/// depend on Geant4. restG4 (PrimaryGeneratorAction) only fills the particle gun.
 ///
 /// ### Differences with legacy
 ///
@@ -271,6 +272,9 @@
 
 #include "TRestGeant4PrimaryGenerator.h"
 
+#include <TRestEvent.h>
+
+#include <atomic>
 #include <stdexcept>
 #include <string>
 
@@ -279,7 +283,7 @@ using ROOT::Math::XYZVector;
 
 TRestGeant4PrimaryGenerator::TRestGeant4PrimaryGenerator(const TRestGeant4PrimaryGeneratorInfo& info,
                                                          unsigned int seed)
-    : fInfo(&info), fRandom(seed) {
+    : fInfo(&info), fSeed(seed), fRandom(seed) {
     if (!info.GetSpatialGenerator()) {
         throw runtime_error("TRestGeant4PrimaryGenerator: no generator configured");
     }
@@ -289,12 +293,21 @@ TRestGeant4PrimaryGenerator::TRestGeant4PrimaryGenerator(const TRestGeant4Primar
         fSources.back().LoadDistributions();
     }
     if (!info.fSpatialDensityFunction.empty()) {
-        const string name = "TRestGeant4PrimaryGeneratorDensity" + to_string(seed);
+        // A name per generator (thread): ROOT keeps the functions in a global list by name
+        static std::atomic<int> generators{0};
+        const string name = "TRestGeant4PrimaryGeneratorDensity" + to_string(generators++);
         fDensity = make_unique<TF3>(name.c_str(), info.fSpatialDensityFunction.c_str());
         if (!fDensity->IsValid()) {
             throw runtime_error("TRestGeant4PrimaryGenerator: invalid spatialDensityFunction '" +
                                 info.fSpatialDensityFunction + "'");
         }
+    }
+}
+
+void TRestGeant4PrimaryGenerator::SeedEvent(int eventID) {
+    fRandom.SetSeed(TRestEvent::EventSeed(fSeed, eventID, 0, "TRestGeant4PrimaryGenerator"));
+    if (auto* cry = dynamic_cast<TRestGeant4SpatialGeneratorCRY*>(fSpatial.get())) {
+        cry->SetEventSeed(static_cast<long>(TRestEvent::EventSeed(fSeed, eventID, 0, "CRY")));
     }
 }
 

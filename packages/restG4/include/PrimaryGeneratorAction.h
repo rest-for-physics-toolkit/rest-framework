@@ -21,8 +21,11 @@ class SimulationManager;
 /// thread)
 ///
 /// The generator is configured by the generator section of the TRestGeant4Metadata
-/// (TRestGeant4PrimaryGeneratorInfo); its seed is the metadata seed plus the thread ID plus 1. The positions
-/// in GDML volumes are sampled with the Geant4 solid of the generator volume (DetectorConstruction).
+/// (TRestGeant4PrimaryGeneratorInfo) and re-seeded at every event from the metadata seed and the event ID
+/// (TRestGeant4PrimaryGenerator::SeedEvent): the primaries of an event do not depend on the thread. The
+/// positions in GDML volumes are sampled with the Geant4 solid of the generator volume
+/// (DetectorConstruction); on a GDML surface with the Geant4 random engine, seeded per event by Geant4 in
+/// multithreaded runs.
 class PrimaryGeneratorAction : public G4VUserPrimaryGeneratorAction {
    public:
     /// \param simulationManager the simulation manager (not owned)

@@ -215,6 +215,12 @@ class TRestEvent {
     /// whatever the number of threads, and the processes of a pipeline can share one seed without
     /// drawing the same numbers. 32 bits (as TRandom3 uses) and never 0 (0 is a random seed for TRandom3).
     static unsigned long EventSeed(unsigned long seed, const TRestEvent& event, const std::string& name) {
+        return EventSeed(seed, event.GetID(), event.GetSubID(), name);
+    }
+
+    /// \brief EventSeed from the event and subevent IDs, for a generator that has no event yet (e.g. the
+    /// primaries of restG4).
+    static unsigned long EventSeed(unsigned long seed, int eventID, int subEventID, const std::string& name) {
         auto mix = [](uint64_t x) {
             x += 0x9e3779b97f4a7c15ULL;
             x = (x ^ (x >> 30)) * 0xbf58476d1ce4e5b9ULL;
@@ -228,8 +234,8 @@ class TRestEvent {
         }
         uint64_t h = mix(seed);
         h = mix(h ^ nameHash);
-        h = mix(h ^ static_cast<uint32_t>(event.GetID()));
-        h = mix(h ^ static_cast<uint32_t>(event.GetSubID()));
+        h = mix(h ^ static_cast<uint32_t>(eventID));
+        h = mix(h ^ static_cast<uint32_t>(subEventID));
         const unsigned long folded = (h ^ (h >> 32)) & 0xffffffffULL;
         return folded != 0 ? folded : 1;
     }

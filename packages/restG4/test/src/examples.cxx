@@ -283,6 +283,27 @@ TEST(restG4Examples, CosmicMuons) {
     // Gas Argon1%Isobutane1bar of materials.xml (legacy: Ar_ISO of rest.xml, 15.244 and 14.8731)
     EXPECT_LT(Relative(totalEnergy, 23.9010), 0.2) << totalEnergy;
     EXPECT_LT(Relative(sensitiveEnergy, 23.4667), 0.2) << sensitiveEnergy;
+
+    // With threads the output depends only on the seed: the primaries seeded per event, Geant4 seeding each
+    // event and the events written in event ID order, the same with 2 and 3 threads
+    for (const std::string threads : {"2", "3"}) {
+        ASSERT_TRUE(RestG4("04.MuonScan", "CosmicMuons.yaml",
+                           "-n 300 --seed 17 -t " + threads + " -o threads" + threads + ".root"));
+    }
+    Simulation two(Path("04.MuonScan", "threads2.root")), three(Path("04.MuonScan", "threads3.root"));
+    ASSERT_GT(two.run.GetEntries(), 0);
+    ASSERT_EQ(two.run.GetEntries(), three.run.GetEntries());
+    int previousID = -1;
+    for (long long entry = 0; entry < two.run.GetEntries(); entry++) {
+        ASSERT_TRUE(two.run.GetEntry(entry));
+        ASSERT_TRUE(three.run.GetEntry(entry));
+        EXPECT_EQ(two.event->GetID(), three.event->GetID());
+        EXPECT_GT(two.event->GetID(), previousID);
+        previousID = two.event->GetID();
+        EXPECT_DOUBLE_EQ(two.event->GetPrimaryEnergy(0), three.event->GetPrimaryEnergy(0));
+        EXPECT_DOUBLE_EQ(two.event->GetTotalDepositedEnergy(), three.event->GetTotalDepositedEnergy());
+        EXPECT_EQ(two.event->GetNumberOfTracks(), three.event->GetNumberOfTracks());
+    }
 }
 
 // --- 05.PandaXIII: Decay0 events in the gas of the PandaX-III geometry ---

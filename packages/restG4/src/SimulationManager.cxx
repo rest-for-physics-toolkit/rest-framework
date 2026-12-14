@@ -149,7 +149,7 @@ void SimulationManager::EndOfRunAction() {
 
     fPeriodicPrintThreadEndFlag = true;
 
-    WriteEvents();
+    WriteEvents(true, true);
 
     if (fPeriodicPrintThread != nullptr) {
         if (fPeriodicPrintThread->joinable()) {
@@ -190,12 +190,13 @@ SimulationManager::~SimulationManager() {
     }
 }
 
-void SimulationManager::InsertEvent(std::unique_ptr<TRestGeant4Event>& event) {
+void SimulationManager::InsertEvents(int eventID, vector<unique_ptr<TRestGeant4Event>>& events) {
     lock_guard<mutex> guard(fSimulationManagerMutex);
-    fEventContainer.push(std::move(event));
+    fPendingEvents[eventID] = std::move(events);
+    events.clear();
 }
 
-void SimulationManager::WriteEvents(bool blocking) {
+void SimulationManager::WriteEvents(bool blocking, bool flush) {
     unique_lock<mutex> writeLock(fWriteMutex, defer_lock);
     if (blocking) {
         writeLock.lock();
@@ -205,20 +206,26 @@ void SimulationManager::WriteEvents(bool blocking) {
 
     // The queue is taken in batches: the workers keep inserting events while these are written, and the
     // stored events are counted (and the run stopped at the requested entries) after each batch, not only
-    // when the queue is empty (with many threads it may never be)
+    // when the queue is empty (with many threads it may never be). A batch holds the events of the
+    // consecutive Geant4 events from the next ID: an event waits for the events of lower IDs
     while (true) {
-        std::queue<unique_ptr<TRestGeant4Event> > events;
+        vector<unique_ptr<TRestGeant4Event>> events;
         {
             lock_guard<mutex> guard(fSimulationManagerMutex);
-            events.swap(fEventContainer);
+            while (!fPendingEvents.empty() && (flush || fPendingEvents.begin()->first == fNextEventID)) {
+                auto first = fPendingEvents.begin();
+                for (auto& event : first->second) events.push_back(std::move(event));
+                fNextEventID = first->first + 1;
+                fPendingEvents.erase(first);
+            }
+            if (flush) fNextEventID = 0;  // the event IDs of the next run start again from 0
         }
         if (events.empty()) {
             break;
         }
 
-        while (!events.empty()) {
-            fEvent.MoveFrom(std::move(*events.front()));
-            events.pop();
+        for (auto& event : events) {
+            fEvent.MoveFrom(std::move(*event));
 
             if (!fRestGeant4Metadata->GetStoreTracks()) {
                 fEvent.ClearTracks();
@@ -472,10 +479,15 @@ void OutputManager::FinishAndSubmitEvent() {
         fEvent->fEventData.eventTimeWall = elapsed.count() / 1000.;  // seconds
         fEvent->fEventData.eventTimeWallPrimaryGeneration = fEventTimeWallPrimaryGeneration;
 
-        fSimulationManager->InsertEvent(fEvent);
-        fSimulationManager->WriteEvents(false);
+        fSubmittedEvents.push_back(std::move(fEvent));
     }
     UpdateEvent();
+}
+
+void OutputManager::EndOfEventAction(int eventID) {
+    FinishAndSubmitEvent();
+    fSimulationManager->InsertEvents(eventID, fSubmittedEvents);
+    fSimulationManager->WriteEvents(false);
 }
 
 void OutputManager::RecordTrack(const G4Track* track) {

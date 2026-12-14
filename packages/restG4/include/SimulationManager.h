@@ -11,8 +11,8 @@
 #include <atomic>
 #include <chrono>
 #include <cstdint>
+#include <map>
 #include <mutex>
-#include <queue>
 #include <set>
 #include <string>
 #include <thread>
@@ -49,8 +49,11 @@ struct BiasingParticle {
 /// the queue of events to write, the counters and the stop conditions.
 ///
 /// Created once in the master thread. Each worker thread has its own OutputManager (thread_local), which
-/// builds the TRestGeant4Event of the current event and submits it to the queue (InsertEvent); WriteEvents
-/// writes the queued events in the TRestRun output tree, one thread at a time. The run stops when nEvents
+/// builds the TRestGeant4Event of the current event and, at the end of each Geant4 event, submits its
+/// events (sub-events; none if not stored) to the queue (InsertEvents); WriteEvents writes the queued
+/// events in the TRestRun output tree in Geant4 event ID order, one thread at a time: with the primaries
+/// seeded per event (PrimaryGeneratorAction) and Geant4 seeding each event, a multithreaded run gives the
+/// same output whatever the number of threads. The run stops when nEvents
 /// are simulated, the requested entries are stored, the time limit is reached or on CTRL-C
 /// (StopSimulation).
 ///
@@ -74,16 +77,18 @@ class SimulationManager {
 
     TRestGeant4Event fEvent;  // Branch on EventTree
 
-    /// \brief Queues an event to be written (thread safe); the pointer is moved
-    void InsertEvent(std::unique_ptr<TRestGeant4Event>& event);
+    /// \brief Queues the events (sub-events, possibly none) of a finished Geant4 event to be written in
+    /// event ID order (thread safe); the events are moved
+    void InsertEvents(int eventID, std::vector<std::unique_ptr<TRestGeant4Event>>& events);
 
-    // blocking=false returns immediately if another thread is already writing (it drains the queue)
-    /// \brief Writes the queued events in the event tree of the TRestRun (the tracks are cleared if the
-    /// metadata does not store them) and stops the simulation when the requested number of entries is
-    /// reached. Every kAutoSaveSeconds the output trees are saved in the file (TTree::AutoSave), so a job
-    /// that dies keeps the events written up to then
+    /// \brief Writes the queued events of the consecutive Geant4 events from the next event ID in the event
+    /// tree of the TRestRun (the tracks are cleared if the metadata does not store them) and stops the
+    /// simulation when the requested number of entries is reached. Every kAutoSaveSeconds the output trees
+    /// are saved in the file (TTree::AutoSave), so a job that dies keeps the events written up to then
     /// \param blocking if false, returns immediately when another thread is already writing
-    void WriteEvents(bool blocking = true);
+    /// \param flush if true (end of the run), all the queued events in ID order, also after the IDs never
+    /// finished (an aborted run); the next run starts again from event ID 0
+    void WriteEvents(bool blocking = true, bool flush = false);
 
     /// Thread that writes the progress every 2 s
     std::unique_ptr<std::thread> fPeriodicPrintThread = nullptr;
@@ -196,7 +201,10 @@ class SimulationManager {
     static thread_local OutputManager* fOutputManager;
     std::mutex fSimulationManagerMutex;
     std::mutex fWriteMutex;  // serializes fEvent and TTree::Fill, never held while pushing events
-    std::queue<std::unique_ptr<TRestGeant4Event> > fEventContainer;
+    /// Events of the finished Geant4 events not written yet, by event ID (fSimulationManagerMutex)
+    std::map<int, std::vector<std::unique_ptr<TRestGeant4Event>>> fPendingEvents;
+    /// Next Geant4 event ID to write (fSimulationManagerMutex)
+    int fNextEventID = 0;
     /// Seconds between two saves of the output trees (TTree::AutoSave) by WriteEvents
     static constexpr double kAutoSaveSeconds = 300;
     /// Elapsed time (GetElapsedTime) of the last save of the output trees (fWriteMutex)
@@ -251,9 +259,12 @@ class OutputManager {
     /// sources (except Decay0 sources and the cry generator)
     void UpdateEvent();
     /// \brief If the event is valid (and the biasing stage is the output one), removes the unwanted tracks
-    /// (if configured) and, without registerEmptyTracks, the empty tracks, sets its wall times and submits it
-    /// to be written; then starts a new event
+    /// (if configured) and, without registerEmptyTracks, the empty tracks, sets its wall times and keeps it
+    /// to be written at the end of the Geant4 event; then starts a new event
     void FinishAndSubmitEvent();
+    /// \brief End of a Geant4 event: FinishAndSubmitEvent and the events kept for this Geant4 event (none
+    /// if not stored) queued in the SimulationManager (InsertEvents), which writes them in event ID order
+    void EndOfEventAction(int eventID);
 
     /// \brief Whether the event has no tracks
     bool IsEmptyEvent() const;
@@ -317,6 +328,8 @@ class OutputManager {
 
    private:
     std::unique_ptr<TRestGeant4Event> fEvent{};
+    /// The events (sub-events) of the current Geant4 event to be written (EndOfEventAction)
+    std::vector<std::unique_ptr<TRestGeant4Event>> fSubmittedEvents;
     SimulationManager* fSimulationManager = nullptr;
 
     std::atomic<int> fProcessedEventsCounter{0};

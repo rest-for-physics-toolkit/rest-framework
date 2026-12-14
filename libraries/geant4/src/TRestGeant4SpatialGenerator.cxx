@@ -386,6 +386,10 @@ bool TRestGeant4SpatialGeneratorCRY::NextShower(vector<TRestGeant4ParticleState>
         fEngine->engine = CRYEngineFactory()(fState->setup, seed);
         fState->engines.push_back(fEngine);
     }
+    if (fEventSeed != 0) {
+        fEngine->engine->SetSeed(fEventSeed);
+        fEventSeed = 0;
+    }
     particles.clear();
     const XYZVector center = GetCenter();
     const bool world = fWorldHalfSize.R() > 0;
