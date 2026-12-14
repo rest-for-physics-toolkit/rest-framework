@@ -47,7 +47,7 @@ double ParseUnit(const std::string& UnitsExpr) {
 
         int exp = 1;
         if (i < cleanExpr.length() && cleanExpr[i] == '^') {
-            i++;  // saltar el caracter '^'
+            i++;  // skip the '^'
             size_t startExp = i;
             if (i < cleanExpr.length() && (cleanExpr[i] == '-' || cleanExpr[i] == '+')) {
                 i++;

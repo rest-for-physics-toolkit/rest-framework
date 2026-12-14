@@ -620,7 +620,7 @@ void TRestDataSet::Open(const std::string& fileName) {
     // Its configuration and the TRestCut it applied, kept apart as TRestRun::fInputFileNode
     fInputMetadata = TRestYAMLUtils::ReadMetadataStore(file.get());
     const auto [instance, node] = TRestYAMLUtils::GetMetadataClass(fInputMetadata, "TRestDataSet");
-    fInputFileNode.reset(node);
+    fInputFileNode.reset(node ? node : YAML::Node());  // null without a TRestDataSet section
     if ((!fNode || !fNode.IsMap()) && !instance.empty()) SetName(instance);
 
     fRuns = std::move(*runs);

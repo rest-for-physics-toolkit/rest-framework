@@ -225,6 +225,8 @@ TEST(restG4Examples, MuonsFromPoint) {
     EXPECT_EQ(simulation.run.GetEntries(), events);
     ASSERT_NE(simulation.metadata, nullptr);
     EXPECT_EQ(simulation.metadata->GetNumberOfActiveVolumes(), 2u);
+    // The Geant4 version, e.g. "11.3.2" (it was stored as "4.11.3.2")
+    EXPECT_GE(simulation.metadata->GetGeant4VersionMajor(), 10u) << simulation.metadata->GetGeant4Version();
     double totalEnergy = 0, sensitiveEnergy = 0;
     simulation.ForEachEvent([&](const TRestGeant4Event& event) {
         totalEnergy += event.GetTotalDepositedEnergy() / simulation.run.GetEntries();

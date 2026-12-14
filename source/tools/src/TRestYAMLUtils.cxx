@@ -477,7 +477,8 @@ std::pair<std::string, YAML::Node> TRestYAMLUtils::GetMetadataClass(const YAML::
         if (cName == className) return std::make_pair(key, value);
     }
 
-    return {};
+    // Undefined, not a default node (a defined null): `!section.second` is true when there is none
+    return {"", YAML::Node(YAML::NodeType::Undefined)};
 }
 
 YAML::Node TRestYAMLUtils::GetNodeAtPath(const YAML::Node& node, const std::string& path) {

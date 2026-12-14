@@ -95,7 +95,8 @@ void MarkParameterUsed(const std::string& name);
 void CheckParametersUsed();
 /// \brief Adds `name=value` (the argument of `--set`) to `overrides`; throws if it is not name=value
 void AddParameterOverride(std::map<std::string, std::string>& overrides, const std::string& assignment);
-/// \brief First section of the node with `class: className`: (key, section), empty if there is none
+/// \brief First section of the node with `class: className`: (key, section); if there is none, an empty
+/// key and an undefined section (`!section` is true)
 std::pair<std::string, YAML::Node> GetMetadataClass(const YAML::Node& cfg, const std::string& className);
 /// \brief Node at a path of keys separated by dots (e.g. "runInfo.meshVoltage"), invalid if not found.
 YAML::Node GetNodeAtPath(const YAML::Node& node, const std::string& path);

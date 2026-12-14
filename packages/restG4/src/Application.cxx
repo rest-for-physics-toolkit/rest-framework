@@ -576,12 +576,12 @@ void Application::Run(const CommandLineOptions::Options& options) {
     G4VisManager* visManager = new G4VisExecutive;
     visManager->Initialize();
 #endif
-    int major = G4VERSION_NUMBER / 100;         // Ej: 1102 / 100 = 11
-    int minor = (G4VERSION_NUMBER % 100) / 10;  // Ej: (1102 % 100) -> 02 / 10 = 0
-    int patch = G4VERSION_NUMBER % 10;          // Ej: 1102 % 10 = 2
-
-    std::string shortVersion =
-        "4." + std::to_string(major) + "." + std::to_string(minor) + "." + std::to_string(patch);
+    // G4VERSION_NUMBER: e.g. 1132 for Geant4 11.3.2
+    const int major = G4VERSION_NUMBER / 100;
+    const int minor = (G4VERSION_NUMBER / 10) % 10;
+    const int patch = G4VERSION_NUMBER % 10;
+    const std::string shortVersion =
+        std::to_string(major) + "." + std::to_string(minor) + "." + std::to_string(patch);
 
     metadata->SetGeant4Version(shortVersion);
 

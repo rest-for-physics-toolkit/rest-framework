@@ -341,7 +341,10 @@ TEST(YAML, NodeAccess) {
     const auto [key, section] = TRestYAMLUtils::GetMetadataClass(node, "TRestCut");
     EXPECT_EQ(key, "cut");
     EXPECT_EQ(section["threshold"].as<int>(), 5);
-    EXPECT_TRUE(TRestYAMLUtils::GetMetadataClass(node, "TRestDataSet").first.empty());
+    const auto [missingKey, missing] = TRestYAMLUtils::GetMetadataClass(node, "TRestDataSet");
+    EXPECT_TRUE(missingKey.empty());
+    EXPECT_FALSE(missing);
+    EXPECT_FALSE(missing.IsDefined());
 
     EXPECT_EQ(TRestYAMLUtils::GetNodeAtPath(node, "run.runInfo.meshVoltage").as<std::string>(), "300 V");
     EXPECT_FALSE(TRestYAMLUtils::GetNodeAtPath(node, "run.runInfo.missing"));
