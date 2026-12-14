@@ -372,7 +372,9 @@ TEST(restG4Examples, FullChainDecay) {
         chain.begin(), chain.end(),
         [](const std::string& isotope) { return isotope.size() > 5 && isotope.rfind("Pa234", 0) == 0; }))
         << "Metastable Pa234 not in:" << found;
-    EXPECT_GE(chain.size(), 16u) << found;
+    // The 13 isotopes and the metastable Pa234 above; the rare branches (Pa234 ground state 0.16 %, At218 and
+    // Tl210 about 0.02 % of the 1000 decays) add 0 to a few, depending on the random numbers
+    EXPECT_GE(chain.size(), 14u) << found;
     EXPECT_LE(chain.size(), 18u) << found;
 
     ASSERT_TRUE(RestG4("07.FullChainDecay", "singleDecay.yaml", "-n 1000 -o singleDecay.root"));
