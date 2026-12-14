@@ -39,9 +39,13 @@ class TRestGeant4QuenchingInfo : public TRestMetadata {
 /// hits.
 ///
 /// Models, per volume:
-/// - `lindhard`: the hit energy is multiplied by the Lindhard factor of the hadronic target nucleus of the
-///   hit (A, Z), for the hits with a target (A > 0). It needs the simulation with
-///   storeHadronicTargetInfo: true; otherwise InitProcess throws (a configuration error).
+/// - `lindhard`: nuclear recoils. The hits of a nucleus track (PDG 10LZZZAAAI, alphas included) or of a
+///   proton are multiplied by the Lindhard factor of the track: the one of its initial kinetic energy, with
+///   its own A and Z (A = Z = 1 for a proton), the same for all its hits. The other particles (electrons,
+///   gammas, neutrons...) are not quenched. A stopped-recoil approximation: the energy the recoil gives to
+///   explicit secondaries (delta electrons) is not quenched, a recoil leaving the volume keeps the factor
+///   of its full energy, and an energy deposited by Geant4 at the hadronic step without a recoil track is
+///   not quenched.
 /// - `birks`: Birks law, factor 1 / (1 + kB dE/dx) with dE/dx the hit energy over the step length (the
 ///   distance to the previous hit of the track in the same volume, birksFallbackStepLength for the first
 ///   one). Not applied to gamma, opticalphoton, geantino, chargedgeantino and neutrinos.
@@ -65,9 +69,10 @@ class TRestGeant4QuenchingInfo : public TRestMetadata {
 ///
 /// Observables: sensitiveVolumeEnergyBefore and sensitiveVolumeEnergyAfter (keV, energy in the sensitive
 /// volumes before and after the quenching) and sensitiveQuenched (1 if they differ by more than 0.01 keV,
-/// 0 otherwise). It throws at initialization if the run has no TRestGeant4Metadata or if a volume uses the
-/// lindhard model and the simulation has no storeHadronicTargetInfo; a volume entry without model is a
-/// configuration error; an expression without matching volume is reported as an error and skipped.
+/// 0 otherwise). It throws at initialization if the run has no TRestGeant4Metadata or if the simulation
+/// was made with storeTracks: false (the event energies are recomputed from the hits); a volume entry
+/// without model is a configuration error; an expression without matching volume is reported as an error
+/// and skipped.
 ///
 /// \author Luis Obis <luis.antonio.obis@gmail.com>
 /// \author JuanAn García <juanangp@unizar.es>
@@ -123,8 +128,8 @@ class TRestGeant4QuenchingProcess : public TRestEventProcess {
     /// `applyToHitEnergies`; the volume entries without Birks parameters take the process ones.
     virtual void LoadConfig() override;
     /// \brief Gets the TRestGeant4Metadata of the run, registers the observables and resolves the volume
-    /// expressions with its geometry (model and Birks parameters of each volume). Throws without metadata,
-    /// or if a volume uses lindhard and the simulation has no storeHadronicTargetInfo.
+    /// expressions with its geometry (model and Birks parameters of each volume). Throws without metadata
+    /// or if the simulation has no tracks (storeTracks: false).
     void InitProcess() override;
     /// \brief Copies the input event to the output, quenches the energy of its hits in the selected
     /// volumes and recomputes the event energies.

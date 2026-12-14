@@ -977,9 +977,7 @@ TEST(Geant4Metadata, BiasingVolumes) {
 TEST(Geant4QuenchingProcess, BirksAndLindhard) {
     Geometry geometry;
     TRestGeant4Metadata metadata(
-        "geant4Metadata",
-        YAML::Load("seed: 1\nstoreHadronicTargetInfo: true\nactiveVolumes: [{name: gas, sensitive: true}]\n" +
-                   kTables));
+        "geant4Metadata", YAML::Load("seed: 1\nactiveVolumes: [{name: gas, sensitive: true}]\n" + kTables));
     metadata.fGeant4GeometryInfo.LoadGeometry(geometry.geometry);
     EXPECT_EQ(metadata.GetSensitiveVolumes(), (std::vector<std::string>{"gas"}));
 
@@ -1007,15 +1005,16 @@ TEST(Geant4QuenchingProcess, BirksAndLindhard) {
     // Neutral particles are not quenched by Birks
     EXPECT_NEAR(output.GetTrackByID(4).GetHitEnergy(0), 7, 1e-5);
 
-    // Lindhard: the hit with a target nucleus (A = 40, Z = 18); A = 0 is not quenched
-    const double factor = Lindhard(10, 40, 18);
-    EXPECT_NEAR(factor, 0.2706, 2e-3);
-    EXPECT_NEAR(output.GetTrackByID(1).GetHitEnergy(1), 10 * factor, 1e-4);
-    EXPECT_NEAR(output.GetTrackByID(2).GetHitEnergy(0), 5, 1e-5);
+    // Lindhard: the factor of the argon recoil track (A = 40, Z = 18) from its initial kinetic energy
+    // (100 keV) on all its hits; the neutron hit with the hadronic target is not quenched
+    const double factor = Lindhard(100, 40, 18);
+    EXPECT_NEAR(factor, 0.435, 2e-3);
+    EXPECT_NEAR(output.GetTrackByID(2).GetHitEnergy(0), 5 * factor, 1e-4);
+    EXPECT_NEAR(output.GetTrackByID(1).GetHitEnergy(1), 10, 1e-5);
 
     // The energies of the event are recomputed from the quenched hits
     const double scint = 10 / 1.2 + 20 / 1.2 + 30 / 1.15 + 7;
-    const double gas = 10 * factor + 5;
+    const double gas = 10 + 5 * factor;
     EXPECT_NEAR(output.GetEnergyInVolume(kScint), scint, 1e-3);
     EXPECT_NEAR(output.GetEnergyInVolume(kGas), gas, 1e-3);
     EXPECT_NEAR(output.GetTotalDepositedEnergy(), scint + gas, 1e-3);
@@ -1024,11 +1023,11 @@ TEST(Geant4QuenchingProcess, BirksAndLindhard) {
     // The input is not modified
     EXPECT_NEAR(input.GetEnergyInVolume(kScint), 67, 1e-6);
 
-    // Lindhard needs the hadronic target information in the simulation
-    TRestGeant4Metadata noTarget("geant4Metadata", YAML::Load("seed: 1\n" + kTables));
-    noTarget.fGeant4GeometryInfo.LoadGeometry(geometry.geometry);
+    // The event energies are recomputed from the hits: a simulation without tracks is an error
+    TRestGeant4Metadata noTracks("geant4Metadata", YAML::Load("seed: 1\nstoreTracks: false\n" + kTables));
+    noTracks.fGeant4GeometryInfo.LoadGeometry(geometry.geometry);
     TRestGeant4QuenchingProcess lindhard("quenching", YAML::Load("{volume: [{name: gas, model: lindhard}]}"));
-    lindhard.fGeant4Metadata = &noTarget;
+    lindhard.fGeant4Metadata = &noTracks;
     EXPECT_THROW(lindhard.Initialize(), std::runtime_error);
 
     // A volume without model (the error of the entry, wrapped by the field registry)

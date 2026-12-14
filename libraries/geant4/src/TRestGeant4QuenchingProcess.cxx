@@ -6,6 +6,7 @@
 #include "TRestGeant4Event.h"
 #include "TRestGeant4Metadata.h"
 #include "TRestGeant4Track.h"
+#include "TRestParticles.h"
 #include "TRestRun.h"
 #include "TRestTools.h"
 
@@ -75,6 +76,8 @@ double Clamp01(double value) {
     return value;
 }
 
+/// Lindhard factor of a nuclear recoil of kinetic energy recoilEnergy (keV), mass number A and atomic
+/// number Z
 double LindhardQuenchingFactor(double recoilEnergy, int A, int Z) {
     if (recoilEnergy <= 0 || A <= 0 || Z <= 0) {
         return 1.0;
@@ -84,6 +87,18 @@ double LindhardQuenchingFactor(double recoilEnergy, int A, int Z) {
     const double g = 3 * TMath::Power(gamma, 0.15) + 0.7 * TMath::Power(gamma, 0.6) + gamma;
     const double k = 0.133 * TMath::Power(Z, 2.0 / 3.0) * TMath::Power(A, -1.0 / 2.0);
     return Clamp01(k * g / (1 + k * g));
+}
+
+/// Lindhard factor of a track: the one of its initial kinetic energy for a nucleus (A and Z from its PDG
+/// encoding 10LZZZAAAI) or a proton (A = Z = 1), 1 for any other particle
+double TrackLindhardFactor(const TRestGeant4Track& track) {
+    const int particleID = track.GetParticleID();
+    if (REST_Particles::IsIon(particleID)) {
+        return LindhardQuenchingFactor(track.GetInitialKineticEnergy(), REST_Particles::GetIonA(particleID),
+                                       REST_Particles::GetIonZ(particleID));
+    }
+    if (particleID == 2212) return LindhardQuenchingFactor(track.GetInitialKineticEnergy(), 1, 1);
+    return 1.0;
 }
 
 bool IsNeutralParticleWithoutBirksQuenching(const string& particleName) {
@@ -214,16 +229,11 @@ void TRestGeant4QuenchingProcess::InitProcess() {
         }
     }
 
-    // The Lindhard factor needs the target nucleus of the hits: without it nothing would be quenched
-    if (!fGeant4Metadata->GetStoreHadronicTargetInfo()) {
-        for (const auto& [volume, model] : fVolumeModels) {
-            if (model != "lindhard") continue;
-            throw std::runtime_error(
-                "TRestGeant4QuenchingProcess: the volume '" + volume +
-                "' uses the lindhard model, which needs the hadronic target "
-                "nucleus of the hits, but the simulation was made without storeHadronicTargetInfo: true in "
-                "the TRestGeant4Metadata. Simulate with it, or use the birks model for this volume");
-        }
+    // The event energies are recomputed from the hits: without tracks they would all become 0
+    if (!fGeant4Metadata->GetStoreTracks()) {
+        throw std::runtime_error(
+            "TRestGeant4QuenchingProcess: the simulation was made with storeTracks: false (no hits to "
+            "quench); simulate with storeTracks: true");
     }
 
     RESTDebug << "TRestGeant4QuenchingProcess initialized with volumes" << RESTendl;
@@ -264,12 +274,12 @@ bool TRestGeant4QuenchingProcess::ProcessEvent(const TRestEvent& input, TRestEve
 
     g4Event->ClearCache();
 
-    bool missingHadronicInfoWarningPrinted = false;
-
     for (int trackIndex = 0; trackIndex < static_cast<int>(g4Event->GetNumberOfTracks()); ++trackIndex) {
         auto track = g4Event->GetTrack(trackIndex);
 
         const std::string particleName = track.GetParticleName();
+        // Lindhard: one factor per nuclear recoil track, applied to all its hits in the lindhard volumes
+        const double lindhardFactor = TrackLindhardFactor(track);
 
         const size_t nHits = track.GetNumberOfHits();
 
@@ -303,26 +313,7 @@ bool TRestGeant4QuenchingProcess::ProcessEvent(const TRestEvent& input, TRestEve
                     }
 
                 } else if (model == "lindhard") {
-                    // storeHadronicTargetInfo is checked in InitProcess, the event may still lack the
-                    // information (e.g. written before it was stored)
-                    if (track.GetHadronicOk()) {
-                        const int isotopeA = track.GetHitHadronicTargetIsotopeA(hitIndex);
-
-                        const int isotopeZ = track.GetHitHadronicTargetIsotopeZ(hitIndex);
-
-                        // A = 0: no hadronic target nucleus in this hit
-                        if (isotopeA > 0) {
-                            quenchingFactor = LindhardQuenchingFactor(depositedEnergy, isotopeA, isotopeZ);
-                        }
-
-                    } else if (!missingHadronicInfoWarningPrinted) {
-                        RESTWarning << "TRestGeant4QuenchingProcess: "
-                                       "Lindhard quenching requested but "
-                                       "hadronic target info not available."
-                                    << RESTendl;
-
-                        missingHadronicInfoWarningPrinted = true;
-                    }
+                    quenchingFactor = lindhardFactor;
                 }
             }
 
