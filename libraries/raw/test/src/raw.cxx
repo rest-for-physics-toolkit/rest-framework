@@ -987,11 +987,32 @@ TEST(RawAddNoise, WhiteNoiseStatistics) {
         all.insert(all.end(), data.begin(), data.end());
     }
     EXPECT_NEAR(Mean(all), 1000, 0.5);
-    // Truncated to short: slightly below 10
-    EXPECT_GT(StdDev(all), 9.0);
-    EXPECT_LT(StdDev(all), 10.5);
+    // Rounded to the nearest integer: sqrt(10^2 + 1/12) (truncated toward zero it was 9.6)
+    EXPECT_GT(StdDev(all), 9.75);
+    EXPECT_LT(StdDev(all), 10.25);
     // Independent noise in each signal
     EXPECT_NE(output.GetSignal(0).GetData(), output.GetSignal(1).GetData());
+}
+
+TEST(RawAddNoise, ComponentsRoundedOnce) {
+    // Two white components of sigma 2 and 1, added up as double and rounded once: rms sqrt(5 + 1/12) = 2.255
+    // (each component truncated toward zero: about 1.8)
+    auto process = MakeProcess<TRestRawSignalAddNoiseProcess>(
+        "noise",
+        "seed: 13579\nnoise:\n  - method: white\n    amplitude: 2\n  - method: white\n    amplitude: 1\n");
+    process->Initialize();
+
+    TRestRawSignalEvent input, output;
+    for (int id = 0; id < 8; id++) input.AddSignal(id, Flat(4096, 1000));
+    ASSERT_TRUE(process->ProcessEvent(input, output));
+
+    std::vector<short> all;
+    for (int s = 0; s < 8; s++) {
+        const auto data = output.GetSignal(s).GetData();
+        all.insert(all.end(), data.begin(), data.end());
+    }
+    EXPECT_NEAR(Mean(all), 1000, 0.05);
+    EXPECT_NEAR(StdDev(all), 2.255, 0.04);
 }
 
 TEST(RawAddNoise, ReproducibleWithSeed) {
@@ -1058,7 +1079,7 @@ TEST(RawAddNoise, ShapedNoiseCorrelated) {
     for (int id = 0; id < 16; id++) input.AddSignal(id, Flat(4096, 1000));
     ASSERT_TRUE(process->ProcessEvent(input, output));
 
-    // rms of the amplitude (truncated to short: slightly below), the same at the start of the signal, and
+    // rms of the amplitude (rounded to short: sqrt(10^2 + 1/12)), the same at the start of the signal, and
     // correlated between neighbouring samples (white noise: 0)
     double sum2 = 0, sumLag = 0, sumStart = 0;
     long n = 0, nStart = 0;

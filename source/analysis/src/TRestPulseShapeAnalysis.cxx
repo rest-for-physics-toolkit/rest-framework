@@ -14,6 +14,7 @@
 #include <memory>
 #include <numeric>
 #include <stdexcept>
+#include <type_traits>
 
 namespace {
 
@@ -235,6 +236,19 @@ bool BaselineSigmaExcludeOutliers(const std::vector<T>& signal, int startBin, in
     baseLineSigma = std::sqrt(variance / filteredData.size());
 
     return true;
+}
+
+/// A noise value as a sample of type T: for an integer type rounded to the nearest integer and clamped to
+/// its range (a cast truncates toward zero, which narrows the noise: a gaussian of sigma 5 would have an
+/// rms of 4.6), for a floating point type as it is
+template <typename T>
+T ToNoiseSample(double value) {
+    if constexpr (std::is_integral_v<T>) {
+        constexpr double kMin = std::numeric_limits<T>::min(), kMax = std::numeric_limits<T>::max();
+        return static_cast<T>(std::clamp(std::round(value), kMin, kMax));
+    } else {
+        return static_cast<T>(value);
+    }
 }
 
 }  // namespace
@@ -1025,7 +1039,7 @@ void TRestPulseShapeAnalysis::GetWhiteNoise(std::vector<T>& noise, double amplit
     if (!random) random = gRandom;
     const size_t size = noise.size();
     for (size_t i = 0; i < size; ++i) {
-        noise[i] = static_cast<T>(random->Gaus(0.0, amplitude));
+        noise[i] = ToNoiseSample<T>(random->Gaus(0.0, amplitude));
     }
 }
 
@@ -1061,7 +1075,7 @@ void TRestPulseShapeAnalysis::GetSinNoise(std::vector<T>& noise, double maxAmpli
 
         if (dynamicAmp > maxAmplitude) dynamicAmp = maxAmplitude;
 
-        noise[i] = static_cast<T>(dynamicAmp * std::sin(angle));
+        noise[i] = ToNoiseSample<T>(dynamicAmp * std::sin(angle));
     }
 }
 
@@ -1090,7 +1104,7 @@ void TRestPulseShapeAnalysis::GetShapedNoise(std::vector<T>& noise, double ampli
     for (size_t i = 0; i < size; ++i) {
         double sum = 0;
         for (size_t k = 0; k < length; ++k) sum += response[k] * white[i + length - 1 - k];
-        noise[i] = static_cast<T>(scale * sum);
+        noise[i] = ToNoiseSample<T>(scale * sum);
     }
 }
 

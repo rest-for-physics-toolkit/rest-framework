@@ -345,6 +345,31 @@ TEST(PulseShapeAnalysis, Noise) {
     EXPECT_NEAR(mean, 0, 0.1);
     EXPECT_NEAR(std::sqrt(mean2 - mean * mean), 2, 0.1);
 
+    // Integer samples rounded to the nearest integer: rms sqrt(sigma^2 + 1/12) = 2.02 and 20 % of zeros
+    // (truncated toward zero: rms 1.64 and 38 % of zeros)
+    std::vector<short> whiteShort(20000);
+    PSA::GetWhiteNoise(whiteShort, 2);
+    double sum = 0, sum2 = 0;
+    int zeros = 0;
+    for (short value : whiteShort) {
+        sum += value;
+        sum2 += value * value;
+        if (value == 0) zeros++;
+    }
+    const double meanShort = sum / whiteShort.size();
+    EXPECT_NEAR(meanShort, 0, 0.05);
+    EXPECT_NEAR(std::sqrt(sum2 / whiteShort.size() - meanShort * meanShort), 2.02, 0.05);
+    EXPECT_NEAR(zeros / double(whiteShort.size()), 0.197, 0.02);
+
+    // Shaped noise with an integer type: rms of the amplitude (correlated samples: ~1 % of statistical error)
+    int center = 0;
+    const auto response = PSA::BuildResponse("shaperSin", 10, 1, center);
+    std::vector<short> shaped(65536);
+    PSA::GetShapedNoise(shaped, 10, response);
+    double shaped2 = 0;
+    for (short value : shaped) shaped2 += double(value) * value / shaped.size();
+    EXPECT_NEAR(std::sqrt(shaped2), 10, 0.35);
+
     std::vector<double> sine(500, 1);
     PSA::GetSinNoise(sine, 3, 20);
     for (double value : sine) EXPECT_LE(std::abs(value), 3);

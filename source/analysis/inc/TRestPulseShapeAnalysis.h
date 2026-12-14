@@ -202,13 +202,17 @@ template <typename T>
 TGraph GetGraph(const std::vector<T>& signal, const std::string& title = "");
 
 /// \brief Fills `noise` (its size kept) with gaussian noise of sigma `amplitude`, from `random` (gRandom if
-/// nullptr)
+/// nullptr). As the other noise functions, for an integer T (e.g. short, ADC samples) each value is rounded
+/// to the nearest integer (not truncated toward zero, which narrows the noise) and clamped to the range of T.
+/// To add several noises to the same samples, generate them as double and round their sum once
+/// (TRestRawSignalAddNoiseProcess): each rounding adds a variance of 1/12.
 template <typename T>
 void GetWhiteNoise(std::vector<T>& noise, double amplitude, TRandom* random = nullptr);
 
 /// \brief Fills `noise` (its size kept) with a sine of `period` bins (not necessarily an integer) and `phase`
 /// whose amplitude is modulated by a slower random sine (period 4 to 8 times longer), at most maxAmplitude
-/// (random numbers from `random`, gRandom if nullptr); zeros if period or maxAmplitude are not positive
+/// (random numbers from `random`, gRandom if nullptr); zeros if period or maxAmplitude are not positive.
+/// Rounded for an integer T (GetWhiteNoise).
 template <typename T>
 void GetSinNoise(std::vector<T>& noise, double maxAmplitude, double period, double phase = 0,
                  TRandom* random = nullptr);
@@ -217,7 +221,8 @@ void GetSinNoise(std::vector<T>& noise, double maxAmplitude, double period, doub
 /// `random`, gRandom if nullptr) convolved with `response` (e.g. BuildResponse) and scaled to an rms of
 /// `amplitude`, the noise of an electronics whose shaper filters it (correlated over the length of the
 /// response). The white noise starts a response length before the first sample, so all the samples have the
-/// same rms. Zeros if amplitude is not positive or the response is empty or null.
+/// same rms. Zeros if amplitude is not positive or the response is empty or null. Rounded for an integer T
+/// (GetWhiteNoise).
 template <typename T>
 void GetShapedNoise(std::vector<T>& noise, double amplitude, const std::vector<double>& response,
                     TRandom* random = nullptr);

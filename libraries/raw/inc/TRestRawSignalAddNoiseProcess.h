@@ -45,8 +45,10 @@ class TRestNoiseParameters : public TRestMetadata {
 /// \class TRestRawSignalAddNoiseProcess
 /// \brief Adds simulated electronic noise to every signal of a TRestRawSignalEvent.
 ///
-/// Each entry of `noise` (TRestNoiseParameters) is added in order to all the signals, the samples clamped
-/// to the short range:
+/// Each entry of `noise` (TRestNoiseParameters) is generated in order for all the signals; the components of
+/// each sample are added up as double and their sum rounded once to the nearest integer when added to the
+/// sample, clamped to the short range (an ADC digitising the signal with all its noise: a sigma of
+/// `amplitude` gives an rms of sqrt(amplitude^2 + 1/12) in the samples):
 /// - `white`: gaussian noise of sigma `amplitude`, independent for each bin and signal.
 /// - `sin` (or `sinusoidal`): a sine of period `period` bins with the same random phase for all the
 ///   signals of the event, and a slowly modulated random envelope of maximum `amplitude`.
