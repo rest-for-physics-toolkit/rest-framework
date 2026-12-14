@@ -1085,6 +1085,18 @@ TEST(DetectorPhotosensorProcess, SaturationOfTheCells) {
     EXPECT_EQ(sums.at(7).hits, 2);
     EXPECT_DOUBLE_EQ(sums.at(7).time, 1 + 2);
     EXPECT_EQ(sums.at(35).hits, 1);
+
+    // Photoelectrons at the same time leave in their order (not in the order of the heap of the standard
+    // library): with one cell, the first one fires, whatever the others
+    for (const int first : {11, 13}) {
+        TRestDetectorHitsEvent ties;
+        const XYZVector end = detector.readout->GetReadoutPosition(7);
+        ties.AddHit(end, 1, 1, TRestHitsData::REST_HitType::XYZ, first);
+        for (int p = 0; p < 6; p++) ties.AddHit(end, 1, 1, TRestHitsData::REST_HitType::XYZ, 24 - first);
+        ASSERT_TRUE(oneCell->ProcessEvent(ties, avalanches));
+        ASSERT_EQ(avalanches.GetNumberOfHits(), 1u);
+        EXPECT_EQ(avalanches.GetParticleID(0), first);
+    }
 }
 
 TEST(DetectorPhotosensorProcess, DarkCountsOfEveryChannel) {
