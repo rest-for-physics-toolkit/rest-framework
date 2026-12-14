@@ -16,7 +16,7 @@ class TRestRawSignalEvent;
 /// The input file is the `inputFileName` of the TRestRun. Its number of events is not known: the file is
 /// read until its end (InputFinished), single-thread. The DAQ id of a channel is
 /// channel + 72 · (4 · card + chip). The event ID is the event count of the Feminos and its time the start
-/// time of the file header plus the 48-bit Feminos timestamp (20 ns ticks). Each signal has 512 time bins:
+/// time of the file header plus the 48-bit Feminos timestamp (10 ns ticks). Each signal has 512 time bins:
 /// the samples are placed from the time bin given by the data (PFX_TIME_BIN_IX, one per pulse with zero
 /// suppression), 0 in the bins not sent; channels without samples are not added.
 ///

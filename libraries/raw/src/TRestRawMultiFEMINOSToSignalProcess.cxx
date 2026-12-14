@@ -61,8 +61,9 @@ constexpr int kChipsPerCard = 4;
 // Time bins of a signal (SCA cells of AGET, 511 for AFTER): the samples are placed at their time bin, 0 in
 // the bins not sent (zero suppression), as FEMDAQ
 constexpr int kSignalBins = 512;
-// Period of the Feminos timestamp (s)
-constexpr double kTimestampTick = 2e-8;
+// Period of the Feminos timestamp (s): 10 ns, as restDAQ (checked on the LSC run 1094: the last event of
+// each file at the modification time of the file)
+constexpr double kTimestampTick = 1e-8;
 }  // namespace
 
 TRestRawMultiFEMINOSToSignalProcess::TRestRawMultiFEMINOSToSignalProcess() : TRestEventProcess() {
@@ -284,6 +285,7 @@ bool TRestRawMultiFEMINOSToSignalProcess::ReadFrame(const unsigned short* data, 
             const unsigned int eventCount = (static_cast<unsigned int>(p[5]) << 16) | p[4];
             p += 6;
             // 48-bit timestamp, 16 LSBs first (Feminos manual, data frame); legacy REST used 2^31 and 2^15
+            // with 20 ns, the same times as 2^32 and 2^16 with 10 ns but for the 16 LSBs
             const unsigned long long timestamp = (static_cast<unsigned long long>(t2) << 32) |
                                                  (static_cast<unsigned long long>(t1) << 16) | t0;
             const double time = fStartTime + timestamp * kTimestampTick;
