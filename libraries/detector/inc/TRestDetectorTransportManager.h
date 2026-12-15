@@ -193,7 +193,8 @@ class TRestDetectorTransportTable : public TRestMetadata {
 /// Polya parameter theta from the moments of the avalanche sizes (sigma^2 / G^2 = 1 / (1 + theta)), and the
 /// distribution of the sizes per field. pressures and temperatures, if empty, are those of the medium.
 /// usePenning and penningRate as in TRestDetectorTransportTable. Tables that already exist (same key) are
-/// skipped unless overwrite is set.
+/// skipped unless overwrite is set. `seed`: each avalanche is seeded from it, its table and its index (0,
+/// default: a random seed); the seed used is kept in the `generator` of the table.
 ///
 ///    gain:
 ///      gap: 128 um
@@ -230,6 +231,8 @@ class TRestDetectorGainTable : public TRestMetadata {
     int fFieldNodes = 5;
     /// Avalanches (one primary electron each) per field node
     int fAvalanches = 1000;
+    /// `seed` of the avalanches (each one seeded from it, its table and its index); 0: random
+    long fSeed = 0;
     /// `usePenning`: Penning transfer (gases), as TRestDetectorTransportTable
     bool fUsePenning = false;
     /// `penningRate`: Penning transfer probability, (0, 1]

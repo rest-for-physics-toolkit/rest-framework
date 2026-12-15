@@ -32,6 +32,7 @@
 #include "Garfield/MediumGas.hh"
 #include "Garfield/MediumMagboltz.hh"
 #include "Garfield/Random.hh"
+#include "GarfieldUtils.h"
 #include "TransportSimulation.h"
 
 namespace fs = std::filesystem;
@@ -155,12 +156,10 @@ TEST(RestGarfieldLong, GasTransportTableInParallel) {
 TEST(RestGarfield, GainTableOfFewAvalanches) {
     const std::string fileName = MediumFile("ArIso");
     const auto medium = MakeMedium(kArIso, fileName);
-    // Garfield++ seeds its generator from the time (TRandom3(0)): a fixed seed for a reproducible test
-    Garfield::randomEngine.Seed(1);
-    // A low field (small gain): fast avalanches
+    // A low field (small gain): fast avalanches; a fixed seed for a reproducible test
     TRestDetectorGainTable simulation(
         "gain", YAML::Load("{gap: 128 um, reducedFieldRange: [10 kV/cm/bar, 12 kV/cm/bar], fieldNodes: 2, "
-                           "avalanches: 20}"));
+                           "avalanches: 20, seed: 1}"));
     RunGainSimulation(medium, simulation, false);
 
     std::unique_ptr<TFile> file(TFile::Open(fileName.c_str(), "READ"));
@@ -180,10 +179,51 @@ TEST(RestGarfield, GainTableOfFewAvalanches) {
     }
     // The avalanche sizes of each field node
     EXPECT_NE(file->Get(("amplification/ArIso/" + key + "/ArIso_" + key + "_size_0").c_str()), nullptr);
+    EXPECT_EQ(tables[0]["generator"]["seed"].as<long>(), 1);
+    file.reset();
+
+    // The same seed: the same table, whatever was drawn before (each avalanche seeded by its index)
+    Garfield::RndmGaussian();
+    TRestDetectorGainTable again(
+        "gain", YAML::Load("{gap: 128 um, reducedFieldRange: [10 kV/cm/bar, 12 kV/cm/bar], fieldNodes: 2, "
+                           "avalanches: 20, seed: 1, overwrite: true}"));
+    RunGainSimulation(medium, again, false);
+    file.reset(TFile::Open(fileName.c_str(), "READ"));
+    ASSERT_TRUE(file && !file->IsZombie());
+    const auto repeated = TRestDetectorGainTable::Read(file.get(), "ArIso", key);
+    EXPECT_EQ(repeated.fGain, table.fGain);
+    EXPECT_EQ(repeated.fTheta, table.fTheta);
 
     // Only gases
     const auto solid = MakeMedium("{name: Si, state: solid, components: {Si: 1}}", MediumFile("Si"));
     EXPECT_THROW(RunGainSimulation(solid, simulation, false), std::runtime_error);
+}
+
+TEST(RestGarfield, SeedsIndependentOfTheHistory) {
+    // The draws after SeedGarfield depend only on its arguments, also with a Gaussian value kept by
+    // Garfield::RndmGaussian (the second of a pair)
+    SeedGarfield(7, "test", 3, 1);
+    const double gaussian = Garfield::RndmGaussian();
+    const double uniform = Garfield::RndmUniform();
+    SeedGarfield(7, "test", 3, 1);
+    Garfield::RndmGaussian();  // a pair drawn, its second value kept
+    SeedGarfield(7, "test", 3, 1);
+    EXPECT_EQ(Garfield::RndmGaussian(), gaussian);
+    EXPECT_EQ(Garfield::RndmUniform(), uniform);
+    // Other indices or names, other numbers
+    SeedGarfield(7, "test", 4, 1);
+    EXPECT_NE(Garfield::RndmGaussian(), gaussian);
+    SeedGarfield(7, "other", 3, 1);
+    EXPECT_NE(Garfield::RndmGaussian(), gaussian);
+
+    // The generator metadata: the configuration with the program, the date and the code
+    const YAML::Node generator = MakeGenerator("program", YAML::Load("{gap: 1}"));
+    EXPECT_EQ(generator["gap"].as<int>(), 1);
+    EXPECT_EQ(generator["program"].as<std::string>(), "program");
+    EXPECT_TRUE(generator["date"] && generator["code"]);
+    long seed = 0;
+    EXPECT_NE(ResolveSeed(seed), 0);
+    EXPECT_NE(seed, 0);
 }
 
 TEST(RestGarfield, CSTFieldMap) {
@@ -402,7 +442,6 @@ TEST(RestGarfield, GasFromTransportTable) {
 
 TEST(RestGarfield, AmplificationResponseInAPeriodicCell) {
     const auto medium = MakeMedium(kArIso, MediumFile("ArIso"));
-    Garfield::randomEngine.Seed(1);
     // A cell of 0.2 x 0.2 mm, periodic in x and y, with a uniform field of 10 kV/cm along +z (a small gain:
     // fast avalanches) above an anode at z = 0 (nodes with the field 0: the cells below z = 0.05 mm stop the
     // electrons)
@@ -422,7 +461,7 @@ TEST(RestGarfield, AmplificationResponseInAPeriodicCell) {
     fs::remove(responseFile);
     const std::string config = "{fieldMaps: [\"" + cstFile.string() + "\"], responseFile: \"" + responseFile +
                                "\", start: 150 um, anode: 60 um, electrons: 10, sizeBins: 5, timeBins: 5, "
-                               "cellBins: 2}";
+                               "cellBins: 2, seed: 1}";
     TRestDetectorAmplificationResponse response("amplification", YAML::Load(config));
     RunAmplificationResponse(medium, response, false, 2);
     EXPECT_EQ(response.fMedium, "ArIso");
@@ -462,6 +501,20 @@ TEST(RestGarfield, AmplificationResponseInAPeriodicCell) {
     EXPECT_EQ(read.fCellSizeSum, response.fCellSizeSum);
     EXPECT_DOUBLE_EQ(read.fSharedElectrons, response.fSharedElectrons);
     EXPECT_NE(file->Get("AmplificationTransparencyMap"), nullptr);
+    const YAML::Node stored =
+        TRestMetadata::ReadMetadata(file.get(), TRestDetectorAmplificationResponse::kName);
+    EXPECT_EQ(stored["generator"]["seed"].as<long>(), 1);
+
+    // In one process: the same response (each avalanche seeded by its index, in the order of the primaries)
+    TRestDetectorAmplificationResponse single("amplification", YAML::Load(config));
+    ComputeAmplificationResponse(medium, single, false, 1);
+    EXPECT_EQ(single.fCollected, response.fCollected);
+    EXPECT_EQ(single.fSizeCounts, response.fSizeCounts);
+    EXPECT_EQ(single.fTimeCounts, response.fTimeCounts);
+    EXPECT_EQ(single.fMeanSize, response.fMeanSize);
+    EXPECT_EQ(single.fCellSizeSum, response.fCellSizeSum);
+    EXPECT_EQ(single.fSharedElectrons, response.fSharedElectrons);
+    EXPECT_EQ(single.fLosses.fOut, response.fLosses.fOut);
 
     // The start plane above the maps
     TRestDetectorAmplificationResponse above(
@@ -508,6 +561,7 @@ TEST(RestGarfield, DriftResponseInAUniformField) {
     TRestDetectorDriftResponse response("drift", YAML::Load(config));
     ComputeDriftResponse(medium, table, readout, response, false);
     EXPECT_EQ(response.fMedium, "ArIso");
+    EXPECT_NE(response.fSeed, 0);  // seed 0: a random one, set in the response
     ASSERT_EQ(response.fNodes.size(), 16u);
     for (size_t index = 0; index < response.fNodes.size(); index++) {
         const auto& node = response.fNodes[index];

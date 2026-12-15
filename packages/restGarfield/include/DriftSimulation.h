@@ -17,16 +17,17 @@ class TRestDetectorTransportTable;
 /// it ends on the boundary plane; its displacement from the node projected on that plane (along PlaneAxes of
 /// the readout normal) and its drift time fill the histograms of the node. The electrons of a node on or
 /// below the boundary plane all arrive at once, without displacement (their drift is the amplification's); a
-/// node outside the field map has no arrivals. Fills the response (nodes, medium, pressure, temperature and
-/// transport table); nothing is written.
+/// node outside the field map has no arrivals. The random numbers of each node are seeded from `seed` and
+/// the node (SeedGarfield; seed 0: a random one, set in the response). Fills the response (nodes, medium,
+/// pressure, temperature, transport table and seed); nothing is written.
 ///
 /// \param medium Gas medium of the response (its pressure and temperature).
 /// \param table Transport table of the medium (e.g. read from its medium file).
 /// \param readout Readout of the detector: distance to the readout and normal.
 /// \param response Configuration of the response, filled.
 /// \param verbose Print the progress.
-/// \param jobs Processes (fork) sharing the nodes, every jobs-th node each (Garfield++ is not thread safe),
-/// each with its own random seed drawn from the generator of Garfield++; 1: in this process.
+/// \param jobs Processes (fork) sharing the nodes, every jobs-th node each (Garfield++ is not thread safe);
+/// 1: in this process. The response does not depend on it.
 /// \throws std::runtime_error if the field map cannot be loaded, the readout has no distance or its normal
 /// is not along an axis, the field map is not above the boundary plane, or a process fails.
 void ComputeDriftResponse(const TRestDetectorMedium& medium, const TRestDetectorTransportTable& table,

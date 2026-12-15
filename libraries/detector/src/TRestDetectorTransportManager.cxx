@@ -41,6 +41,7 @@ static const bool TRestDetectorTransportManager_FieldsRegistered = []() {
     reg.RegisterField<G>("reducedFieldRange", &G::fReducedFieldRange);
     reg.RegisterField<G>("fieldNodes", &G::fFieldNodes);
     reg.RegisterField<G>("avalanches", &G::fAvalanches);
+    reg.RegisterField<G>("seed", &G::fSeed);
     reg.RegisterField<G>("usePenning", &G::fUsePenning);
     reg.RegisterField<G>("penningRate", &G::fPenningRate);
     reg.RegisterField<G>("overwrite", &G::fOverwrite);

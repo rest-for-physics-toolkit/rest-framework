@@ -46,6 +46,8 @@ class TRestDetectorAmplificationResponse : public TRestMetadata {
     TRestWithUnits fAnode = 0;
     /// `electrons`: primary electrons, started at random over the cell on the start plane
     int fElectrons = 1000;
+    /// `seed` of the avalanches (each one seeded from it and its index); 0: random
+    long fSeed = 0;
     /// `usePenning`: enable the Penning transfer of the gas (penningRate)
     bool fUsePenning = false;
     /// `penningRate`: Penning transfer probability

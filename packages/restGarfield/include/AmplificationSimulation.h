@@ -14,14 +14,17 @@ class TRestDetectorMedium;
 /// transfer if usePenning), and `electrons` avalanches (AvalancheMicroscopic) each started by one electron at
 /// a random position over the cell on the plane z = start. The size of an avalanche is its number of
 /// electrons ending below z = anode; one with electrons there is collected, with the mean time of those
-/// electrons. Fills the response (medium, conditions, counts, histograms, the map of the cell by the start
-/// point and the electrons at the anode out of the cell of their primary); nothing is written.
+/// electrons. The random numbers of each primary (its start point and its avalanche) are seeded from `seed`
+/// and its index (SeedGarfield; seed 0: a random one, set in the response). Fills the response (medium,
+/// conditions, seed, counts, histograms, the map of the cell by the start point and the electrons at the
+/// anode out of the cell of their primary); nothing is written.
 ///
 /// \param medium Gas medium of the response (its components, pressure and temperature).
 /// \param response Configuration of the response, filled.
 /// \param verbose Print the progress.
-/// \param jobs Processes (fork) sharing the avalanches (Garfield++ is not thread safe), each with its own
-/// random seed drawn from the generator of Garfield++; 1: in this process.
+/// \param jobs Processes (fork) sharing the avalanches, every jobs-th primary each (Garfield++ is not thread
+/// safe); 1: in this process. The response does not depend on it (as long as Magboltz does not extend its
+/// energy table during the avalanches, which kMaxElectronEnergy avoids).
 /// \throws std::runtime_error if the medium is not a gas, a field map cannot be loaded, the start or anode
 /// planes are not inside the maps, the Penning transfer cannot be enabled, or a process fails.
 void ComputeAmplificationResponse(const TRestDetectorMedium& medium,

@@ -1,16 +1,11 @@
 #include "DriftSimulation.h"
 
-#include <sys/wait.h>
-#include <unistd.h>
-
 #include <algorithm>
 #include <array>
 #include <chrono>
 #include <cmath>
 #include <cstdio>
-#include <ctime>
 #include <filesystem>
-#include <iostream>
 #include <memory>
 #include <stdexcept>
 #include <string>
@@ -21,15 +16,14 @@
 #include "Garfield/AvalancheMC.hh"
 #include "Garfield/ComponentGrid.hh"
 #include "Garfield/MediumGas.hh"
-#include "Garfield/Random.hh"
 #include "Garfield/Sensor.hh"
+#include "GarfieldUtils.h"
 #include "TFile.h"
 #include "TRestDetectorDriftResponse.h"
 #include "TRestDetectorMedium.h"
 #include "TRestDetectorReadout.h"
 #include "TRestDetectorReadoutManager.h"
 #include "TRestDetectorTransportManager.h"
-#include "TRestVersion.h"
 #include "TRestYAMLUtils.h"
 #include "TransportSimulation.h"
 
@@ -174,14 +168,17 @@ void ComputeDriftResponse(const TRestDetectorMedium& medium, const TRestDetector
     response.fPressure = medium.GetPressure();
     response.fTemperature = medium.GetTemperature();
     response.fTransportTable = table.GetKey();
+    const long seed = ResolveSeed(response.fSeed);
     // Not a structured binding: captured by the lambdas below (C++17)
     const auto axes = TRestDetectorDriftResponse::PlaneAxes(normal);
     const XYZVector u = axes.first, v = axes.second;
     const size_t nodes = response.GetNumberOfNodes();
     response.fNodes.assign(nodes, TRestDetectorDriftResponse::Node());
 
-    // The response of a node: its electrons drifted
+    // The response of a node: its electrons drifted, the random numbers seeded by the node (whatever the
+    // processes)
     auto computeNode = [&](size_t index) {
+        SeedGarfield(seed, "drift", static_cast<int>(index));
         const XYZVector start = response.GetNodePosition(index);
         const double distance = readout.GetDistanceToReadout(start);
         const XYZVector startOnBoundary = start - (distance - boundary) * normal;
@@ -229,58 +226,26 @@ void ComputeDriftResponse(const TRestDetectorMedium& medium, const TRestDetector
         computePart(0, 1);
         return;
     }
-    // In parallel (Garfield++ is not thread safe): forked processes, each with its own random seed (from the
-    // generator of Garfield++, drawn once here), send their nodes through a pipe
-    const auto seed = static_cast<unsigned int>(Garfield::RndmUniform() * 1e9) + 1;
-    struct Child {
-        pid_t pid;
-        FILE* pipe;
-    };
-    std::vector<Child> children;
-    for (size_t part = 0; part < parts; part++) {
-        int fd[2];
-        if (pipe(fd) != 0) throw std::runtime_error(error + "cannot create a pipe");
-        std::cout.flush();
-        std::fflush(nullptr);
-        const pid_t pid = fork();
-        if (pid < 0) throw std::runtime_error(error + "cannot create a process");
-        if (pid == 0) {
-            close(fd[0]);
-            int status = 1;
-            try {
-                Garfield::randomEngine.Seed(seed + part);
-                computePart(part, parts);
-                FILE* output = fdopen(fd[1], "wb");
-                bool ok = output != nullptr;
-                for (size_t index = part; ok && index < nodes; index += parts) {
-                    ok = WriteNode(output, response.fNodes[index]);
-                }
-                if (output && fclose(output) == 0 && ok) status = 0;
-            } catch (const std::exception& exception) {
-                std::cerr << "restGarfield: " << exception.what() << std::endl;
-            }
-            std::cout.flush();
-            // Without the exit handlers of the parent (ROOT)
-            _exit(status);
-        }
-        close(fd[1]);
-        children.push_back({pid, fdopen(fd[0], "rb")});
-    }
+    // In parallel (Garfield++ is not thread safe): forked processes send their nodes through a pipe
     RESTInfo << "restGarfield: " << nodes << " nodes of the drift response in " << parts << " processes"
              << RESTendl;
-    bool ok = true;
     const size_t positionSize = static_cast<size_t>(response.fPositionBins) * response.fPositionBins;
-    for (size_t part = 0; part < parts; part++) {
-        auto& child = children[part];
-        for (size_t index = part; ok && index < nodes; index += parts) {
-            ok = child.pipe && ReadNode(child.pipe, response.fNodes[index], positionSize, response.fTimeBins);
-        }
-        if (child.pipe) fclose(child.pipe);
-        int status = 0;
-        waitpid(child.pid, &status, 0);
-        ok &= WIFEXITED(status) && WEXITSTATUS(status) == 0;
-    }
-    if (!ok) throw std::runtime_error(error + "a process computing the nodes failed");
+    RunInProcesses(
+        parts,
+        [&](size_t part, FILE* output) {
+            computePart(part, parts);
+            for (size_t index = part; index < nodes; index += parts) {
+                if (!WriteNode(output, response.fNodes[index])) return false;
+            }
+            return true;
+        },
+        [&](size_t part, FILE* input) {
+            for (size_t index = part; index < nodes; index += parts) {
+                if (!ReadNode(input, response.fNodes[index], positionSize, response.fTimeBins)) return false;
+            }
+            return true;
+        },
+        error);
 }
 
 void RunDriftResponse(const TRestDetectorMedium& medium, TRestDetectorDriftResponse& response, bool verbose,
@@ -346,13 +311,8 @@ void RunDriftResponse(const TRestDetectorMedium& medium, TRestDetectorDriftRespo
              << " processes, " << seconds * std::max(jobs, 1) / electrons * 1e3 << " ms per electron"
              << RESTendl;
 
-    YAML::Node generator;
-    generator["program"] = "Garfield++ AvalancheMC (field map)";
-    const std::time_t now = std::time(nullptr);
-    char date[32];
-    std::strftime(date, sizeof(date), "%Y-%m-%d %H:%M:%S", std::localtime(&now));
-    generator["date"] = date;
-    generator["code"] = REST_Version::GetSummary();
+    YAML::Node generator = MakeGenerator("Garfield++ AvalancheMC (field map)");
+    generator["seed"] = response.fSeed;
     const std::filesystem::path path(fileName);
     if (path.has_parent_path()) std::filesystem::create_directories(path.parent_path());
     std::unique_ptr<TFile> file(TFile::Open(fileName.c_str(), "RECREATE"));
