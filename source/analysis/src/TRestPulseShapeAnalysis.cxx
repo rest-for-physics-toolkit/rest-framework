@@ -102,6 +102,20 @@ bool FitLeastSquares(const TGraph& signal, double xLow, double xHigh, const Mode
     return valid;
 }
 
+/// Fraction of the maximum of the points fitted by GetMaxAget: the rise, the top and the start of the fall
+constexpr double kAgetWindowFraction = 0.2;
+
+/// Indices {left, right} of the points around the maximum (maxBin) over fraction times its value, and one
+/// more on each side: a window built from the pulse, not from its position in the time window
+std::pair<int, int> WindowAroundMaximum(const TGraph& signal, int maxBin, double fraction) {
+    const int n = signal.GetN();
+    const double threshold = fraction * signal.GetPointY(maxBin);
+    int left = maxBin, right = maxBin;
+    while (left > 0 && signal.GetPointY(left - 1) >= threshold) left--;
+    while (right < n - 1 && signal.GetPointY(right + 1) >= threshold) right++;
+    return {std::max(0, left - 1), std::min(n - 1, right + 1)};
+}
+
 /// Fits the model (parameter 0 = amplitude, 1 = position, 2 = width) to the top of the pulse: the points
 /// over half the maximum around it and one more on each side. The initial values come from the pulse (the
 /// amplitude is the maximum value times amplitudeScale, the position the time of the maximum, the width from
@@ -117,11 +131,7 @@ std::pair<double, double> FitAroundMaximum(TGraph& signal, const char* label, do
     const double maxTime = signal.GetPointX(maxBin);
     const double maxValue = signal.GetPointY(maxBin);
 
-    int left = maxBin, right = maxBin;
-    while (left > 0 && signal.GetPointY(left - 1) >= maxValue / 2) left--;
-    while (right < n - 1 && signal.GetPointY(right + 1) >= maxValue / 2) right++;
-    left = std::max(0, left - 1);
-    right = std::min(n - 1, right + 1);
+    const auto [left, right] = WindowAroundMaximum(signal, maxBin, 0.5);
     const double lower = signal.GetPointX(left), upper = signal.GetPointX(right);
     if (right - left + 1 < 4 || !(upper > lower)) return {maxTime, maxValue};
 
@@ -800,23 +810,27 @@ std::unique_ptr<TF1> TRestPulseShapeAnalysis::FitAget(TGraph& signal, bool withS
 }
 
 ///////////////////////////////////////////////
-/// \brief Fits the AGET response (baseline 0) to the points in a window around the maximum. Returns
-/// {time of the maximum, amplitude}, or {-1, -1} if the fit fails.
+/// \brief Fits the AGET response (baseline 0) to the points around the maximum over 20 % of it and one
+/// more on each side (the rise, the top and the start of the fall; the window does not depend on where the
+/// pulse is in the time window, also at negative times). Returns {time of the maximum, amplitude}; the
+/// maximum point if the window has less than 4 points or the fit fails (with a warning); {-1, -1} for an
+/// empty graph.
 ///
 std::pair<double, double> TRestPulseShapeAnalysis::GetMaxAget(TGraph& signal) {
     if (signal.GetN() == 0) return {-1, -1};
-    const double maxTime = signal.GetPointX(TMath::LocMax(signal.GetN(), signal.GetY()));
+    const int maxBin = TMath::LocMax(signal.GetN(), signal.GetY());
+    const double maxTime = signal.GetPointX(maxBin), maxValue = signal.GetPointY(maxBin);
 
+    const auto [left, right] = WindowAroundMaximum(signal, maxBin, kAgetWindowFraction);
+    if (right - left + 1 < 4) return {maxTime, maxValue};
     TGraph window;
-    for (int i = 0; i < signal.GetN(); i++) {
-        const double x = signal.GetPointX(i);
-        if (x >= maxTime * 0.75 && x <= maxTime * 1.35) window.AddPoint(x, signal.GetPointY(i));
-    }
+    for (int i = left; i <= right; i++) window.AddPoint(signal.GetPointX(i), signal.GetPointY(i));
 
     const auto fit = FitAget(window, true, 0.0);
     if (!fit) {
-        std::cout << "WARNING: bad AGET fit with maximum at time = " << maxTime << std::endl;
-        return {-1, -1};
+        std::cout << "WARNING: bad AGET fit with maximum at time = " << maxTime
+                  << ". The maximum point is used" << std::endl;
+        return {maxTime, maxValue};
     }
     return {fit->GetParameter(2), fit->GetParameter(1)};
 }
@@ -870,7 +884,7 @@ std::pair<double, double> TRestPulseShapeAnalysis::GetMin(TGraph& signal) {
 }
 
 /// \brief (time, amplitude) of the maximum with an option of kMaxOptions (default onlyMax); (-1, -1) for an
-/// empty graph or a failed agetFit (a failed gaussFit or landauFit gives the maximum point)
+/// empty graph (a failed fit gives the maximum point)
 std::pair<double, double> TRestPulseShapeAnalysis::GetMax(TGraph& signal, std::string option) {
     if (option == "onlyMax") return GetMaxAmplitude(signal);
     if (option == "tripleMax") return GetTripleMaxIntegral(signal);
@@ -883,8 +897,8 @@ std::pair<double, double> TRestPulseShapeAnalysis::GetMax(TGraph& signal, std::s
     return GetMaxAmplitude(signal);
 }
 
-/// \brief (time, value) of the maximum point; (-1, -1) for an empty graph, as the fits (GetMaxGauss,
-/// GetMaxLandau, GetMaxAget) when they fail
+/// \brief (time, value) of the maximum point, also of the fits (GetMaxGauss, GetMaxLandau, GetMaxAget)
+/// when they fail; (-1, -1) for an empty graph
 std::pair<double, double> TRestPulseShapeAnalysis::GetMaxAmplitude(TGraph& signal) {
     if (signal.GetN() == 0) return {-1, -1};
     int maxBin = TMath::LocMax(signal.GetN(), signal.GetY());

@@ -1,6 +1,7 @@
 /// Unit tests of TRestDataSetCombine (GoogleTest, BUILD_TESTING): two dataset files of the same runs written
 /// with synthetic columns (as the Micromegas and the vetoes processed apart), combined by run, eventID and
-/// subEventID; the entries without match, the filter, the order of the runs and the errors.
+/// subEventID; the entries without match, the filter, the order of the runs, the runs without number (by
+/// their times) and the errors.
 
 #include <TFile.h>
 #include <TObjString.h>
@@ -42,9 +43,11 @@ fs::path TestDirectory() {
 }
 
 /// Writes a dataset with runIndex, eventID, subEventID (0), the columns `<prefix>Value` (double) and
-/// `<prefix>Count` (int), and the runs (runNumber of each runIndex) in RESTDataSetInfo
+/// `<prefix>Count` (int), and the runs (runNumber of each runIndex, startTime if given and endTime 100 s
+/// later) in RESTDataSetInfo
 std::string WriteDataSet(const fs::path& path, const std::vector<int>& runNumbers,
-                         const std::vector<Row>& rows, const std::string& prefix) {
+                         const std::vector<Row>& rows, const std::string& prefix,
+                         const std::vector<double>& startTimes = {}) {
     std::unique_ptr<TFile> file(TFile::Open(path.string().c_str(), "RECREATE"));
     if (!file || file->IsZombie()) throw std::runtime_error("cannot create " + path.string());
     auto* tree = new TTree("AnalysisTree", "AnalysisTree");  // owned by the file
@@ -65,10 +68,15 @@ std::string WriteDataSet(const fs::path& path, const std::vector<int>& runNumber
     tree->Write();
 
     std::string runs;
-    for (int number : runNumbers) {
-        runs += "- run: {runNumber: " + std::to_string(number) +
-                ", runTag: Synthetic}\n  fileName: synthetic.root\n  entries: 0\n  selectedEntries: 0\n"
-                "  processing: 0\n";
+    for (size_t r = 0; r < runNumbers.size(); r++) {
+        std::string times;
+        if (r < startTimes.size()) {
+            times = ", startTime: " + std::to_string(startTimes[r]) +
+                    ", endTime: " + std::to_string(startTimes[r] + 100);
+        }
+        runs += "- run: {runNumber: " + std::to_string(runNumbers[r]) + ", runTag: Synthetic" + times +
+                "}\n  fileName: " + prefix + "_" + std::to_string(r) +
+                ".root\n  entries: 0\n  selectedEntries: 0\n  processing: 0\n";
     }
     TObjString text(runs.c_str());
     file->WriteTObject(&text, "RESTDataSetInfo");
@@ -157,6 +165,39 @@ TEST(DataSetCombine, OnlyTheMatchedEntries) {
     for (double value : *values) EXPECT_FALSE(std::isnan(value));
     const auto names = frame.GetColumnNames();
     EXPECT_EQ(std::find(names.begin(), names.end(), "j_vetoCount"), names.end());  // not selected
+}
+
+TEST(DataSetCombine, RunsWithoutNumberByTheirTimes) {
+    // Two simulations (runNumber -1), the runs of the vetoes in the other order: matched by their times, not
+    // by their number (all -1) or their index
+    const auto directory = TestDirectory();
+    TRestDataSet micromegas(
+        WriteDataSet(directory / "Dataset_MM.root", {-1, -1}, MicromegasRows(), "mm", {1000.5, 2000.25}));
+    const std::string veto =
+        WriteDataSet(directory / "Dataset_Veto.root", {-1, -1}, VetoRows(), "veto", {2000.25, 1000.5});
+
+    auto combine = MakeCombine(veto);
+    combine.Apply(micromegas);
+    auto frame = micromegas.GetDataFrame();
+    const auto runs = *frame.Take<int>("runIndex");
+    const auto events = *frame.Take<int>("eventID");
+    const auto values = *frame.Take<double>("vetoValue");
+    ASSERT_EQ(runs.size(), 15u);
+    for (size_t n = 0; n < runs.size(); n++) {
+        if (runs[n] == 0 && events[n] % 2 == 0) {
+            EXPECT_DOUBLE_EQ(values[n], events[n] + 0.5);
+        } else if (runs[n] == 1 && events[n] == 3) {
+            EXPECT_DOUBLE_EQ(values[n], 7.5);
+        } else {
+            EXPECT_TRUE(std::isnan(values[n])) << "run " << runs[n] << " event " << events[n];
+        }
+    }
+
+    // Two runs of the dataset matching the same run (no times: both 0) are an error
+    TRestDataSet noTimes(WriteDataSet(directory / "Dataset_NoTimes.root", {-1, -1}, MicromegasRows(), "mm"));
+    const std::string oneRun = WriteDataSet(directory / "Dataset_OneRun.root", {-1}, {{0, 1, 1, 1}}, "veto");
+    auto ambiguous = MakeCombine(oneRun);
+    EXPECT_THROW(ambiguous.Apply(noTimes), std::runtime_error);
 }
 
 TEST(DataSetCombine, Errors) {

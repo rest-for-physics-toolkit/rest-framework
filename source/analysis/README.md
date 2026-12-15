@@ -55,7 +55,8 @@ use them, and the dataset processes built on them. It depends on `RestCore` and 
   `efficiencies`): each entry is selected with the range of its fold, the same efficiency in every fold
   (the methods of the folds may score on slightly different scales).
 - `TRestDataSetCombine`: adds the columns of another dataset of the same events (`combineFileName`, e.g.
-  the vetoes analysed apart, to the dataset of the Micromegas), matched by run, eventID and subEventID; the
+  the vetoes analysed apart, to the dataset of the Micromegas), matched by run, eventID and subEventID (the
+  runs without number, as simulations, by their start and end times, those of the restG4 file); the
   entries without match are kept with default values and `<name>_matched` 0 (`keepUnmatched`, true by
   default) or filtered out.
 

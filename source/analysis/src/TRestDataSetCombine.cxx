@@ -16,8 +16,10 @@
 ///
 /// Combination of two datasets of the same events, a process of TRestDataSetProcessManager: the columns of
 /// another dataset (`combineFileName`) are added to the dataset processed, matching the entries by run
-/// (runNumber and subRunNumber of their runs), eventID and subEventID. E.g. in IAXO the vetoes and the
-/// Micromegas are processed in separate pipelines (TRestGeant4ToDetectorHitsProcess or
+/// (runNumber and subRunNumber of their runs; the runs without number, runNumber -1 as the simulations
+/// without `--runNumber`, by their start and end times, those of the restG4 file kept along the chain, as
+/// the pipelines of a simulation give files of other names), eventID and subEventID. E.g. in IAXO the vetoes
+/// and the Micromegas are processed in separate pipelines (TRestGeant4ToDetectorHitsProcess or
 /// TRestRawSignalChannelSelectionProcess keep the channels of each detector) and analysed apart; their
 /// datasets are combined to analyse them together (e.g. a veto cut on the events of the Micromegas).
 ///
@@ -37,8 +39,9 @@
 /// pipelines) is an error: give a prefix or select the observables. Types: the scalars (double, float, int,
 /// unsigned int, long long, unsigned long long, bool, std::string) and vectors of double, float and int (read
 /// as ROOT::RVec). The columns of combineFileName are read in memory once (a single event loop). An event
-/// twice in combineFileName (same run, eventID and subEventID) is an error; a run of the dataset that is not
-/// in combineFileName is reported (all its entries are unmatched).
+/// twice in combineFileName (same run, eventID and subEventID) is an error, as two runs of the dataset
+/// matching the same run of combineFileName (e.g. runs without number of the same times); a run of the
+/// dataset that is not in combineFileName is reported (all its entries are unmatched).
 ///
 /// ### Parameters
 /// * combineFileName: the dataset whose columns are added.
@@ -237,20 +240,37 @@ void TRestDataSetCombine::Apply(TRestDataSet& dataSet) const {
         combined.emplace_back(name, std::move(booked));
     }
 
-    // The runs of the dataset in combineFileName (runNumber and subRunNumber), -1 if not there
+    // The runs of the dataset in combineFileName, -1 if not there: by runNumber and subRunNumber, the runs
+    // without number (simulations) by their start and end times (those of the restG4 file, kept along the
+    // chain: the pipelines of one simulation give files of other names, of the same times)
     auto runMap = std::make_shared<std::vector<int>>();
+    std::vector<int> pairedRun(other.GetRuns().size(), -1);
     int missingRuns = 0;
-    for (const auto& run : dataSet.GetRuns()) {
+    for (size_t d = 0; d < dataSet.GetRuns().size(); d++) {
+        const auto& run = *dataSet.GetRuns()[d].run;
         int index = -1;
         for (size_t r = 0; r < other.GetRuns().size(); r++) {
             const auto& candidate = *other.GetRuns()[r].run;
-            if (candidate.GetRunNumber() == run.run->GetRunNumber() &&
-                candidate.GetSubRunNumber() == run.run->GetSubRunNumber()) {
+            const bool same = run.GetRunNumber() < 0
+                                  ? candidate.GetRunNumber() < 0 &&
+                                        candidate.GetStartTime() == run.GetStartTime() &&
+                                        candidate.GetEndTime() == run.GetEndTime()
+                                  : candidate.GetRunNumber() == run.GetRunNumber() &&
+                                        candidate.GetSubRunNumber() == run.GetSubRunNumber();
+            if (same) {
                 index = static_cast<int>(r);
                 break;
             }
         }
-        if (index < 0) missingRuns++;
+        if (index < 0) {
+            missingRuns++;
+        } else if (pairedRun[index] >= 0) {
+            throw std::runtime_error(context + ": the runs " + dataSet.GetRuns()[pairedRun[index]].fileName +
+                                     " and " + dataSet.GetRuns()[d].fileName + " match the same run of " +
+                                     fCombineFileName + " (" + other.GetRuns()[index].fileName + ")");
+        } else {
+            pairedRun[index] = static_cast<int>(d);
+        }
         runMap->push_back(index);
     }
     if (missingRuns > 0) {

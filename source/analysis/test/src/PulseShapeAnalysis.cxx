@@ -276,6 +276,19 @@ TEST(PulseShapeAnalysis, AgetFit) {
     // Too few points
     TGraph few = MakeGraph({{0, 0}, {1, 1}, {2, 0}});
     EXPECT_TRUE(PSA::FitAget(few) == nullptr);
+    // GetMaxAget: the maximum point (the legacy window [0.75, 1.35] times its time was empty for t <= 0)
+    EXPECT_EQ(PSA::GetMaxAget(few), std::make_pair(1., 1.));
+
+    // GetMaxAget: the window is built from the pulse, the same fit at any position of the pulse (the legacy
+    // window was proportional to the time of the maximum, empty at negative times)
+    for (const double shift : {-300., 0., 2000.}) {
+        std::vector<std::pair<double, double>> shifted;
+        for (const auto& [t, value] : points) shifted.emplace_back(t + shift, value);
+        TGraph shiftedGraph = MakeGraph(shifted);
+        const auto [time, amplitude] = PSA::GetMaxAget(shiftedGraph);
+        EXPECT_NEAR(time, 100 + shift, 0.5) << "shift " << shift;
+        EXPECT_NEAR(amplitude, 500, 5) << "shift " << shift;
+    }
 }
 
 TEST(PulseShapeAnalysis, IntegrationWindows) {

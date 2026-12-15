@@ -238,8 +238,8 @@ std::array<std::pair<double, double>, 3> GetTripleMax(TGraph& signal);
 std::pair<double, double> GetMin(TGraph& signal);
 /// \brief (time, amplitude) of the maximum with an option of kMaxOptions: onlyMax (GetMaxAmplitude,
 /// also for an unknown option), tripleMax (GetTripleMaxIntegral), tripleMaxAverage (GetTripleMaxAverage),
-/// gaussFit (GetMaxGauss), landauFit (GetMaxLandau) or agetFit (GetMaxAget); (-1, -1) for an empty graph or
-/// a failed agetFit
+/// gaussFit (GetMaxGauss), landauFit (GetMaxLandau) or agetFit (GetMaxAget); (-1, -1) for an empty graph
+/// (a failed fit gives the maximum point)
 std::pair<double, double> GetMax(TGraph& signal, std::string option);
 /// \brief (time, value) of the maximum point; (-1, -1) for an empty graph
 std::pair<double, double> GetMaxAmplitude(TGraph& signal);
@@ -256,9 +256,9 @@ std::pair<double, double> GetMaxGauss(TGraph& signal);
 /// \brief Landau fit of the top of the pulse (as GetMaxGauss): (most probable value, constant); the maximum
 /// point if the top has less than 4 points or the fit fails, (-1, -1) for an empty graph
 std::pair<double, double> GetMaxLandau(TGraph& signal);
-/// \brief AGET response fit (FitAget, with sine, baseline fixed to 0) to the points in [0.75, 1.35] times
-/// the time of the maximum point: (time of the maximum, amplitude); (-1, -1) for an empty graph or a failed
-/// fit
+/// \brief AGET response fit (FitAget, with sine, baseline fixed to 0) to the points around the maximum over
+/// 20 % of it and one more on each side: (time of the maximum, amplitude); the maximum point if the window
+/// has less than 4 points or the fit fails, (-1, -1) for an empty graph
 std::pair<double, double> GetMaxAget(TGraph& signal);
 
 /// \brief Fits the AGET response to all the points of the graph (to fit a different range or to exclude
