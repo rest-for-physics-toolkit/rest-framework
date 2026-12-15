@@ -83,7 +83,8 @@
 /// may be at the edge of its search zone). Its events are calibrated with the
 /// whole readout (its slope and intercept are fullSlope and fullIntercept), so the gain map does not spoil
 /// the resolution with the segments of low statistics or bad fits. A refit of a segment (Refit) that gives a
-/// calibration line accepts it again.
+/// calibration line accepts it again. An empty spectrum or a failed line fit is not calibrated (NaN slope
+/// and intercept): without a calibration of the whole readout every energy column is NaN.
 ///
 /// ### Results
 /// splitX, splitY (edges of the segments), slope and intercept of each segment ([x][y]), fullSlope and
@@ -332,7 +333,9 @@ std::pair<double, double> TRestDataSetGainMap::FitPeaks(TH1D& spectrum, TGraph& 
         if (problem) *problem = "empty spectrum";
         RESTError << "TRestDataSetGainMap '" << fName << "': empty spectrum " << spectrum.GetName()
                   << RESTendl;
-        return {0, 0};
+        // Not calibrated (NaN): a calibration (0, 0) would give 0 keV, a valid energy, to its events
+        const double nan = std::numeric_limits<double>::quiet_NaN();
+        return {nan, nan};
     }
     // The first problem of the fits of the peaks (empty: none)
     std::string first;
@@ -558,9 +561,11 @@ void TRestDataSetGainMap::Apply(TRestDataSet& dataSet) const {
         return slope[i][j] * value + intercept[i][j];
     };
     frame = DefineColumn(frame, GetEnergyColumn(), calibrate, {observable, x, y});
+    // A function, not an expression: a NaN calibration (empty spectrum) is not a C++ literal
+    const double fullSlope = fFullSlope, fullIntercept = fFullIntercept;
     frame = DefineColumn(
         frame, GetEnergyNoSegmentationColumn(),
-        TRestTools::Format("%.17g * (%s) + %.17g", fFullSlope, fObservable.c_str(), fFullIntercept));
+        [fullSlope, fullIntercept](double value) { return fullSlope * value + fullIntercept; }, {observable});
 
     dataSet.SetDataFrame(frame, {GetEnergyColumn(), GetEnergyNoSegmentationColumn()});
 }

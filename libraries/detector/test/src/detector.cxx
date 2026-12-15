@@ -2638,6 +2638,26 @@ TEST(DataSetGainMap, RejectedSegments) {
     EXPECT_NE(title.find("rejected"), std::string::npos) << title;
 }
 
+TEST(DataSetGainMap, EmptySpectrumNotCalibrated) {
+    // A range above every event: the spectra are empty, the energies NaN (not 0 keV, a valid energy)
+    YAML::Node config = YAML::Load(kGainMapConfig);
+    config["range"] = YAML::Load("[10000, 20000]");
+    TRestDataSet dataSet(WriteGainMapDataSet());
+    TRestDataSetGainMap gainMap("gainMap", config);
+    gainMap.ObtainParameters(dataSet, nullptr);
+    EXPECT_TRUE(std::isnan(gainMap.fFullSlope));
+    EXPECT_TRUE(std::isnan(gainMap.fFullIntercept));
+    EXPECT_EQ(gainMap.fRejected.size(), 2u);
+    EXPECT_EQ(gainMap.GetRejection(0, 0), "empty spectrum");
+    EXPECT_TRUE(std::isnan(gainMap.GetSlope(-5, 0)));
+    gainMap.Apply(dataSet);
+    for (const std::string column : {"gainMap_Energy", "gainMap_EnergyNoSegmentation"}) {
+        const auto energy = *dataSet.GetDataFrame().Take<double>(column);
+        ASSERT_EQ(energy.size(), 12010u) << column;
+        for (const double e : energy) ASSERT_TRUE(std::isnan(e)) << column;
+    }
+}
+
 TEST(DataSetGainMap, Errors) {
     YAML::Node noPeaks = YAML::Load(kGainMapConfig);
     noPeaks.remove("peaks");
@@ -2678,8 +2698,9 @@ TEST(DataSetChannelGain, FitOfTheStripsBalancingXAndY) {
         trueGain[YStrip(n)] = n == 3 ? 0.9 : 1;
     }
     // Events of a peak: the charge split between the X and Y strips around a half, and among the strips of
-    // each group at random; a channel not in the readout (999) is not fitted. The X/Y split of each event
-    // is a noise of the fit (statistical error of a gain ~1.5 % with 3000 events, ~0.5 % with 20000)
+    // each group at random; a channel not in the readout (999, half of the charge) is not fitted and not
+    // in the balance of the groups. The X/Y split of each event is a noise of the fit (statistical error of
+    // a gain ~1.5 % with 3000 events, ~0.5 % with 20000)
     TRandom3 random(5);
     std::vector<ROOT::RVec<int>> ids;
     std::vector<ROOT::RVec<double>> amplitudes;
@@ -2703,7 +2724,7 @@ TEST(DataSetChannelGain, FitOfTheStripsBalancingXAndY) {
             }
         }
         id.push_back(999);
-        amplitude.push_back(5);
+        amplitude.push_back(500);
         ids.push_back(id);
         amplitudes.push_back(amplitude);
     }
@@ -2740,6 +2761,13 @@ TEST(DataSetChannelGain, FitOfTheStripsBalancingXAndY) {
     }
     EXPECT_DOUBLE_EQ(excludedGain[XStrip(1)], 1);
     EXPECT_NEAR(excludedGain[XStrip(2)] / 0.8 / excludedGain[XStrip(0)], 1, 0.05);
+    // A fixed channel of gain 1: every gain is the true one (the channel 999 in the target of the groups
+    // biased the X strips against the Y strips by ~10 %)
+    const auto fixed = TRestDataSetChannelGain::FitGains(ids, amplitudes, detector.readout, {XStrip(3)});
+    for (size_t c = 0; c < fixed.channels.size(); c++) {
+        if (fixed.channels[c] == 999) continue;
+        EXPECT_NEAR(fixed.gains[c] / trueGain[fixed.channels[c]], 1, 0.03) << fixed.channels[c];
+    }
     const auto few = TRestDataSetChannelGain::FitGains(ids, amplitudes, detector.readout, {}, 50000);
     for (const double g : few.gains) EXPECT_DOUBLE_EQ(g, 1);
 }
