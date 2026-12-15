@@ -11,6 +11,7 @@
 #include <TFile.h>
 #include <TLeaf.h>
 #include <TRestGDMLReadout.h>
+#include <TRestMetadata.h>
 #include <TRestTools.h>
 #include <TTree.h>
 #include <TTreeFormula.h>
@@ -402,7 +403,17 @@ TEST(Pipelines, AlphaCAMMSimulatedCalibrationThreads) {
     const std::string input = Input("Run00001_Am241_calibration_AlphaCAMM.root");
     ASSERT_TRUE(RestManager("libraries/connectors/examples/Geant4ToRaw.yaml", input,
                             "--j 4 --o Threads_Am241_calibration_AlphaCAMM_RAW.root"));
-    CompareWithReference(Output("Threads_Am241_calibration_AlphaCAMM_RAW\\.root"), "Geant4ToRaw");
+    const std::string output = Output("Threads_Am241_calibration_AlphaCAMM_RAW\\.root");
+    CompareWithReference(output, "Geant4ToRaw");
+
+    // The stored configuration of the processes as with one thread: the values resolved by their
+    // InitProcess, which runs only in the threads (the drift velocity of the medium); nThreads of the run
+    std::unique_ptr<TFile> file(TFile::Open(output.c_str(), "READ"));
+    ASSERT_TRUE(file && !file->IsZombie());
+    const YAML::Node pipeline = TRestMetadata::ReadMetadata(file.get(), "pipeline");
+    ASSERT_TRUE(pipeline && pipeline["hitsDrift"]);
+    EXPECT_GT(pipeline["hitsDrift"]["driftVelocity"].as<double>(), 0);
+    EXPECT_EQ(pipeline["nThreads"].as<int>(), 4);
 }
 
 // Dataset chain of IAXO-D1 (calibration Run00229 and background Run00228, whole runs of FemDAQToTracks.yaml

@@ -253,6 +253,8 @@ void TRestManager::RunMultithreaded(unsigned int nThreads) {
     // exception escaping a std::thread would terminate the program
     std::vector<long long> threadEntriesSaved(nThreads, 0);
     std::vector<std::exception_ptr> threadErrors(nThreads);
+    // The configuration of the pipeline of thread 0 after its run: its processes initialised
+    YAML::Node pipelineAfterRun;
     const bool stopRequestedBefore = StopRequested();
     std::vector<std::thread> workers;
 
@@ -261,7 +263,7 @@ void TRestManager::RunMultithreaded(unsigned int nThreads) {
         if (nullOutput) threadOutputs[t] = baseOutput;
 
         workers.emplace_back([this, t, &ranges, &threadOutputs, &threadEntriesSaved, &threadErrors,
-                              &threadTemplate, &sharedMetadata] {
+                              &threadTemplate, &sharedMetadata, &pipelineAfterRun] {
             std::unique_ptr<TRestManager> threadManager;
             try {
                 YAML::Node threadManagerNode;
@@ -307,6 +309,7 @@ void TRestManager::RunMultithreaded(unsigned int nThreads) {
                 // baskets and the metadata, closing the files, the objects of the processes)
                 const std::lock_guard<std::recursive_mutex> end(TRestTools::GetGeometryMutex());
                 threadEntriesSaved[t] = threadRun->GetEntriesSaved();
+                if (t == 0) pipelineAfterRun = YAML::Clone(threadPipeline->GetYAMLNode());
                 threadRun->CloseFiles();
                 threadManager.reset();
             } catch (...) {
@@ -355,6 +358,17 @@ void TRestManager::RunMultithreaded(unsigned int nThreads) {
     long long entriesSaved = 0;
     for (const auto entries : threadEntriesSaved) entriesSaved += entries;
     fRunInfo->SetEntriesSaved(entriesSaved);
+
+    // The processes of this pipeline are not initialised, only those of the threads: the stored
+    // configuration of the processes (SaveMetadata) is that of thread 0 after its run, with the values
+    // resolved by InitProcess (e.g. taken from the readout or the medium), as with one thread. The scalars of
+    // the pipeline (nThreads) stay those of this one
+    if (pipelineAfterRun && pipelineAfterRun.IsMap()) {
+        YAML::Node pipelineNode = fProcessManager->GetYAMLNode();
+        for (const auto& element : pipelineAfterRun) {
+            if (element.second.IsMap()) pipelineNode[element.first.as<std::string>()] = element.second;
+        }
+    }
 
     if (nullOutput) return;
 
