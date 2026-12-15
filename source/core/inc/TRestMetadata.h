@@ -11,7 +11,7 @@
 #include <stdexcept>
 #include <string>
 #include <type_traits>
-#include <typeindex>
+#include <typeinfo>
 #include <vector>
 
 #include "TRestLogManager.h"
@@ -392,7 +392,9 @@ class TRestMetadataFieldRegistry {
     /// \brief Reads the registered fields of the instance from params; throws if a value cannot be read
     void ApplyFields(TRestMetadata* instance, const YAML::Node& params);
 
-    /// \brief Writes the current values of the registered fields of the instance into params.
+    /// \brief Writes the current values of the registered fields of the instance into params: the keys not
+    /// in params are added by class (in the order of their type names) and, in a class, in registration
+    /// order, the same on every platform
     void ApplyFieldsToYAML(TRestMetadata* instance, YAML::Node& params);
 
     /// \brief Keys of the registered fields of the instance (its class and its base classes)
@@ -411,12 +413,15 @@ class TRestMetadataFieldRegistry {
         auto appliesTo = [](const TRestMetadata* base) {
             return dynamic_cast<const Class*>(base) != nullptr;
         };
-        fFieldMaps[std::type_index(typeid(Class))].push_back(
+        fFieldMaps[typeid(Class).name()].push_back(
             {yamlKey, std::move(readFunc), std::move(writeFunc), appliesTo});
     }
 
-    /// Fields of each registered class
-    std::map<std::type_index, std::vector<FieldActions>> fFieldMaps;
+    /// Fields of each registered class, by the name of its type (typeid: the mangled name, the same on Linux
+    /// and macOS): the order of the classes in which the fields are read and written to the YAML. Not a
+    /// std::type_index, whose order (type_info::before) depends on the standard library, nor the
+    /// registration order, which depends on the order the libraries are loaded
+    std::map<std::string, std::vector<FieldActions>> fFieldMaps;
     std::vector<std::function<bool(const TRestMetadata*)>> fChildContainers;
 };
 

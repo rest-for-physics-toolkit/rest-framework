@@ -68,6 +68,29 @@ const bool kTestMetadataRegistered = [] {
     return true;
 }();
 
+/// A class and a derived one, the fields of the base registered first: the keys written follow the order of
+/// the type names (OrderA before OrderZ), not the registration order
+class OrderZ : public TRestMetadata {
+   public:
+    int fZeta = 1;
+    std::string GetClassName() const override { return "OrderZ"; }
+    void LoadConfig() override {}
+    void Initialize() override {}
+};
+class OrderA : public OrderZ {
+   public:
+    int fAlpha = 2, fBeta = 3;
+    std::string GetClassName() const override { return "OrderA"; }
+};
+
+const bool kOrderRegistered = [] {
+    auto& fields = TRestMetadataFieldRegistry::Instance();
+    fields.RegisterField<OrderZ>("zeta", &OrderZ::fZeta);
+    fields.RegisterField<OrderA>("beta", &OrderA::fBeta);
+    fields.RegisterField<OrderA>("alpha", &OrderA::fAlpha);
+    return true;
+}();
+
 /// The message of the exception thrown by f, empty if none
 template <typename Function>
 std::string ErrorOf(Function f) {
@@ -195,6 +218,24 @@ TEST(Metadata, UpdateYAMLRoundTrip) {
     EXPECT_EQ(copy.fLabel, "myLabel");
     EXPECT_EQ(copy.fNames, test.fNames);
     EXPECT_EQ(copy.fWeights, test.fWeights);
+}
+
+TEST(Metadata, KeysWrittenInAFixedOrder) {
+    // By class in the order of the type names, in a class in registration order
+    ASSERT_TRUE(kOrderRegistered);
+    OrderA order;
+    YAML::Node written(YAML::NodeType::Map);
+    order.UpdateYAMLFromParams<OrderA>(written);
+    std::vector<std::string> keys;
+    for (const auto& item : written) keys.push_back(item.first.as<std::string>());
+    EXPECT_EQ(keys, (std::vector<std::string>{"beta", "alpha", "zeta"}));
+    // The keys already in the node keep their place
+    YAML::Node existing = YAML::Load("{zeta: 5}");
+    order.UpdateYAMLFromParams<OrderA>(existing);
+    keys.clear();
+    for (const auto& item : existing) keys.push_back(item.first.as<std::string>());
+    EXPECT_EQ(keys, (std::vector<std::string>{"zeta", "beta", "alpha"}));
+    EXPECT_EQ(existing["zeta"].as<int>(), 1);
 }
 
 TEST(Metadata, WriteAndReadFromFile) {
