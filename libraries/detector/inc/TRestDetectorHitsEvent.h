@@ -111,7 +111,7 @@ class TRestDetectorHitsEvent : public TRestEvent {
 
     /// \brief Rebuilds the fHits view to span the current size of fHitsData.
     /// Called by TRestRun after reading an entry, and internally after any
-    /// mutation of fHitsData (AddHit, Sort, Shuffle, Initialize, CopyFrom).
+    /// mutation of fHitsData (AddHit, Sort, Initialize, CopyFrom).
     void RebuildHitsView() { fHits = TRestHits(&fHitsData, 0, (int)fHitsData.x.size()); }
     /// \brief Rebuilds the hits view after the storage is filled from a tree (RebuildHitsView).
     void RefreshViews() const override { const_cast<TRestDetectorHitsEvent*>(this)->RebuildHitsView(); }
@@ -145,9 +145,6 @@ class TRestDetectorHitsEvent : public TRestEvent {
     /// `event.Sort([&event](int a, int b) { return event.GetEnergy(a) > event.GetEnergy(b); });`
     /// \param compareCondition Strict ordering of two hit indices; nullptr uses the TRestHits default.
     void Sort(std::function<bool(int, int)> compareCondition = nullptr);
-    /// \brief Randomly permutes the hits (and their particles) in place with NLoop random swaps
-    /// (TRestHits::Shuffle).
-    void Shuffle(int NLoop);
 
     /// \brief Number of hits of the event.
     inline size_t GetNumberOfHits() const { return fHits.GetNumberOfHits(); }

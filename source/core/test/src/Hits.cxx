@@ -13,7 +13,6 @@
 #include <TPolyLine3D.h>
 #include <TPolyMarker3D.h>
 #include <TROOT.h>
-#include <TRandom.h>
 #include <TRestHits.h>
 #include <gtest/gtest.h>
 
@@ -145,7 +144,7 @@ TEST(Hits, OnlyLastViewChangesStorage) {
     EXPECT_DOUBLE_EQ(first.GetTotalEnergy(), 1 + 2 + 3);  // the other view is not affected
 }
 
-TEST(Hits, SortSwapShuffle) {
+TEST(Hits, SortAndSwap) {
     TRestHitsData data;
     TRestHits hits(&data);
     hits.AddHit({0, 0, 1}, 1, 10, TRestHitsData::XYZ);
@@ -171,10 +170,6 @@ TEST(Hits, SortSwapShuffle) {
     hits.SwapHits(0, 2);
     EXPECT_DOUBLE_EQ(hits.GetZ(0), 3);
     EXPECT_DOUBLE_EQ(hits.GetEnergy(0), 3);
-
-    gRandom->SetSeed(1234);
-    hits.Shuffle(10);
-    EXPECT_EQ(hits.GetNumberOfHits(), 3u);
     EXPECT_DOUBLE_EQ(hits.GetTotalEnergy(), 9);
     EXPECT_DOUBLE_EQ(hits.GetMaximumHitEnergy(), 5);
     EXPECT_DOUBLE_EQ(hits.GetMinimumHitEnergy(), 1);

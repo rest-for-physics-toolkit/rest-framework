@@ -172,15 +172,6 @@ void TRestHits::RemoveHit(int n) {
     fNHits--;
 }
 
-void TRestHits::Shuffle(int NLoop) {
-    if (!fData || fNHits < 2) return;
-
-    auto order = TRestHitsUtils::BuildShuffleOrder(fNHits, NLoop);
-
-    TRestHitsUtils::ApplyPermutation(order, fStartIdx, fData->x, fData->y, fData->z, fData->time,
-                                     fData->energy, fData->type);
-}
-
 void TRestHits::Sort(std::function<bool(int, int)> compareCondition) {
     if (!fData || fNHits < 2) return;
 

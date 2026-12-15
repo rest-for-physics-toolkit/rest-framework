@@ -232,18 +232,6 @@ void TRestTrackEvent::SortTrackHits(int n, std::function<bool(int, int)> compare
                                      fData.sigmaZ);
 }
 
-void TRestTrackEvent::ShuffleTrackHits(int n, int NLoop) {
-    const int start = GetTrackStartIndex(n);
-    const int count = fData.trackNHits[n];
-    if (count < 2) return;
-
-    auto order = TRestHitsUtils::BuildShuffleOrder(count, NLoop);
-
-    TRestHitsUtils::ApplyPermutation(order, start, fData.hits.x, fData.hits.y, fData.hits.z, fData.hits.time,
-                                     fData.hits.energy, fData.hits.type, fData.sigmaX, fData.sigmaY,
-                                     fData.sigmaZ);
-}
-
 void TRestTrackEvent::RemoveTrackHit(int n, int hitIdx) {
     const int idx = GetTrackStartIndex(n) + hitIdx;
 

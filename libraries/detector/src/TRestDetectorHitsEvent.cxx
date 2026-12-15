@@ -34,15 +34,6 @@ void TRestDetectorHitsEvent::Sort(std::function<bool(int, int)> compareCondition
     RebuildHitsView();
 }
 
-void TRestDetectorHitsEvent::Shuffle(int NLoop) {
-    const int n = static_cast<int>(GetNumberOfHits());
-    if (n < 2) return;
-    const auto order = TRestHitsUtils::BuildShuffleOrder(n, NLoop);
-    TRestHitsUtils::ApplyPermutation(order, 0, fHitsData.x, fHitsData.y, fHitsData.z, fHitsData.time,
-                                     fHitsData.energy, fHitsData.type, fParticleIDs);
-    RebuildHitsView();
-}
-
 TRestHits* TRestDetectorHitsEvent::GetXZHits() {
     fXZData.clear();
     for (unsigned int i = 0; i < GetNumberOfHits(); i++) {

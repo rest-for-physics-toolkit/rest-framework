@@ -306,8 +306,6 @@ class TRestTrackEvent : public TRestEvent {
     /// \param compareCondition Comparison of two hit indices inside the track (true if the first goes
     /// before); by default, increasing Z.
     void SortTrackHits(int n, std::function<bool(int, int)> compareCondition = nullptr);
-    /// \brief Shuffles the hits of track `n` with `NLoop` random swaps.
-    void ShuffleTrackHits(int n, int NLoop);
     /// \brief Removes the hit `hitIdx` (index inside the track) of track `n`.
     void RemoveTrackHit(int n, int hitIdx);
     /// \brief Merges the hit `j` of track `n` into the hit `i`: energy weighted mean of position, time and

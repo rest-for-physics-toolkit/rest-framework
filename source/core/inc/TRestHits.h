@@ -1,8 +1,6 @@
 #ifndef TRESTHITS_H
 #define TRESTHITS_H
 
-#include <TRandom.h>
-
 #include <algorithm>
 #include <array>
 #include <cmath>
@@ -43,20 +41,6 @@ inline std::vector<int> BuildSortOrder(int n, std::function<bool(int, int)> comp
     std::vector<int> order(n);
     std::iota(order.begin(), order.end(), 0);
     std::stable_sort(order.begin(), order.end(), compareCondition ? compareCondition : defaultCompare);
-    return order;
-}
-
-/// \brief Builds an index order obtained by applying NLoop random swaps to
-/// the identity order over [0, n).
-inline std::vector<int> BuildShuffleOrder(int n, int NLoop) {
-    std::vector<int> order(n);
-    std::iota(order.begin(), order.end(), 0);
-    for (int k = 0; k < NLoop; ++k) {
-        // Integer(n) gives [0, n): (int)(n * Uniform(0, 1)) could give n if the generator returns 1
-        int i = (int)gRandom->Integer(n);
-        int j = (int)gRandom->Integer(n);
-        std::swap(order[i], order[j]);
-    }
     return order;
 }
 
@@ -251,10 +235,6 @@ class TRestHits {
     /// legacy REST SortByEnergy, so that isSortedByEnergy() is true afterwards).
     /// Usage with another order: hits.Sort([&hits](int a, int b) { return hits.GetZ(a) < hits.GetZ(b); });
     virtual void Sort(std::function<bool(int, int)> compareCondition = nullptr);
-
-    /// \brief Randomly permutes the hits in-place.
-    /// \param NLoop Number of random swaps (gRandom).
-    virtual void Shuffle(int NLoop);
 
     virtual bool areXY() const;   ///< True if there are hits and all of them are XY.
     virtual bool areXZ() const;   ///< True if there are hits and all of them are XZ.
