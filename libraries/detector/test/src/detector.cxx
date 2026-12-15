@@ -818,6 +818,18 @@ TEST(DetectorReadout, GDMLChannelsAndReadoutVolumes) {
     EXPECT_EQ(readout->GetChannelFromPosition(200, -10, 30), 301);
     EXPECT_EQ(readout->GetChannelFromPosition(-200, 0, 60), -1);
     EXPECT_EQ(readout->GetChannelFromPosition(0, 0, 0), -1);
+
+    // The bounding box of the two scintillators (50 x 50 x 100 mm), found by their navigator paths
+    const auto [minimum, maximum] = readout->GetChannelsBoundingBox();
+    EXPECT_NEAR((minimum - XYZVector(-225, -25, -70)).R(), 0, 1e-9);
+    EXPECT_NEAR((maximum - XYZVector(225, 25, 70)).R(), 0, 1e-9);
+
+    // Visibility: the channels and the readout volumes (in another colour) shown
+    TGeoManager* geometry = readout->GetGeoManager();
+    EXPECT_TRUE(geometry->GetVolume("scintillatorVolume")->IsVisible());
+    EXPECT_TRUE(geometry->GetVolume("lightGuideVolume")->IsVisible());
+    EXPECT_EQ(geometry->GetVolume("lightGuideVolume")->GetLineColor(), kAzure + 1);
+    EXPECT_EQ(geometry->GetVolume("scintillatorVolume")->GetLineColor(), kGray);
 }
 
 TEST(DetectorReadout, GDMLWithoutReadoutVolume) {
@@ -826,6 +838,9 @@ TEST(DetectorReadout, GDMLWithoutReadoutVolume) {
     EXPECT_TRUE(readout->fPhysicalIDToReadoutPath.empty());
     EXPECT_TRUE(std::isnan(readout->GetReadoutPosition(300).X()));
     EXPECT_TRUE(std::isnan(readout->GetDistanceToReadout(300, XYZVector(-200, 0, -20))));
+    // Without readout volume the light guides are hidden
+    EXPECT_TRUE(readout->GetGeoManager()->GetVolume("scintillatorVolume")->IsVisible());
+    EXPECT_FALSE(readout->GetGeoManager()->GetVolume("lightGuideVolume")->IsVisible());
 
     // Errors: a readout volume not in the module, an invalid expression
     EXPECT_THROW(BuildVetoReadout(", readoutVolume: notAVolume"), std::runtime_error);

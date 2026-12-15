@@ -384,40 +384,40 @@ std::pair<ROOT::Math::XYZVector, ROOT::Math::XYZVector> TRestDetectorReadout::Ge
     const double inf = std::numeric_limits<double>::infinity();
     double minimum[3] = {inf, inf, inf}, maximum[3] = {-inf, -inf, -inf};
     bool found = false;
+    // The corners of the bounding box of the volume of a channel in the global frame
+    auto add = [&](const TGeoNode* node, const TGeoMatrix* matrix, int physicalID) {
+        if (!node || !matrix || !node->GetVolume()) return;
+        if (physicalID < 0 || fPhysicalToDAQMap.count(physicalID) == 0) return;
+        const auto* box = dynamic_cast<const TGeoBBox*>(node->GetVolume()->GetShape());
+        if (!box) return;
+        const double* origin = box->GetOrigin();
+        const double half[3] = {box->GetDX(), box->GetDY(), box->GetDZ()};
+        for (int corner = 0; corner < 8; corner++) {
+            double local[3], global[3];
+            for (int axis = 0; axis < 3; axis++)
+                local[axis] = origin[axis] + ((corner >> axis) & 1 ? half[axis] : -half[axis]);
+            matrix->LocalToMaster(local, global);
+            for (int axis = 0; axis < 3; axis++) {
+                minimum[axis] = std::min(minimum[axis], global[axis]);
+                maximum[axis] = std::max(maximum[axis], global[axis]);
+            }
+        }
+        found = true;
+    };
     if (fGeoManager) {
         const GeometryLock lock(fGeoManager);
-        // The nodes of the channels: by path (fPathToPhysicalIDMap) or by unique ID, as
-        // GetPositionFromChannel
-        TGeoIterator it(fGeoManager->GetTopVolume());
-        TGeoNode* node = nullptr;
-        while ((node = it())) {
-            int physicalID = -1;
-            if (!fPathToPhysicalIDMap.empty()) {
-                TString path;  // TGeoIterator::GetPath needs a TString
-                it.GetPath(path);
-                const auto pathIt = fPathToPhysicalIDMap.find(path.Data());
-                if (pathIt != fPathToPhysicalIDMap.end()) physicalID = pathIt->second;
-            } else {
-                physicalID = static_cast<int>(node->GetUniqueID());
+        // The nodes of the channels, as GetPositionFromChannel: by their navigator paths (the keys of
+        // fPathToPhysicalIDMap, TGeoManager::GetPath, not the paths of TGeoIterator) or by unique ID
+        if (!fPathToPhysicalIDMap.empty()) {
+            for (const auto& [path, physicalID] : fPathToPhysicalIDMap) {
+                if (!fGeoManager->cd(path.c_str())) continue;
+                add(fGeoManager->GetCurrentNode(), fGeoManager->GetCurrentMatrix(), physicalID);
             }
-            if (physicalID < 0 || fPhysicalToDAQMap.count(physicalID) == 0) continue;
-            const auto* box = dynamic_cast<const TGeoBBox*>(node->GetVolume()->GetShape());
-            const TGeoMatrix* matrix = it.GetCurrentMatrix();
-            if (!box || !matrix) continue;
-            // The corners of its box in the global frame
-            const double* origin = box->GetOrigin();
-            const double half[3] = {box->GetDX(), box->GetDY(), box->GetDZ()};
-            for (int corner = 0; corner < 8; corner++) {
-                double local[3], global[3];
-                for (int axis = 0; axis < 3; axis++)
-                    local[axis] = origin[axis] + ((corner >> axis) & 1 ? half[axis] : -half[axis]);
-                matrix->LocalToMaster(local, global);
-                for (int axis = 0; axis < 3; axis++) {
-                    minimum[axis] = std::min(minimum[axis], global[axis]);
-                    maximum[axis] = std::max(maximum[axis], global[axis]);
-                }
+        } else {
+            TGeoIterator it(fGeoManager->GetTopVolume());
+            while (const TGeoNode* node = it()) {
+                add(node, it.GetCurrentMatrix(), static_cast<int>(node->GetUniqueID()));
             }
-            found = true;
         }
     }
     if (!found) return {ROOT::Math::XYZVector(nan, nan, nan), ROOT::Math::XYZVector(nan, nan, nan)};
