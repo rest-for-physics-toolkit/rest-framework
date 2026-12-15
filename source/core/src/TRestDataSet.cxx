@@ -403,7 +403,6 @@ void TRestDataSet::Generate(const std::vector<TRestCut*>& cuts) {
     for (const auto& file : TRestTools::GetFilesMatchingPattern(fFilePattern)) {
         fInputFiles.push_back(TRestTools::GetFullPath(file));
     }
-    std::sort(fInputFiles.begin(), fInputFiles.end());
     if (fInputFiles.empty()) {
         throw std::runtime_error("TRestDataSet '" + fName + "': no files match " + fFilePattern);
     }

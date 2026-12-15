@@ -170,8 +170,8 @@ void MergeSimulationTrees(const std::vector<RunFile>& runFiles, const std::vecto
 /// simulation: their run number and subrun do not matter (the TRestRun is the one of the first file, without
 /// mergedSubRuns); the TRestGeant4Metadata may differ only in seed, nEvents, nRequestedEntries and the
 /// showersUsed and exposureTime of the cry generator, which are added up (the seed is the one of the first
-/// file), and a seed repeated is an error (the same events). The files are merged in the order of the
-/// pattern and the eventID of each one is shifted by the events simulated in the previous ones, so all the
+/// file), and a seed repeated is an error (the same events). The files are merged in the order of their
+/// names and the eventID of each one is shifted by the events simulated in the previous ones, so all the
 /// events have different IDs (as REST_Geant4_MergeRestG4Files of legacy).
 ///
 /// \param filePattern Pattern of the input run files (at least two files must match).
@@ -193,7 +193,7 @@ int REST_MergeRuns(const std::string& filePattern, const std::string& outputFile
         for (const auto& runFile : runFiles) {
             if (runFile.fileName == outputPath) throw std::runtime_error("the output file is an input file");
         }
-        // Simulations: merged as a single one, in the order of the pattern; otherwise subruns in order
+        // Simulations: merged as a single one, in the order of their names; otherwise subruns in order
         const std::string geant4Instance = Geant4Instance(runFiles.front());
         const bool simulation = !geant4Instance.empty();
         if (!simulation) {

@@ -32,8 +32,8 @@ class TRestManager;
 ///   given. `restManager --r <process>=<file>` sets it.
 /// * referenceSelection: how a dataset is chosen among those matching referenceFileName: "closest" in time
 ///   to the dataset processed (the smallest gap between their start and end times, 0 if they overlap;
-///   then the closest middle times), e.g. the calibration taken nearest to a background. Empty (default):
-///   a single match.
+///   then the closest middle times, then the first by name), e.g. the calibration taken nearest to a
+///   background. Empty (default): a single match.
 /// * cuts: names of the TRestCut (defined in the manager) applied to the reference.
 ///
 /// If the reference has in its metadata a process with the same name and class (a dataset processed by

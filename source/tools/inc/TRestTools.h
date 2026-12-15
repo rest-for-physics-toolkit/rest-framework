@@ -21,7 +21,8 @@ namespace TRestTools {
 
 /// \brief Regular files of a directory whose name matches a pattern, e.g. "data/Run_*.root": `*` is the
 /// only wildcard (PatternToRegex), the match ignores case and only the directory of the pattern (the current
-/// one if it has none) is searched, not its subdirectories. Empty (with a warning) for an empty pattern.
+/// one if it has none) is searched, not its subdirectories. Sorted by name (the directory order depends on
+/// the file system). Empty (with a warning) for an empty pattern or a directory that cannot be read.
 std::vector<std::string> GetFilesMatchingPattern(const std::string& filePattern);
 /// \brief Local date and time of a Unix time, "YYYY-MM-DD HH:MM:SS"; empty if it cannot be converted
 std::string GetTimeStampFromUnixTime(const double tm);
@@ -93,7 +94,8 @@ std::string GetLocalFile(const std::string& location);
 /// $HOME/.rest without REST_HOME; created if it does not exist. Throws if neither is defined.
 std::string GetRESTUserDirectory();
 /// \brief Path of a file: `filename` itself if it exists, otherwise the first `<path>/<filename>` found in
-/// the paths or in their subdirectories (up to 5 levels deep); empty if it is not found
+/// the paths or in their subdirectories (up to 5 levels deep, not through links to directories): in the
+/// first path where it is, the shallowest, and the first by name at the same depth; empty if not found
 std::string SearchFileInPath(const std::vector<std::string>& paths, const std::string& filename);
 /// \brief (directory, file name) of a path, e.g. ("/data", "run.root") for "/data/run.root"
 std::pair<std::string, std::string> SeparatePathAndName(const std::string& fullname);
