@@ -397,7 +397,9 @@ void TRestManager::SaveMetadata() {
     // Without pipeline (only plots) there is no output file
     if (fRunInfo == nullptr || !fRunInfo->HasOutputFileOpen()) return;
 
-    fRunInfo->AddHistoricMetadata();
+    std::vector<TRestMetadata*> current;
+    for (const auto& meta : fMetaObjects) current.push_back(meta.get());
+    fRunInfo->AddHistoricMetadata(current);
 
     // Last saved event type, the one selected when the file is opened (otherwise the one of the input file)
     if (fProcessManager && !fProcessManager->GetOutputEvent().empty())

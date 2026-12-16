@@ -377,8 +377,14 @@ class TRestRun : public TRestRunInfo {
     /// \brief Writes a metadata (its configuration) to the RESTMetadataStore of the output file.
     /// \param metadata Metadata to write; throws if null.
     void AddMetadata(TRestMetadata* metadata);
-    /// \brief Writes the metadata of the input file (GetMetadataStore) to the output file.
-    void AddHistoricMetadata();
+    /// \brief Writes the metadata of the input file (GetMetadataStore) to the output file, the history of
+    /// the processing. A metadata of the input file with the name of one of `current` (the metadata of this
+    /// processing, written after it under the same name) is not written there: if its configuration differs,
+    /// it goes to RESTMetadataStore/history/<n>/ (as stored in the input file), after the steps 1 to n - 1
+    /// of the history of the input file, copied (TRestYAMLUtils::ReadMetadataHistory). The readers of the
+    /// store (TRestMetadataStore, ReadMetadataStore) see only the current configurations.
+    /// \param current Metadata of this processing (e.g. those of the TRestManager).
+    void AddHistoricMetadata(const std::vector<TRestMetadata*>& current = {});
 
     /// \brief Retrieves metadata YAML node by instance name from the input file.
     /// \param instanceName Metadata instance name.

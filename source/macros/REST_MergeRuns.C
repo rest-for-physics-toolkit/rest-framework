@@ -159,11 +159,12 @@ void MergeSimulationTrees(const std::vector<RunFile>& runFiles, const std::vecto
 /// GetFilesMatchingPattern) must have the same runNumber, consecutive subRunNumber (also files already
 /// merged, by their mergedSubRuns), the same event trees and analysis tree (branches and types) and the
 /// same processing (all their metadata but the TRestRun equal). The trees are merged as the threads of
-/// TRestManager (TFileMerger), in subrun order; the other objects (readouts, geometry) are copied from the
-/// first subrun. The TRestRun of the merged file is the one of the first subrun with subRunNumber the
-/// first one, mergedSubRuns all of them, startTime the earliest, endTime the latest, entriesSaved and
-/// exposureTime the sums and outputFileName the merged file; its codeVersion, codeCommit and codeClean are
-/// those of the first subrun (the code that wrote the data, not the one merging it).
+/// TRestManager (TFileMerger), in subrun order; the other objects (readouts, geometry) and the history of
+/// the processing (RESTMetadataStore/history) are copied from the first subrun. The TRestRun of the merged
+/// file is the one of the first subrun with subRunNumber the first one, mergedSubRuns all of them,
+/// startTime the earliest, endTime the latest, entriesSaved and exposureTime the sums and outputFileName
+/// the merged file; its codeVersion, codeCommit and codeClean are those of the first subrun (the code that
+/// wrote the data, not the one merging it).
 ///
 /// Simulations (files with a TRestGeant4Metadata, restG4 outputs or their analysis) of the same
 /// configuration with different seeds (e.g. restG4 --seed in parallel jobs) are merged as a single
@@ -323,6 +324,14 @@ int REST_MergeRuns(const std::string& filePattern, const std::string& outputFile
             if (!firstFile || firstFile->IsZombie())
                 throw std::runtime_error("cannot open " + first.fileName);
             CopyObjects(firstFile.get(), file.get());
+            // The history of the processing (RESTMetadataStore/history), of the first subrun as well
+            const YAML::Node history = TRestYAMLUtils::ReadMetadataHistory(firstFile.get());
+            for (size_t step = 0; step < history.size(); step++) {
+                for (const auto& entry : history[step]) {
+                    TRestMetadata::WriteMetadata(file.get(), entry.first.as<std::string>(), entry.second,
+                                                 "history/" + std::to_string(step + 1));
+                }
+            }
         }
         for (const auto& [instance, node] : metadata)
             TRestMetadata::WriteMetadata(file.get(), instance, node);

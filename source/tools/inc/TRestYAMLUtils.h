@@ -123,6 +123,11 @@ void SetValuesInFile(const std::string& fileName,
 YAML::Node ReadMetadataStore(TFile* file);
 /// \brief ReadMetadataStore of a file name; throws if the file cannot be opened
 YAML::Node ReadMetadataStore(const std::string& fileName);
+/// \brief History of the processing stored in a REST file (RESTMetadataStore/history/<step>, see
+/// TRestRun::AddHistoricMetadata): a sequence with one map per step, from the first one, of the instance
+/// name -> the configuration that a later processing replaced (another one with the same name). Empty
+/// without history. Throws if a configuration cannot be parsed.
+YAML::Node ReadMetadataHistory(TFile* file);
 
 /// \brief Parameter `key` of the node, or the default if it is not given. Unlike ReadParamOrDefault the
 /// node is not modified. T = TRestWithUnits for a number with units (e.g. "300 V").

@@ -311,8 +311,39 @@ void TRestRun::AddMetadata(TRestMetadata* metadata) {
     metadata->WriteMetadata(fOutputFile.get());
 }
 
-void TRestRun::AddHistoricMetadata() {
-    for (const auto& metadata : fMetadataStore.GetAll()) metadata->WriteMetadata(fOutputFile.get());
+void TRestRun::AddHistoricMetadata(const std::vector<TRestMetadata*>& current) {
+    // The history of the input file, copied: steps 1 to n - 1
+    int steps = 0;
+    if (fInputFile) {
+        for (const auto& step : TRestYAMLUtils::ReadMetadataHistory(fInputFile.get())) {
+            steps++;
+            for (const auto& entry : step) {
+                WriteMetadata(fOutputFile.get(), entry.first.as<std::string>(), entry.second,
+                              "history/" + std::to_string(steps));
+            }
+        }
+    }
+    // The configurations of this processing, as they will be written
+    std::map<std::string, std::string> currentConfigurations;
+    for (auto* metadata : current) {
+        if (!metadata) continue;
+        YAML::Node node = metadata->GetYAMLNode();
+        TRestMetadataFieldRegistry::Instance().ApplyFieldsToYAML(metadata, node);
+        currentConfigurations[metadata->GetName()] = YAML::Dump(TRestYAMLUtils::Detach(node));
+    }
+    // A replaced configuration that differs: step n of the history, as stored in the input file
+    if (fInputFile) {
+        for (const auto& entry : TRestYAMLUtils::ReadMetadataStore(fInputFile.get())) {
+            const std::string instance = entry.first.as<std::string>();
+            const auto found = currentConfigurations.find(instance);
+            if (found == currentConfigurations.end()) continue;
+            if (YAML::Dump(TRestYAMLUtils::Detach(entry.second)) == found->second) continue;
+            WriteMetadata(fOutputFile.get(), instance, entry.second, "history/" + std::to_string(steps + 1));
+        }
+    }
+    for (const auto& metadata : fMetadataStore.GetAll()) {
+        if (currentConfigurations.count(metadata->GetName()) == 0) metadata->WriteMetadata(fOutputFile.get());
+    }
 }
 
 YAML::Node TRestRun::GetMetadata(const std::string& instanceName) const {

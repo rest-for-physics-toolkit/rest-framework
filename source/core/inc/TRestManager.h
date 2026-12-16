@@ -94,8 +94,9 @@ class TRestManager : public TRestMetadata {
     void LoadConfig() override;
     /// \brief Nothing to initialize.
     void Initialize() override {}
-    /// \brief Writes to the output file of the run the metadata of the input file, the last saved event
-    /// type and the metadata of the manager. Nothing without an open output file.
+    /// \brief Writes to the output file of the run the metadata of the input file (those replaced by one of
+    /// the manager to the history, TRestRun::AddHistoricMetadata), the last saved event type and the
+    /// metadata of the manager. Nothing without an open output file.
     void SaveMetadata();
 
     /// \brief The first metadata of the manager of a class (GetClassName), nullptr if none.

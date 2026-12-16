@@ -53,8 +53,8 @@ void TRestMetadata::WriteMetadata(TFile* file) {
     TRestMetadata::WriteMetadata(file, fName, fNode);
 }
 
-void TRestMetadata::WriteMetadata(TFile* file, const std::string& instanceName,
-                                  const YAML::Node& configNode) {
+void TRestMetadata::WriteMetadata(TFile* file, const std::string& instanceName, const YAML::Node& configNode,
+                                  const std::string& subdirectory) {
     if (!file || file->IsZombie()) {
         throw std::runtime_error("TRestMetadata::WriteMetadata: the ROOT file is not valid (null or zombie)");
     }
@@ -71,6 +71,15 @@ void TRestMetadata::WriteMetadata(TFile* file, const std::string& instanceName,
         if (!metadataDir) {
             throw std::runtime_error("TRestMetadata::WriteMetadata: cannot create RESTMetadataStore");
         }
+    }
+    if (!subdirectory.empty()) {
+        TDirectory* directory = metadataDir->GetDirectory(subdirectory.c_str());
+        if (!directory) directory = metadataDir->mkdir(subdirectory.c_str(), "", true);
+        if (!directory) {
+            throw std::runtime_error("TRestMetadata::WriteMetadata: cannot create RESTMetadataStore/" +
+                                     subdirectory);
+        }
+        metadataDir = directory;
     }
 
     metadataDir->cd();

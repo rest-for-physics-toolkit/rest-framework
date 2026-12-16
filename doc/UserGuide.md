@@ -65,7 +65,8 @@ also at its start; the files keep it in their `TRestRun` and datasets in their `
    loops over the entries: each entry is read, passed through the chain and, if no process rejected it (and it
    passes the cuts), written to the output event trees and to the `AnalysisTree`.
 4. The configurations actually used (all the metadata, with the values resolved) are written to the
-   `RESTMetadataStore` of the output file, together with the metadata of the input file.
+   `RESTMetadataStore` of the output file, together with the metadata of the input file (those replaced by
+   a configuration with the same name go to its history, `RESTMetadataStore/history`, section 5.3).
 5. The `TRestAnalysisPlot` sections are drawn.
 
 A minimal configuration (raw signal analysis with a cut and a plot; complete examples in
@@ -631,7 +632,8 @@ padded). Any other placeholder is an error (the legacy `[fRunTag]` names no long
 |---|---|---|
 | `<event class>` (e.g. `TRestRawSignalEvent`, `TRestDetectorHitsEvent`) | `TTree` | One tree per stored event type ([section 3](#3-events-and-their-format)), one entry per saved event, with `formatVersion` in its UserInfo. |
 | `AnalysisTree` | `TTree` | One entry per saved event (the same entries as the event trees): the event information branches of 3.1 (`runOrigin`, `subRunOrigin`, `eventID`, `subEventID`, `timeSeconds`, `timeNanoSecs`, `ok`, `subEventTag`), the observables of the input file (unless `inputAnalysisStorage: false`) and the observables of the processes, `<processName>_<observable>`. |
-| `RESTMetadataStore/` | directory | One `TObjString` per metadata instance, named as the instance, with its configuration as YAML (including `class`): the `TRestRun` (with its resolved parameters and file names, and the code that wrote the file: `codeVersion`, `codeCommit`, `codeClean`), the pipeline with its processes, the cuts, readouts, media..., and the metadata of the input file (the history of the processing). |
+| `RESTMetadataStore/` | directory | One `TObjString` per metadata instance, named as the instance, with its configuration as YAML (including `class`): the `TRestRun` (with its resolved parameters and file names, and the code that wrote the file: `codeVersion`, `codeCommit`, `codeClean`), the pipeline with its processes, the cuts, readouts, media..., and the metadata of the input file not replaced by one with the same name. |
+| `RESTMetadataStore/history/<n>/` | directories | The history of the processing: in the step `n` (from 1), the configurations of the input file of the processing `n + 1` replaced by another one with the same name (e.g. the `pipeline`, the `TRestRun`), when they differ; the steps of the input file are copied. Read with `TRestYAMLUtils::ReadMetadataHistory` (a sequence of maps); `TRestRun` and the other readers of the store do not see it. |
 | `Readouts/<instance>/` | directory | With a `TRestDetectorReadoutManager`: each readout used, its geometry (`Geometry`, `GeometryMD5`) and its decoding (`Decodings/`), so the file is self-contained. |
 | `Geometry`, `GeometryMD5` | `TGeoManager`, `TObjString` | Files of restG4 and their analysis: the simulated geometry and its hash. |
 | plot objects | `TCanvas`, histograms | Only if a `TRestAnalysisPlot` has this file as `outputFileName`. |

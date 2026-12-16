@@ -150,7 +150,10 @@ class TRestMetadata {
     /// \param file Output file, must be valid and writable (throws otherwise).
     /// \param instanceName Key of the object in the store.
     /// \param configNode Configuration to store.
-    static void WriteMetadata(TFile* file, const std::string& instanceName, const YAML::Node& configNode);
+    /// \param subdirectory Subdirectory of `RESTMetadataStore` (e.g. "history/2", created if needed); empty:
+    /// the store itself.
+    static void WriteMetadata(TFile* file, const std::string& instanceName, const YAML::Node& configNode,
+                              const std::string& subdirectory = "");
     /// \brief Updates the node with the current values of the registered fields and writes it to the
     /// file under the name of this instance.
     /// \param file Output file.

@@ -560,6 +560,32 @@ YAML::Node TRestYAMLUtils::ReadMetadataStore(TFile* file) {
     return store;
 }
 
+YAML::Node TRestYAMLUtils::ReadMetadataHistory(TFile* file) {
+    YAML::Node history(YAML::NodeType::Sequence);
+    if (!file || file->IsZombie()) return history;
+    TDirectory* directory = file->GetDirectory("RESTMetadataStore/history");
+    if (!directory) return history;
+    for (int step = 1;; step++) {
+        TDirectory* stepDirectory = directory->GetDirectory(std::to_string(step).c_str());
+        if (!stepDirectory) break;
+        YAML::Node sections(YAML::NodeType::Map);
+        for (const auto* key : *stepDirectory->GetListOfKeys()) {
+            const std::string instance = key->GetName();
+            std::unique_ptr<TObjString> text(stepDirectory->Get<TObjString>(instance.c_str()));
+            if (!text) continue;
+            try {
+                sections[instance] = YAML::Load(text->GetString().Data());
+            } catch (const std::exception& error) {
+                throw std::runtime_error("TRestYAMLUtils::ReadMetadataHistory: cannot read '" + instance +
+                                         "' of the step " + std::to_string(step) + " of " + file->GetName() +
+                                         ": " + error.what());
+            }
+        }
+        history.push_back(sections);
+    }
+    return history;
+}
+
 YAML::Node TRestYAMLUtils::ReadMetadataStore(const std::string& fileName) {
     std::unique_ptr<TFile> file(TFile::Open(fileName.c_str(), "READ"));
     if (!file || file->IsZombie()) {

@@ -2,18 +2,21 @@
 /// "/dev/null" output, run parameters taken from the name of the input file with inputFormat), writing a
 /// small run file (analysis tree with observables, metadata) and reading it back (run parameters,
 /// entries, observables, metadata of the file), and a run configured with that file as input
-/// (inheritInputRun). The files are written in a work directory per test.
+/// (inheritInputRun), and the history of the processing of a file processed twice (AddHistoricMetadata,
+/// ReadMetadataHistory). The files are written in a work directory per test.
 
 #include <TFile.h>
 #include <TRestCut.h>
 #include <TRestRun.h>
 #include <TRestTools.h>
 #include <TRestVersion.h>
+#include <TRestYAMLUtils.h>
 #include <TTree.h>
 #include <gtest/gtest.h>
 #include <yaml-cpp/yaml.h>
 
 #include <filesystem>
+#include <memory>
 #include <stdexcept>
 #include <string>
 #include <vector>
@@ -277,4 +280,83 @@ TEST(Run, InputRunInherited) {
     same["inputFileName"] = input;
     same["outputFileName"] = input;
     EXPECT_THROW(TRestRun("run", same), std::runtime_error);
+}
+
+TEST(Run, HistoryOfReplacedConfigurations) {
+    const fs::path dir = TestUtils::WorkDir();
+    const auto cutNode = [](const std::string& condition) {
+        return YAML::Load("class: TRestCut\nconditions: {e: \"" + condition + "\"}\n");
+    };
+    // Step 1: a run file with the cuts fiducial, kept (the same in every step) and other (only here)
+    TRestCut fiducial1("fiducial", cutNode("ana_energy > 25"));
+    TRestCut kept1("kept", cutNode("ana_energy > 0"));
+    TRestCut other("other", cutNode("ana_energy < 100"));
+    TestUtils::RunFile description;
+    description.runNumber = 12;
+    const std::string step1 = TestUtils::WriteRunFile(dir, description, {&fiducial1, &kept1, &other});
+
+    // A later processing of a file, as TRestManager::SaveMetadata: its metadata replace those with their
+    // names
+    const auto process = [&dir](const std::string& input, const std::string& output,
+                                const std::vector<TRestMetadata*>& metadata) {
+        YAML::Node node = YAML::Load("class: TRestRun\n");
+        node["inputFileName"] = input;
+        node["outputFileName"] = (dir / output).string();
+        TRestRun run("run", node);
+        run.OpenOutputFile();
+        for (long long entry = 0; run.GetEntry(entry); entry++) run.Fill();
+        std::vector<TRestMetadata*> current = metadata;
+        current.push_back(&run);
+        run.AddHistoricMetadata(current);
+        for (auto* meta : current) run.AddMetadata(meta);
+        const std::string fileName = run.GetOutputFileName();
+        run.CloseFiles();
+        return fileName;
+    };
+    const auto condition = [](const YAML::Node& cut) { return cut["conditions"]["e"].as<std::string>(); };
+
+    // Step 2: fiducial changed; the one of step 1 and the run of step 1 go to history/1
+    TRestCut fiducial2("fiducial", cutNode("ana_energy > 35"));
+    TRestCut kept2("kept", cutNode("ana_energy > 0"));
+    const std::string step2 = process(step1, "Step2.root", {&fiducial2, &kept2});
+    {
+        std::unique_ptr<TFile> file(TFile::Open(step2.c_str(), "READ"));
+        ASSERT_TRUE(file && !file->IsZombie());
+        // The store: the current configurations and the metadata of the input not replaced
+        const YAML::Node store = TRestYAMLUtils::ReadMetadataStore(file.get());
+        EXPECT_EQ(store.size(), 4u);
+        EXPECT_EQ(condition(store["fiducial"]), "ana_energy > 35");
+        EXPECT_EQ(condition(store["kept"]), "ana_energy > 0");
+        EXPECT_EQ(condition(store["other"]), "ana_energy < 100");
+        EXPECT_EQ(store["run"]["outputFileName"].as<std::string>(), step2);
+        const YAML::Node history = TRestYAMLUtils::ReadMetadataHistory(file.get());
+        ASSERT_EQ(history.size(), 1u);
+        EXPECT_EQ(history[0].size(), 2u);  // kept is the same, other not replaced
+        EXPECT_EQ(condition(history[0]["fiducial"]), "ana_energy > 25");
+        EXPECT_EQ(history[0]["run"]["runNumber"].as<int>(), 12);
+    }
+    // The history is not seen by the readers of the store
+    EXPECT_TRUE(TRestTools::isValidTRestRun(step2));
+    {
+        TRestRun run(step2);
+        EXPECT_EQ(run.GetMetadataOfType<TRestCut>().size(), 3u);
+        EXPECT_EQ(condition(run.GetMetadata("fiducial")), "ana_energy > 35");
+    }
+
+    // Step 3: fiducial changed again; history/1 copied, history/2 with the configurations of step 2
+    TRestCut fiducial3("fiducial", cutNode("ana_energy > 45"));
+    const std::string step3 = process(step2, "Step3.root", {&fiducial3});
+    std::unique_ptr<TFile> file(TFile::Open(step3.c_str(), "READ"));
+    ASSERT_TRUE(file && !file->IsZombie());
+    EXPECT_EQ(condition(TRestYAMLUtils::ReadMetadataStore(file.get())["fiducial"]), "ana_energy > 45");
+    const YAML::Node history = TRestYAMLUtils::ReadMetadataHistory(file.get());
+    ASSERT_EQ(history.size(), 2u);
+    EXPECT_EQ(condition(history[0]["fiducial"]), "ana_energy > 25");
+    EXPECT_EQ(history[0]["run"]["runNumber"].as<int>(), 12);
+    EXPECT_EQ(history[1].size(), 2u);
+    EXPECT_EQ(condition(history[1]["fiducial"]), "ana_energy > 35");
+    EXPECT_EQ(history[1]["run"]["outputFileName"].as<std::string>(), step2);
+    // Without history: an empty sequence
+    std::unique_ptr<TFile> first(TFile::Open(step1.c_str(), "READ"));
+    EXPECT_EQ(TRestYAMLUtils::ReadMetadataHistory(first.get()).size(), 0u);
 }
