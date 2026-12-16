@@ -1,8 +1,9 @@
 /// Unit tests of TRestDataSet: generation from small run files written with TRestRun (selection of the runs
-/// with runConditions, TRestCut on the entries, observables, new columns with run parameters), writing and
-/// opening the dataset file, the file name patterns of the runs ([runRange], [runTag|Mixed]...), merging
-/// datasets, and the errors (repeated runs, missing cuts or files); and TRestAnalysisPlot on a run file (its
-/// histograms, panel and output file). The files are written in a work directory per test.
+/// with runConditions, the files left out not read, TRestCut on the entries, observables, new columns with
+/// run parameters), writing and opening the dataset file, the file name patterns of the runs ([runRange],
+/// [runTag|Mixed]...), merging datasets, and the errors (repeated runs, missing cuts or files); and
+/// TRestAnalysisPlot on a run file (its histograms, panel and output file). The files are written in a work
+/// directory per test.
 
 #include <TCanvas.h>
 #include <TFile.h>
@@ -208,6 +209,34 @@ TEST(DataSet, MergeDataSets) {
     mixed["filePattern"] = (dir / "datasets" / "*.root").string();
     TRestDataSet mixedDataSet("mixed", mixed);
     EXPECT_THROW(mixedDataSet.Generate(), std::runtime_error);  // run files and datasets
+}
+
+TEST(DataSet, ExcludedFilesNotRead) {
+    const fs::path dir = TestUtils::WorkDir();
+    WriteRuns(dir);
+    // Run 4 with another analysis tree (an older processing), left out by runConditions
+    TestUtils::RunFile older;
+    older.runNumber = 4;
+    older.runTag = "Calib";
+    older.observable = "old_energy";
+    TestUtils::WriteRunFile(dir / "runs", older);
+
+    TRestDataSet dataSet("dataSet", DataSetConfig(dir, "runConditions: {number: \"runNumber < 4\"}\n"));
+    dataSet.Generate();
+    ASSERT_EQ(dataSet.GetRuns().size(), 3u);
+    EXPECT_EQ(*dataSet.GetDataFrame().Count(), 15u);
+    const auto& columns = dataSet.GetColumns();
+    EXPECT_NE(std::find(columns.begin(), columns.end(), "ana_energy"), columns.end());
+    EXPECT_EQ(std::find(columns.begin(), columns.end(), "old_energy"), columns.end());
+    fs::create_directories(dir / "datasets");
+    dataSet.Write((dir / "datasets" / "D_[runRange].root").string());
+    TRestDataSet opened((dir / "datasets" / "D_00001_00003.root").string());
+    EXPECT_EQ(*opened.GetDataFrame().Count(), 15u);
+
+    // Only run 4: its own tree
+    TRestDataSet onlyOlder("onlyOlder", DataSetConfig(dir, "runConditions: {number: \"runNumber == 4\"}\n"));
+    onlyOlder.Generate();
+    EXPECT_EQ(Column<double>(onlyOlder, "old_energy"), (std::vector<double>{10, 20, 30, 40, 50}));
 }
 
 TEST(DataSet, Errors) {

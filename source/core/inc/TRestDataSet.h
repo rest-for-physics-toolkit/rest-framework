@@ -64,9 +64,10 @@ class TRestDataSet : public TRestMetadata {
     /// TRestEventProcessManager of the run files, instance -> configuration (without eventsToProcess,
     /// nThreads and verbose)
     std::vector<YAML::Node> fProcessings;
-    /// Input files of the last Generate
+    /// Input files of the last Generate (all those matching filePattern; the data frame reads only those
+    /// with runs selected)
     std::vector<std::string> fInputFiles;
-    /// Entries of the analysis trees of the input files (progress of Write)
+    /// Entries of the analysis trees of the input files read (progress of Write)
     long long fInputEntries = 0;
     /// Columns written by Write
     std::vector<std::string> fColumns;

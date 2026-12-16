@@ -46,7 +46,8 @@
 ///   `runInfo.meshVoltage > 300 V`, is also converted to REST units), a text as a std::string (e.g.
 ///   `runTag == "Calibration"`), a date with date("YYYY/MM/DD HH:MM") (local time; also YYYY-MM-DD, with
 ///   or without HH:MM or HH:MM:SS), e.g. `startTime > date("2022/04/28 00:00")`. A run is selected if it
-///   fulfills all of them; a parameter used must be in all the runs.
+///   fulfills all of them; a parameter used must be in all the runs. The files without a run selected are
+///   not read (they may have another analysis tree, e.g. an older processing).
 /// * cuts: names of the TRestCut applied to the entries (sections of the same YAML).
 /// * columns: name: expression of new columns, in order (a column can use the previous ones), with
 ///   observables and run parameters (the value of the run of each entry), e.g.
@@ -419,6 +420,7 @@ void TRestDataSet::Generate(const std::vector<TRestCut*>& cuts) {
     // The processings of each input file: its own, or those of a dataset (Run::processing)
     std::vector<std::vector<YAML::Node>> inputProcessings;
     std::optional<bool> dataSets;
+    std::vector<long long> fileEntries;
     fInputEntries = 0;
     fInputFileNode.reset();
     fInputMetadata.reset();
@@ -431,7 +433,7 @@ void TRestDataSet::Generate(const std::vector<TRestCut*>& cuts) {
             throw std::runtime_error("TRestDataSet '" + fName + "': cannot open " + fileName);
         }
         auto* tree = file->Get<TTree>("AnalysisTree");
-        if (tree) fInputEntries += tree->GetEntries();
+        fileEntries.push_back(tree ? tree->GetEntries() : 0);
         auto runs = ReadRuns(file.get());
         const bool isDataSet = runs.has_value();
         // The metadata of the first input file with runs selected are kept and written, the runs must have
@@ -551,13 +553,20 @@ void TRestDataSet::Generate(const std::vector<TRestCut*>& cuts) {
     RESTInfo << "TRestDataSet '" << fName << "': " << fRuns.size() << " runs selected of " << allRuns.size()
              << RESTendl;
 
-    fFrame = std::make_unique<ROOT::RDataFrame>("AnalysisTree", fInputFiles);
+    // Only the files with runs selected are read: the others may have another analysis tree
+    std::vector<std::string> frameFiles;
+    // Input file (index in fInputFiles, as in newIndex) of each sample, from its id "fileName/AnalysisTree"
+    std::map<std::string, int> sampleIds;
+    for (size_t f = 0; f < fInputFiles.size(); f++) {
+        if (std::all_of(newIndex[f].begin(), newIndex[f].end(), [](int index) { return index < 0; }))
+            continue;
+        frameFiles.push_back(fInputFiles[f]);
+        sampleIds[fInputFiles[f] + "/AnalysisTree"] = f;
+        fInputEntries += fileEntries[f];
+    }
+    fFrame = std::make_unique<ROOT::RDataFrame>("AnalysisTree", frameFiles);
     std::vector<std::string> treeColumns = fFrame->GetColumnNames();
     ROOT::RDF::RNode frame(*fFrame);
-
-    // Input file of each sample (file), from its id "fileName/AnalysisTree"
-    std::map<std::string, int> sampleIds;
-    for (size_t i = 0; i < fInputFiles.size(); i++) sampleIds[fInputFiles[i] + "/AnalysisTree"] = i;
     frame = frame.DefinePerSample(
         kInputFileColumn, [sampleIds](unsigned int, const ROOT::RDF::RSampleInfo& info) {
             const auto it = sampleIds.find(info.AsString());
@@ -573,8 +582,12 @@ void TRestDataSet::Generate(const std::vector<TRestCut*>& cuts) {
         frame =
             frame.Define("runIndex", [newIndex](int file) { return newIndex[file][0]; }, {kInputFileColumn});
     }
-    if (fRuns.size() < allRuns.size())
-        frame = frame.Filter([](int index) { return index >= 0; }, {"runIndex"});
+    // Runs not selected in the files read (datasets)
+    const bool runsLeftOut = std::any_of(sampleIds.begin(), sampleIds.end(), [&newIndex](const auto& sample) {
+        const auto& indices = newIndex[sample.second];
+        return std::any_of(indices.begin(), indices.end(), [](int index) { return index < 0; });
+    });
+    if (runsLeftOut) frame = frame.Filter([](int index) { return index >= 0; }, {"runIndex"});
 
     // Cuts on the entries
     fCutConfigs.clear();
