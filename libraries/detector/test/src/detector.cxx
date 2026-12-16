@@ -546,6 +546,13 @@ TEST(DetectorReadout, MicromegasDriftGeometry) {
     // The normal must be along an axis
     EXPECT_THROW(TRestMicromegasReadout("bad", ReadoutNode("[1, 1, 0]")), std::runtime_error);
 
+    // A key that is not a parameter (a typo of decodingFile): CheckConfig, as the readout macros do
+    YAML::Node typo = ReadoutNode();
+    typo["decodingfile"] = "decoding.dat";
+    TRestMicromegasReadout withTypo("typo", typo);
+    EXPECT_THROW(withTypo.CheckConfig(), std::runtime_error);
+    EXPECT_NO_THROW(TRestMicromegasReadout("good", ReadoutNode()).CheckConfig());
+
     // The X and Y pixels do not overlap (sampling check of the strips and the gas)
     EXPECT_EQ(readout->CheckOverlaps(), 0);
 }
@@ -1088,6 +1095,25 @@ TEST(DetectorHitsDriftProcess, ElectronsWithoutFluctuations) {
     TRestDetectorHitsEvent outside, outsideOutput;
     outside.AddHit(0, 0, -3, 5);
     EXPECT_FALSE(drift.ProcessEvent(outside, outsideOutput));
+
+    // A given transport: used instead of the one of the medium (written with the value used)
+    TRestDetectorHitsDriftProcess given("drift", YAML::Load("{fluctuations: none, diffusion: false, "
+                                                            "driftVelocity: 20 mm/us, attachment: 0.5}"));
+    given.SetManager(detector.manager.get());
+    given.Initialize();
+    EXPECT_DOUBLE_EQ(given.fDriftVelocity, 20);
+    EXPECT_DOUBLE_EQ(given.fAttachment, 0.5);
+    EXPECT_DOUBLE_EQ(given.fLongitudinalDiffusion, drift.fLongitudinalDiffusion);  // from the medium
+    EXPECT_DOUBLE_EQ(given.GetYAMLNode()["driftVelocity"].as<double>(), 20);
+    TRestDetectorHitsEvent oneHit, givenOutput;
+    oneHit.AddHit(1, 2, 20, 0.0262, 0.5);
+    ASSERT_TRUE(given.ProcessEvent(oneHit, givenOutput));
+    ASSERT_EQ(givenOutput.GetNumberOfHits(), 1u);  // the whole hit (diffusion false)
+    EXPECT_NEAR(givenOutput.GetTime(0), 0.5 + 20. / 20, 1e-6);
+    EXPECT_NEAR(givenOutput.GetEnergy(0), 0.0262 * std::exp(-0.5 * 2), 1e-9);  // 0.5 / cm over 2 cm
+    TRestDetectorHitsDriftProcess zero("drift", YAML::Load("{driftVelocity: 0}"));
+    zero.SetManager(detector.manager.get());
+    EXPECT_THROW(zero.Initialize(), std::runtime_error);
 }
 
 TEST(DetectorHitsDriftProcess, DiffusionIsSeeded) {
@@ -1374,6 +1400,13 @@ TEST(DetectorHitsDriftProcess, ElectronsFromTheResponse) {
                                         YAML::Load("{responseFile: \"" + fileName + "\", diffusion: false}"));
     whole.SetManager(detector.manager.get());
     EXPECT_ANY_THROW(whole.Initialize());
+    // A transport with a response: not used
+    TRestDetectorHitsDriftProcess velocity(
+        "drift", YAML::Load("{responseFile: \"" + fileName + "\", driftVelocity: 20 mm/us}"));
+    velocity.SetManager(detector.manager.get());
+    EXPECT_THROW(velocity.Initialize(), std::runtime_error);
+    // Written without the transport (negative: not used)
+    EXPECT_LT(drift.GetYAMLNode()["driftVelocity"].as<double>(), 0);
 }
 
 TEST(DetectorHitsSmearingProcess, OneGainPerEvent) {
@@ -1856,7 +1889,7 @@ TEST(DetectorSignalToHitsProcess, RoundTripWithHitsToSignal) {
 TEST(DetectorSignalRecoveryProcess, DeadChannelFromNeighbours) {
     auto detector = MakeDetector(kChargeNoDiffusion);
     TRestDetectorSignalRecoveryProcess process(
-        "recovery", YAML::Load("{channelIds: [" + std::to_string(YStrip(1)) + "]}"));
+        "recovery", YAML::Load("{deadChannels: [" + std::to_string(YStrip(1)) + "]}"));
     process.SetManager(detector.manager.get());
     process.Initialize();
 
@@ -1881,6 +1914,11 @@ TEST(DetectorSignalRecoveryProcess, DeadChannelFromNeighbours) {
     for (int s = 0; s < output.GetNumberOfSignals(); s++)
         for (double q : output.GetSignal(s).GetCharge()) after += q;
     EXPECT_NEAR(after, before, 1e-9);
+
+    // A dead channel that is not in the readout: an error (as in TRestDetectorHitsToSignalProcess)
+    TRestDetectorSignalRecoveryProcess unknown("recovery", YAML::Load("{deadChannels: [999]}"));
+    unknown.SetManager(detector.manager.get());
+    EXPECT_THROW(unknown.Initialize(), std::runtime_error);
 }
 
 // A copied event (copy constructor and assignment) has its own storage: changing the original after the
@@ -2016,6 +2054,22 @@ TEST(DetectorAvalancheProcess, PolyaGainFromTheTable) {
     EXPECT_NEAR(first.GetX(0), 1, 1e-6);
     EXPECT_NEAR(first.GetTime(0), 0.5, 1e-9);
 
+    // Given gain or theta: used instead of the table (both: no table needed, e.g. a legacy detectorGain)
+    auto givenGain = makeAvalanche("{amplificationVoltage: 384 V, gap: 128 um, gain: 2000}");
+    givenGain->Initialize();
+    EXPECT_DOUBLE_EQ(givenGain->fGain, 2000);
+    EXPECT_NEAR(givenGain->fTheta, 1, 1e-9);  // from the table
+    auto noTable = makeAvalanche("{gain: 2000, theta: 0.5}");
+    noTable->Initialize();
+    EXPECT_DOUBLE_EQ(noTable->fGain, 2000);
+    EXPECT_DOUBLE_EQ(noTable->fTheta, 0.5);
+    EXPECT_DOUBLE_EQ(noTable->fTransparency, 1);
+    // A configuration written by a run (transparency 1, sharingSigma 0 with a table) is accepted
+    makeAvalanche("{gain: 2000, theta: 0.5, transparency: 1, sharingSigma: 0}")->Initialize();
+    EXPECT_THROW(makeAvalanche("{gain: 0, theta: 0.5}")->Initialize(), std::runtime_error);
+    EXPECT_THROW(makeAvalanche("{gain: 2000, theta: 0.5, transparency: 0.5}")->Initialize(),
+                 std::runtime_error);  // only with responseFile
+
     // Errors: field out of the range of the table, no table with the gap, no voltage, no manager
     EXPECT_THROW(makeAvalanche("{amplificationVoltage: 600 V, gap: 128 um}")->Initialize(),
                  std::runtime_error);
@@ -2117,6 +2171,16 @@ TEST(DetectorAvalancheProcess, GainFromTheAmplificationResponse) {
     };
     EXPECT_THROW(initialize("{responseFile: \"" + fileName + "\", gap: 128 um}"), std::runtime_error);
     EXPECT_ANY_THROW(initialize("{responseFile: none.root}"));
+    // Given transparency and sharingSigma replace those of the response; a gain is not used
+    TRestDetectorAvalancheProcess given(
+        "avalanche",
+        YAML::Load("{responseFile: \"" + fileName + "\", transparency: 0.5, sharingSigma: 20 um}"));
+    given.SetManager(detector.manager.get());
+    given.Initialize();
+    EXPECT_DOUBLE_EQ(given.fTransparency, 0.5);
+    EXPECT_NEAR(given.fSharingSigma, 0.02, 1e-12);
+    EXPECT_NEAR(given.fGain, 400. / 3, 1e-9);
+    EXPECT_THROW(initialize("{responseFile: \"" + fileName + "\", gain: 2000}"), std::runtime_error);
     const std::string emptyFile = std::string(TESTS_WORK_DIR) + "/AmplificationResponse_Empty.root";
     {
         response.SetResult(std::vector<TRestDetectorAmplificationResponse::Avalanche>(4));

@@ -206,6 +206,29 @@ int Binomial(TRandom& random, int n, double p) {
 }
 }  // namespace
 
+static const bool TRestDetectorLightChannelResponse_FieldsRegistered = []() {
+    auto& reg = TRestMetadataFieldRegistry::Instance();
+    using R = TRestDetectorLightChannelResponse;
+    reg.RegisterField<R>("volume", &R::fVolume);
+    reg.RegisterField<R>("collectionProbability", &R::fCollectionProbability);
+    return true;
+}();
+
+TRestDetectorLightChannelResponse::TRestDetectorLightChannelResponse() : TRestMetadata() {
+    fName = "TRestDetectorLightChannelResponse";
+}
+
+TRestDetectorLightChannelResponse::TRestDetectorLightChannelResponse(const std::string& name,
+                                                                     const YAML::Node& node)
+    : TRestMetadata(name, node) {
+    LoadConfig();
+}
+
+void TRestDetectorLightChannelResponse::LoadConfig() {
+    UpdateParamsFromYAML<TRestDetectorLightChannelResponse>(fNode);
+    UpdateYAMLFromParams<TRestDetectorLightChannelResponse>(fNode);
+}
+
 static const bool TRestDetectorLightCollectionProcess_FieldsRegistered = []() {
     auto& reg = TRestMetadataFieldRegistry::Instance();
     using P = TRestDetectorLightCollectionProcess;
@@ -217,7 +240,7 @@ static const bool TRestDetectorLightCollectionProcess_FieldsRegistered = []() {
     reg.RegisterField<P>("maxDistance", &P::fMaxDistance);
     reg.RegisterField<P>("collectionEfficiency", &P::fCollectionEfficiency);
     reg.RegisterField<P>("collectionProbability", &P::fCollectionProbability);
-    reg.RegisterField<P>("channelResponses", &P::fChannelResponsesNode);
+    reg.RegisterField<P>("channelResponses", &P::fChannelResponseConfigs);
     reg.RegisterField<P>("responses", &P::fResponses);
     reg.RegisterField<P>("quantumEfficiency", &P::fQuantumEfficiency);
     reg.RegisterField<P>("seed", &P::fSeed);
@@ -331,7 +354,7 @@ void TRestDetectorLightCollectionProcess::LoadConfig() {
     // node read from the configuration is not changed)
     fResponses.reset(YAML::Node(YAML::NodeType::Sequence));
     fNode.remove("responses");
-    const bool hasChannelResponses = fChannelResponsesNode && !fChannelResponsesNode.IsNull();
+    const bool hasChannelResponses = !fChannelResponseConfigs.empty();
     if (fModel == "localCapture") {
         if (fCollectionEfficiency != 1 || !fCollectionProbability.empty() || hasChannelResponses) {
             throw std::runtime_error(prefix +
@@ -360,37 +383,29 @@ void TRestDetectorLightCollectionProcess::LoadConfig() {
                 MakeDistanceFunction("collectionProbability", fCollectionProbability, 1e9, prefix, record);
             if (record.IsMap()) fResponses.push_back(record);
         }
-        if (hasChannelResponses) {
-            if (!fChannelResponsesNode.IsSequence()) {
+        // The keys of each entry are checked by the field registry (an unknown key is an error)
+        for (const auto& entry : fChannelResponseConfigs) {
+            if (entry.fVolume.empty() || entry.fCollectionProbability.empty()) {
                 throw std::runtime_error(prefix +
-                                         "channelResponses must be a list of {volume, "
-                                         "collectionProbability}");
+                                         "each entry of channelResponses needs volume and "
+                                         "collectionProbability");
             }
-            for (const auto& entry : fChannelResponsesNode) {
-                if (!entry.IsMap() || entry.size() != 2 || !entry["volume"] ||
-                    !entry["collectionProbability"]) {
-                    throw std::runtime_error(prefix +
-                                             "each entry of channelResponses needs volume and "
-                                             "collectionProbability (and nothing else)");
-                }
-                ChannelResponse response;
-                YAML::Node record;
-                response.volume = entry["volume"].as<std::string>();
-                try {
-                    std::regex test(response.volume);
-                } catch (const std::regex_error& error) {
-                    throw std::runtime_error(prefix + "channelResponses: invalid regular expression '" +
-                                             response.volume + "': " + error.what());
-                }
-                response.function = MakeDistanceFunction("collectionProbability",
-                                                         entry["collectionProbability"].as<std::string>(),
-                                                         1e9, prefix, record);
-                if (record.IsMap()) {
-                    record["volume"] = response.volume;
-                    fResponses.push_back(record);
-                }
-                fChannelResponses.push_back(response);
+            ChannelResponse response;
+            YAML::Node record;
+            response.volume = entry.fVolume;
+            try {
+                std::regex test(response.volume);
+            } catch (const std::regex_error& error) {
+                throw std::runtime_error(prefix + "channelResponses: invalid regular expression '" +
+                                         response.volume + "': " + error.what());
             }
+            response.function = MakeDistanceFunction("collectionProbability", entry.fCollectionProbability,
+                                                     1e9, prefix, record);
+            if (record.IsMap()) {
+                record["volume"] = response.volume;
+                fResponses.push_back(record);
+            }
+            fChannelResponses.push_back(response);
         }
     }
     if (fResponses.size() == 0) fResponses.reset();

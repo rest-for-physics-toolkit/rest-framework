@@ -39,6 +39,12 @@
 /// (energyReference, resolutionReference: that is TRestDetectorHitsSmearingProcess, not to be used with
 /// this process).
 ///
+/// gain and theta: not given (negative, theta -1), those of the gain table at the field; given, used instead
+/// (both given: no table, amplificationVoltage and gap not needed, e.g. a gain measured in the data). With
+/// responseFile, transparency and sharingSigma (mm): not given (negative), those of the response; given,
+/// used instead (transparency not with the map of the cell); gain and theta are those of the response. All
+/// written with the values used.
+///
 /// Parameters: amplificationVoltage and gap, or responseFile; medium (empty: the only one with `charge`),
 /// table (""), readout (with a response with the map of the cell; empty: the data readout), seed (0:
 /// random seed; otherwise the generator is re-seeded at each event from the seed, the process name and the
@@ -150,11 +156,25 @@ void TRestDetectorAvalancheProcess::LoadConfig() {
 
 void TRestDetectorAvalancheProcess::InitProcess() {
     const std::string user = "TRestDetectorAvalancheProcess";
+    // Given values (the defaults are negative, theta -1): used instead of the table or the response
+    const bool gainGiven = fGain >= 0, thetaGiven = fTheta > -1;
+    const bool transparencyGiven = fTransparency >= 0, sharingGiven = fSharingSigma >= 0;
+    const bool tableNeeded = fResponseFile.empty() && !(gainGiven && thetaGiven);
     if (!fResponseFile.empty() && (fAmplificationVoltage != 0 || fGap != 0)) {
         throw std::runtime_error(user + ": responseFile or amplificationVoltage and gap, not both");
     }
-    if (fResponseFile.empty() && (fAmplificationVoltage <= 0 || fGap <= 0)) {
-        throw std::runtime_error(user + ": amplificationVoltage and gap must be > 0 (or responseFile)");
+    if (tableNeeded && (fAmplificationVoltage <= 0 || fGap <= 0)) {
+        throw std::runtime_error(user + ": amplificationVoltage and gap must be > 0 (or responseFile, or " +
+                                 "gain and theta)");
+    }
+    if (gainGiven && fGain == 0) throw std::runtime_error(user + ": gain must be > 0");
+    if (transparencyGiven && fTransparency > 1)
+        throw std::runtime_error(user + ": transparency must be <= 1");
+    // Without a response the values used are 1 and 0 (also accepted, e.g. a configuration written)
+    const bool responseValues =
+        (transparencyGiven && fTransparency != 1) || (sharingGiven && fSharingSigma != 0);
+    if (fResponseFile.empty() && responseValues) {
+        throw std::runtime_error(user + ": transparency and sharingSigma are only used with responseFile");
     }
     if (!fManager) throw std::runtime_error(user + ": no TRestManager");
     const auto* medium = TRestDetectorMedium::Find(*fManager, fMediumName, "charge", user);
@@ -184,10 +204,24 @@ void TRestDetectorAvalancheProcess::InitProcess() {
                         << " is for the medium '" << fResponse->fMedium << "', not '" << fMediumName << "'"
                         << RESTendl;
         }
+        // The gain and theta of the response (those written are accepted, e.g. a configuration written)
+        const auto differs = [](double given, double used) {
+            return std::abs(given - used) > 1e-9 * std::max(1.0, std::abs(used));
+        };
+        if ((gainGiven && differs(fGain, fResponse->fMeanSize)) ||
+            (thetaGiven && differs(fTheta, fResponse->GetTheta()))) {
+            throw std::runtime_error(user + ": gain and theta cannot be given with responseFile (the " +
+                                     "avalanche sizes of the response)");
+        }
+        if (transparencyGiven && fResponse->HasCellMap() &&
+            differs(fTransparency, fResponse->GetTransparency())) {
+            throw std::runtime_error(user + ": transparency cannot be given with the map of the cell of " +
+                                     fResponseFile + " (a transparency per bin of the cell)");
+        }
         fGain = fResponse->fMeanSize;
         fTheta = fResponse->GetTheta();
-        fTransparency = fResponse->GetTransparency();
-        fSharingSigma = fResponse->GetSharingSigma();
+        if (!transparencyGiven) fTransparency = fResponse->GetTransparency();
+        if (!sharingGiven) fSharingSigma = fResponse->GetSharingSigma();
         fReadout = nullptr;
         fCellChecked = fNormalWarned = false;
         if (fResponse->HasCellMap() || fSharingSigma > 0) {
@@ -209,16 +243,18 @@ void TRestDetectorAvalancheProcess::InitProcess() {
     fSharingSigma = 0;
     fTransparency = 1;
 
-    const auto& table = fCharge->GetGainTable(fGap, fTable);
-    const double field = fAmplificationVoltage / fGap;  // V/mm
-    fGain = table.GetGain(field);
-    fTheta = table.GetTheta(field);
-    if (fGain <= 0 || fTheta <= -1) {
-        throw std::runtime_error(user + ": table " + table.GetKey() + " gives gain " + std::to_string(fGain) +
-                                 " and theta " + std::to_string(fTheta) +
-                                 " (gain > 0 and theta > -1 needed)");
+    if (tableNeeded) {
+        const auto& table = fCharge->GetGainTable(fGap, fTable);
+        const double field = fAmplificationVoltage / fGap;  // V/mm
+        if (!gainGiven) fGain = table.GetGain(field);
+        if (!thetaGiven) fTheta = table.GetTheta(field);
+        if (fGain <= 0 || fTheta <= -1) {
+            throw std::runtime_error(user + ": table " + table.GetKey() + " gives gain " +
+                                     std::to_string(fGain) + " and theta " + std::to_string(fTheta) +
+                                     " (gain > 0 and theta > -1 needed)");
+        }
+        fTable = table.GetKey();
     }
-    fTable = table.GetKey();
     // The stored metadata keeps the medium, the table and the gain used
     UpdateYAMLFromParams<TRestDetectorAvalancheProcess>(fNode);
 }

@@ -43,6 +43,7 @@ int REST_Detector_GenerateFibreReadout(const std::string& yamlFile, const std::s
     fibreReadout = new TRestFibreReadout(yamlFile, "readout");
 
     try {
+        fibreReadout->CheckConfig();  // a key that is not a parameter (e.g. a typo) is an error
         fibreReadout->BuildGeometry();
     } catch (const std::exception& e) {
         std::cerr << "[-] Cannot build the readout: " << e.what() << std::endl;

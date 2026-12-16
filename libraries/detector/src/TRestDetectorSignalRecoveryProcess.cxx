@@ -13,13 +13,13 @@
 // signalRecovery:
 //   class: "TRestDetectorSignalRecoveryProcess"
 //   name: "recoverChannels"
-//   channelIds: [4541, 4412, 4377]
+//   deadChannels: [4541, 4412, 4377]
 //   readout: ""
 
 static const bool TRestDetectorSignalRecoveryProcess_FieldsRegistered = []() {
     auto& reg = TRestMetadataFieldRegistry::Instance();
     using P = TRestDetectorSignalRecoveryProcess;
-    reg.RegisterField<P>("channelIds", &P::fChannelIds);
+    reg.RegisterField<P>("deadChannels", &P::fDeadChannels);
     reg.RegisterField<P>("readout", &P::fReadoutName);
     return true;
 }();
@@ -74,17 +74,17 @@ void TRestDetectorSignalRecoveryProcess::InitProcess() {
     UpdateYAMLFromParams<TRestDetectorSignalRecoveryProcess>(fNode);
 
     // Groups of consecutive dead channels, from the first one (its previous channel is alive) to the last
-    const std::set<int> dead(fChannelIds.begin(), fChannelIds.end());
+    const std::set<int> dead(fDeadChannels.begin(), fDeadChannels.end());
     std::set<int> grouped;
     fGroups.clear();
-    for (const int id : fChannelIds) {
-        if (grouped.count(id)) continue;
+    for (const int id : fDeadChannels) {
         if (fReadout->GetPhysicalID(id) < 0) {
-            RESTWarning << "TRestDetectorSignalRecoveryProcess: channel " << id
-                        << " is not in the readout, not recovered" << RESTendl;
-            grouped.insert(id);
-            continue;
+            throw std::runtime_error("TRestDetectorSignalRecoveryProcess: dead channel " +
+                                     std::to_string(id) + " is not a channel of the readout");
         }
+    }
+    for (const int id : fDeadChannels) {
+        if (grouped.count(id)) continue;
 
         int first = id;
         for (size_t n = 0; n < dead.size(); n++) {

@@ -56,6 +56,9 @@
 /// longSpread (0 mm), seed (0: random
 /// seed; otherwise the generator is re-seeded at each event from the seed, the process name and the event
 /// and subevent IDs, TRestEvent::EventSeed, so the result does not depend on the number of threads).
+/// driftVelocity (mm/us), longDiff, transDiff (sqrt(cm)) and attachment (1/cm): not given (negative), those
+/// of the medium at its drift field; given, used instead (e.g. a velocity measured in the data); written
+/// with the values used. Not with responseFile (written negative: not used).
 ///
 /// Example:
 ///
@@ -181,6 +184,11 @@ void TRestDetectorHitsDriftProcess::InitProcess() {
         // The drift in a field map: the response replaces the transport of the medium
         if (!fDiffusion)
             throw std::runtime_error(user + ": diffusion false is not available with responseFile");
+        if (fDriftVelocity >= 0 || fLongitudinalDiffusion >= 0 || fTransversalDiffusion >= 0 ||
+            fAttachment >= 0) {
+            throw std::runtime_error(user + ": driftVelocity, longDiff, transDiff and attachment are not " +
+                                     "used with responseFile (the drift response replaces them)");
+        }
         std::unique_ptr<TFile> file(TFile::Open(fResponseFile.c_str(), "READ"));
         if (!file || file->IsZombie()) throw std::runtime_error(user + ": cannot open " + fResponseFile);
         fResponse =
@@ -193,13 +201,18 @@ void TRestDetectorHitsDriftProcess::InitProcess() {
         return;
     }
     fResponse.reset();
-    fLongitudinalDiffusion = fCharge->GetLongitudinalDiffusion();
-    fTransversalDiffusion = fCharge->GetTransversalDiffusion();
-    fAttachment = fCharge->GetAttachment();
-    fDriftVelocity = fCharge->GetDriftVelocity();
-    if (fDriftVelocity <= 0) {
-        throw std::runtime_error(user + ": the charge of the medium '" + medium->GetName() +
-                                 "' gives no drift velocity");
+    // Given: used instead of the transport of the medium
+    if (fLongitudinalDiffusion < 0) fLongitudinalDiffusion = fCharge->GetLongitudinalDiffusion();
+    if (fTransversalDiffusion < 0) fTransversalDiffusion = fCharge->GetTransversalDiffusion();
+    if (fAttachment < 0) fAttachment = fCharge->GetAttachment();
+    if (fDriftVelocity < 0) {
+        fDriftVelocity = fCharge->GetDriftVelocity();
+        if (fDriftVelocity <= 0) {
+            throw std::runtime_error(user + ": the charge of the medium '" + medium->GetName() +
+                                     "' gives no drift velocity");
+        }
+    } else if (fDriftVelocity == 0) {
+        throw std::runtime_error(user + ": driftVelocity must be > 0 (or not given: the one of the medium)");
     }
     // The stored metadata keeps the medium and the transport used
     UpdateYAMLFromParams<TRestDetectorHitsDriftProcess>(fNode);

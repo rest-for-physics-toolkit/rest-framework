@@ -355,8 +355,9 @@ Examples: `libraries/detector/examples/DataSetCalibration.yaml`, `examples/DataS
     (1 − η)^(d/cm)); no microscopic drift (restGarfield). It does the whole drift: the electrons end on
     the readout plane at their arrival time (drift velocity of the medium), and it rejects the hits outside
     the drift volume (legacy `TRestDetectorFiducializationProcess`);
-  - `TRestDetectorAvalancheProcess` has a new meaning: gain and Polya θ from a gain table of the medium;
-    legacy `detectorGain` with a gaussian resolution is `TRestDetectorHitsSmearingProcess`;
+  - `TRestDetectorAvalancheProcess` has a new meaning: gain and Polya θ from a gain table of the medium (or
+    `gain` and `theta` given); legacy `detectorGain` with a gaussian resolution is
+    `TRestDetectorHitsSmearingProcess`;
   - `TRestDetectorHitsToSignalProcess` and `TRestDetectorSignalToHitsProcess` are generic: no
     `driftVelocity` (hits without channel are rejected); `TRestDetectorSignalShapingProcess` (new) shapes
     before the
@@ -371,6 +372,8 @@ Examples: `libraries/detector/examples/DataSetCalibration.yaml`, `examples/DataS
     `driftVelocity`);
   - `TRestDetectorSignalRecoveryProcess` takes the neighbours from the readout
     (`GetAdjacentChannels`), recovers any number of consecutive dead channels and preserves the energy;
+    legacy `channelIds` is `deadChannels` (as in `TRestDetectorHitsToSignalProcess`), a channel not in the
+    readout is an error;
   - seeded processes (`seed`) re-seed at each event from (seed, eventID, subEventID): the result does not
     depend on the number of threads.
 - Event viewer: the geometry is in mm (`geomScale` 1 by default, legacy 0.1).

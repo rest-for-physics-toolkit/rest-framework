@@ -75,15 +75,16 @@ class TRestDetectorHitsDriftProcess : public TRestEventProcess {
     /// with TRestEvent::EventSeed (seed, process name, event and subevent IDs): independent of the threads.
     unsigned long fSeed = 0;
 
-    /// Written with the transport used, from the medium at its drift field (not inputs): longitudinal and
-    /// transversal diffusion (sqrt(cm)) and attachment (1/cm)
-    double fLongitudinalDiffusion = 0;
-    /// Transversal diffusion used (sqrt(cm)), written by InitProcess (not an input)
-    double fTransversalDiffusion = 0;
-    /// Attachment used (1/cm), written by InitProcess (not an input)
-    double fAttachment = 0;
-    /// Drift velocity used (mm/us), written by InitProcess (not an input): arrival time of each electron
-    double fDriftVelocity = 0;
+    /// Transport: given, the value used instead of the one of the medium; negative (default), the one of the
+    /// medium at its drift field. Written with the value used (without responseFile, which replaces them).
+    /// Longitudinal diffusion (sqrt(cm))
+    double fLongitudinalDiffusion = -1;
+    /// Transversal diffusion (sqrt(cm)); negative: the one of the medium
+    double fTransversalDiffusion = -1;
+    /// Attachment (1/cm); negative: the one of the medium
+    double fAttachment = -1;
+    /// Drift velocity (mm/us), arrival time of each electron; negative: the one of the medium
+    TRestWithUnits fDriftVelocity = -1;
 
     /// \brief Default constructor (no configuration).
     TRestDetectorHitsDriftProcess();

@@ -23,15 +23,16 @@ class TRestDetectorReadout;
 /// already present in the dead channels are replaced.
 ///
 /// Parameters:
-/// - `channelIds`: DAQ IDs of the dead channels.
+/// - `deadChannels`: DAQ IDs of the dead channels (as in TRestDetectorHitsToSignalProcess; legacy
+///   `channelIds`).
 /// - `readout`: readout (TRestDetectorReadoutManager) that gives the adjacent channels; empty: the data
 ///   readout.
 ///
-/// No observables. Channels that are not in the readout are skipped with a warning.
+/// No observables. A dead channel that is not in the readout is an error.
 ///
 ///    signalRecovery:
 ///      class: "TRestDetectorSignalRecoveryProcess"
-///      channelIds: [4490, 4489]
+///      deadChannels: [4490, 4489]
 ///      readout: "IAXO_D1_Readout"
 ///
 /// \author Javier Galán <javier.galan@unizar.es>
@@ -51,7 +52,7 @@ class TRestDetectorSignalRecoveryProcess : public TRestEventProcess {
 
    public:
     /// DAQ IDs of the dead channels
-    std::vector<int> fChannelIds;
+    std::vector<int> fDeadChannels;
 
     /// Name of the readout giving the adjacent channels (empty: the data readout of the manager)
     std::string fReadoutName = "";

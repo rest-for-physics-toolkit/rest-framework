@@ -38,6 +38,7 @@ int REST_Detector_GenerateMicromegasReadout(const std::string& yamlFile = "Micro
     mmReadout = new TRestMicromegasReadout(yamlFile, "readout");
 
     try {
+        mmReadout->CheckConfig();  // a key that is not a parameter (e.g. a typo) is an error
         mmReadout->BuildGeometry();
     } catch (const std::exception& e) {
         std::cerr << "[-] Cannot build the readout: " << e.what() << std::endl;

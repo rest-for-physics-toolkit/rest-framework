@@ -15,6 +15,28 @@ class TRestDetectorLightResponse;
 class TRestDetectorWLSResponse;
 class TRestDetectorReadout;
 
+/// \class TRestDetectorLightChannelResponse
+/// \brief An entry of `channelResponses` of TRestDetectorLightCollectionProcess (keys volume and
+/// collectionProbability): the collection probability of the channels of some volumes.
+class TRestDetectorLightChannelResponse : public TRestMetadata {
+   public:
+    /// `volume`: regular expression of the paths of the volumes of the channels
+    std::string fVolume = "";
+    /// `collectionProbability`: probability versus the distance (mm), a formula or "file.root:name"
+    std::string fCollectionProbability = "";
+
+    /// \brief Builds an empty entry.
+    TRestDetectorLightChannelResponse();
+    /// \brief Builds the entry from its YAML node (LoadConfig).
+    TRestDetectorLightChannelResponse(const std::string& name, const YAML::Node& node);
+    /// \brief Reads the entry keys.
+    void LoadConfig() override;
+    /// \brief Nothing to initialise.
+    void Initialize() override {}
+    /// \brief Returns the class name, "TRestDetectorLightChannelResponse".
+    std::string GetClassName() const override { return "TRestDetectorLightChannelResponse"; }
+};
+
 /// \class TRestDetectorLightCollectionProcess
 /// \brief Collection of the scintillation photons of the hits (TRestDetectorScintillationProcess) by the
 /// readout channels and their detection: one hit per photoelectron, with its time (scintillation profile of
@@ -116,7 +138,7 @@ class TRestDetectorLightCollectionProcess : public TRestEventProcess {
     /// TRestGDMLReadout) matches the regular expression `volume` (the first entry matching wins), e.g. a
     /// response of restG4Optics for each length of the vetoes. The other channels use collectionProbability
     /// or collectionEfficiency. Each entry must match a channel.
-    YAML::Node fChannelResponsesNode;
+    std::vector<TRestDetectorLightChannelResponse> fChannelResponseConfigs;
 
     /// `responses`, written by the process (not an input): each probability read from a file
     /// ("file.root:name"), with its key, its volume (channelResponses), the points read (`distance` in mm,

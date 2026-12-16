@@ -103,6 +103,7 @@ bool GenerateVetoReadout(const std::string& fileName) {
     bool done = false;
     try {
         TRestGDMLReadout readout("libraries/detector/examples/GDMLReadout.yaml", "readout");
+        readout.CheckConfig();
         readout.BuildGeometry();
         std::unique_ptr<TFile> file(TFile::Open(fileName.c_str(), "RECREATE"));
         done = file && !file->IsZombie() && readout.Export(file.get(), readout.GetName(), "veto_decoding");

@@ -40,6 +40,7 @@ int REST_Detector_GenerateGDMLReadout(
     gdmlReadout->PrintMetadata();
 
     try {
+        gdmlReadout->CheckConfig();  // a key that is not a parameter (e.g. a typo) is an error
         gdmlReadout->BuildGeometry();
     } catch (const std::exception& e) {
         std::cerr << "[-] Cannot build the readout: " << e.what() << std::endl;
