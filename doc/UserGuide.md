@@ -183,7 +183,7 @@ manager:
 
 | Reference | Replaced by |
 |---|---|
-| `${ENV:VAR}` | The environment variable `VAR` (empty if it is not defined), e.g. `runUser: "${ENV:USER}"`. Also valid as a parameter value. |
+| `${ENV:VAR}` | The environment variable `VAR` (empty, with a warning, if it is not defined), e.g. `runUser: "${ENV:USER}"`. Also valid as a parameter value. |
 | `${PARAM:name}` | The parameter `name` (above). |
 | `${a.b}` | The scalar at the path of keys `a.b` of the configuration. |
 

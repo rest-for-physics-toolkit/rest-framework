@@ -31,6 +31,9 @@ class TRestDetectorHitsDriftProcess : public TRestEventProcess {
     const TRestDetectorChargeResponse* fCharge = nullptr;
     std::shared_ptr<const TRestDetectorDriftResponse> fResponse;  //!
     TRandom3 fRandom;                                             //!
+    /// Hits removed in the event: outside the drift volume or the grid of the response (or without a
+    /// distance to the readout)
+    int fNHitsOutside = 0;  //!
 
    public:
     /// Values accepted by fFluctuations
@@ -95,7 +98,7 @@ class TRestDetectorHitsDriftProcess : public TRestEventProcess {
     /// fano fluctuations) and either reads the drift response of responseFile or needs a drift velocity of
     /// the medium and writes the transport used to the metadata. Throws if one of them is missing, with
     /// responseFile and diffusion false, or with a negative spread or a spread without the gaussian
-    /// diffusion (responseFile or diffusion false).
+    /// diffusion (responseFile or diffusion false). Registers the observable NHitsOutside.
     void InitProcess() override;
     /// \brief Converts the hits into drifted electrons (see the class description).
     /// \return false if no electron survives.

@@ -1047,8 +1047,11 @@ TEST(DetectorMedium, DiffuseElectron) {
 
 TEST(DetectorHitsDriftProcess, ElectronsWithoutFluctuations) {
     auto detector = MakeDetector(kChargeNoDiffusion);
-    TRestDetectorHitsDriftProcess drift("drift", YAML::Load("{fluctuations: none, maxHits: 1000, seed: 3}"));
+    AnalysisTree analysis;
+    TRestDetectorHitsDriftProcess drift(
+        "drift", YAML::Load("{fluctuations: none, maxHits: 1000, seed: 3, observables: [NHitsOutside]}"));
     drift.SetManager(detector.manager.get());
+    drift.SetRunInfo(&analysis.run);
     drift.Initialize();
     EXPECT_EQ(drift.fMediumName, "ArIso");
 
@@ -1060,6 +1063,7 @@ TEST(DetectorHitsDriftProcess, ElectronsWithoutFluctuations) {
     ASSERT_TRUE(drift.ProcessEvent(input, output));
 
     EXPECT_EQ(output.GetID(), 1);
+    EXPECT_EQ(analysis.Get<int>("drift_NHitsOutside"), 2);
     EXPECT_DOUBLE_EQ(drift.fDriftVelocity, 10);  // from the medium
     // energy / W electrons, each one with the energy W, on the readout plane below the hit (no diffusion)
     // at its arrival time 0.5 + 20 / 10
@@ -1076,6 +1080,7 @@ TEST(DetectorHitsDriftProcess, ElectronsWithoutFluctuations) {
     TRestDetectorHitsEvent big, bigOutput;
     big.AddHit(0, 0, 10, 100);
     ASSERT_TRUE(drift.ProcessEvent(big, bigOutput));
+    EXPECT_EQ(analysis.Get<int>("drift_NHitsOutside"), 0);  // reset at each event
     EXPECT_EQ(bigOutput.GetNumberOfHits(), 1000u);
     EXPECT_NEAR(TotalEnergy(bigOutput), 100, 1e-2);
 
@@ -1748,7 +1753,12 @@ std::unique_ptr<Process> Initialized(const Detector& detector, const std::string
 
 TEST(DetectorSignalToHitsProcess, IntegralAndQCenter) {
     auto detector = MakeDetector(kChargeNoDiffusion);
-    auto process = Initialized<TRestDetectorSignalToHitsProcess>(detector, "{method: integral}");
+    AnalysisTree analysis;
+    TRestDetectorSignalToHitsProcess process(
+        "process", YAML::Load("{method: integral, observables: [NSignalsWithoutChannel]}"));
+    process.SetManager(detector.manager.get());
+    process.SetRunInfo(&analysis.run);
+    process.Initialize();
     // The drift is reconstructed afterwards, with the drift velocity of the medium
     auto reconstruction = Initialized<TRestDetectorHitsTimeProjectionProcess>(detector, "{}");
     EXPECT_DOUBLE_EQ(reconstruction->fDriftVelocity, 10);
@@ -1761,7 +1771,8 @@ TEST(DetectorSignalToHitsProcess, IntegralAndQCenter) {
     signals.AddSignal(999, {{1, 10}});  // not in the readout: skipped
 
     TRestDetectorHitsEvent onReadout, hits;
-    ASSERT_TRUE(process->ProcessEvent(signals, onReadout));
+    ASSERT_TRUE(process.ProcessEvent(signals, onReadout));
+    EXPECT_EQ(analysis.Get<int>("process_NSignalsWithoutChannel"), 1);
     EXPECT_EQ(onReadout.GetID(), 9);
     ASSERT_EQ(onReadout.GetNumberOfHits(), 2u);
     // Only the coordinates of the channels: X of the X strip, Y of the Y strip

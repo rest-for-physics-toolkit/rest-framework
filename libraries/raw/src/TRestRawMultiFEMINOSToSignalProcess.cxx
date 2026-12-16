@@ -180,6 +180,12 @@ bool TRestRawMultiFEMINOSToSignalProcess::ProcessEvent(const TRestEvent& input, 
             unsigned short* words = fFrame.data();
             if (!ReadWords(words, 1)) {
                 RESTDebug << "End of file reached" << RESTendl;
+                // An event started (signals read) without its End of Event frame: the file was cut
+                if (signalEvent.GetNumberOfSignals() > 0) {
+                    RESTWarning << "TRestRawMultiFEMINOSToSignalProcess: event " << signalEvent.GetID()
+                                << " incomplete at the end of the file (" << signalEvent.GetNumberOfSignals()
+                                << " signals, no End of Event), dropped" << RESTendl;
+                }
                 fFinished = true;
                 return false;
             }

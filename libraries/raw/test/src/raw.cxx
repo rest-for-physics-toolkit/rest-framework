@@ -2,7 +2,8 @@
 /// TRestRawSignalData and the processing processes, with events built in memory and the processes configured
 /// from YAML strings. The observables are read from an analysis tree in memory bound to a TRestRun without
 /// files (TRestRun::fOutputAnalysisTree), as the process managers do. A pipeline (TRestEventProcessManager)
-/// is run by a TRestManager on a small feminos-daq file written in the work directory. The event is also
+/// is run by a TRestManager on a small feminos-daq file written in the work directory; a small .aqs file of
+/// the Feminos cards cut in an event is read by TRestRawMultiFEMINOSToSignalProcess. The event is also
 /// drawn (DrawEvent) in a canvas in batch mode.
 
 #include <TCanvas.h>
@@ -21,6 +22,7 @@
 #include <TRestRawBaseLineCorrectionProcess.h>
 #include <TRestRawCommonNoiseReductionProcess.h>
 #include <TRestRawFeminosRootToSignalProcess.h>
+#include <TRestRawMultiFEMINOSToSignalProcess.h>
 #include <TRestRawPulsesViewer.h>
 #include <TRestRawSignalAddNoiseProcess.h>
 #include <TRestRawSignalAnalysisProcess.h>
@@ -39,6 +41,7 @@
 #include <climits>
 #include <cmath>
 #include <cstdlib>
+#include <fstream>
 #include <memory>
 #include <numeric>
 #include <stdexcept>
@@ -1332,4 +1335,42 @@ TEST(EventProcessManager, Errors) {
     const YAML::Node analysis = YAML::Load("{rawAna: {class: TRestRawSignalAnalysisProcess}}");
     TRestEventProcessManager noRun("pipeline", analysis);
     EXPECT_THROW(noRun.Run(), std::runtime_error);
+}
+
+TEST(RawMultiFEMINOSToSignal, IncompleteEventAtTheEndOfTheFile) {
+    // .aqs file: header (string prefix, start time of the run) and data frames (prefix, size in bytes)
+    const std::string path = std::string(TESTS_WORK_DIR) + "/multifeminos_incomplete.aqs";
+    {
+        std::ofstream file(path, std::ios::binary);
+        auto write = [&file](const std::vector<unsigned short>& words) {
+            file.write(reinterpret_cast<const char*>(words.data()), words.size() * sizeof(unsigned short));
+        };
+        write({0x0100});
+        const int startTime = 1700000000;
+        file.write(reinterpret_cast<const char*>(&startTime), sizeof(int));
+        // Event 1: start of event (timestamp 0, count 1), channel 5 with samples 100 and 50, end of event
+        write({0x0800, 28, 0x00F0, 0, 0, 0, 1, 0, 0xC005, 0x3064, 0x3032, 0x00E0, 0, 0x000F});
+        // Event 2, the file cut before its end of event
+        write({0x0800, 24, 0x00F0, 0, 0, 0, 2, 0, 0xC007, 0x3050, 0x3028, 0x000F});
+    }
+    TRestRun run;
+    run.SetInputFileName(path);
+    TRestRawMultiFEMINOSToSignalProcess process("feminos", YAML::Load("{verbose: warning}"));
+    process.SetRunInfo(&run);
+    process.Initialize();
+
+    TRestRawSignalEvent input, output;
+    ASSERT_TRUE(process.ProcessEvent(input, output));
+    EXPECT_EQ(output.GetID(), 1);
+    ASSERT_EQ(output.GetNumberOfSignals(), 1);
+    EXPECT_EQ(output.GetSignal(0).GetSignalID(), 5);
+
+    // The incomplete event is dropped with a warning
+    ::testing::internal::CaptureStdout();
+    EXPECT_FALSE(process.ProcessEvent(input, output));
+    const std::string warning = ::testing::internal::GetCapturedStdout();
+    EXPECT_TRUE(process.InputFinished());
+    EXPECT_NE(warning.find("event 2 incomplete at the end of the file (1 signals"), std::string::npos)
+        << warning;
+    process.EndProcess();
 }

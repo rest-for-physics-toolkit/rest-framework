@@ -15,11 +15,13 @@
 #include <regex>
 #include <stdexcept>
 
+#include "TRestLogManager.h"
 #include "TRestTools.h"
 
 namespace {
 
-/// \brief Node with `${ENV:VAR}` replaced by the environment variable VAR (empty if it is not defined)
+/// \brief Node with `${ENV:VAR}` replaced by the environment variable VAR (empty, with a warning naming it,
+/// if it is not defined)
 YAML::Node ResolveEnvVars(const YAML::Node& node) {
     if (node.IsScalar()) {
         std::string str = node.as<std::string>();
@@ -30,6 +32,11 @@ YAML::Node ResolveEnvVars(const YAML::Node& node) {
         while (std::regex_search(searchStart, str.cend(), match, re)) {
             std::string varName = match[1].str();
             const char* envValue = std::getenv(varName.c_str());
+            if (!envValue) {
+                RESTWarning << "${ENV:" << varName << "}: the environment variable " << varName
+                            << " is not defined, replaced by an empty text in \"" << node.Scalar() << "\""
+                            << RESTendl;
+            }
             std::string replacement = envValue ? envValue : "";
             // match.position is relative to searchStart; the value is not searched again
             const size_t position = (searchStart - str.cbegin()) + match.position(0);

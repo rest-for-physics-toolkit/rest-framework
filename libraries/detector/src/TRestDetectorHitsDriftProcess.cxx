@@ -19,7 +19,8 @@
 ///
 /// The drift distance and its direction are given by TRestDetectorReadout::GetDistanceToReadout (e.g. the
 /// Micromegas plane and its normal). Hits without a distance or outside the drift volume (distance < 0 or
-/// beyond TRestDetectorReadout::GetMaxDistanceToReadout, the cathode) are removed. Diffused electrons are
+/// beyond TRestDetectorReadout::GetMaxDistanceToReadout, the cathode) are removed and counted in the
+/// observable NHitsOutside (also those outside the grid of a drift response, below). Diffused electrons are
 /// kept between the readout plane and the cathode, as legacy. A readout without maximum distance (NaN, e.g.
 /// a Micromegas readout without gasThickness) has no cathode: no upper cut.
 ///
@@ -145,6 +146,7 @@ void TRestDetectorHitsDriftProcess::LoadConfig() {
 
 void TRestDetectorHitsDriftProcess::InitProcess() {
     if (!fManager) throw std::runtime_error("TRestDetectorHitsDriftProcess: no TRestManager");
+    RegisterObservable("NHitsOutside", fNHitsOutside);
 
     auto* readouts =
         dynamic_cast<TRestDetectorReadoutManager*>(fManager->GetMetadataClass("TRestDetectorReadoutManager"));
@@ -214,6 +216,7 @@ bool TRestDetectorHitsDriftProcess::ProcessEvent(const TRestEvent& input, TRestE
     outputEvent->Initialize();
     outputEvent->SetEventInfo(inputEvent);
     if (fSeed != 0) fRandom.SetSeed(TRestEvent::EventSeed(fSeed, *inputEvent, GetName()));
+    fNHitsOutside = 0;
 
     double totalEnergy = 0;
     for (size_t n = 0; n < inputEvent->GetNumberOfHits(); n++) {
@@ -230,17 +233,24 @@ bool TRestDetectorHitsDriftProcess::ProcessEvent(const TRestEvent& input, TRestE
 
         const XYZVector position = inputEvent->GetPosition(n);
         // With a drift response: the hits in its grid, the readout plane at the position of the hit
-        if (fResponse && !fResponse->Contains(position)) continue;
+        if (fResponse && !fResponse->Contains(position)) {
+            fNHitsOutside++;
+            continue;
+        }
         const double distance = fReadout->GetDistanceToReadout(position);
         // NaN maximum distance: no cathode, no upper cut
         const double maxDistance = fReadout->GetMaxDistanceToReadout(position);
         const bool hasCathode = !std::isnan(maxDistance);
         if (!fResponse && (std::isnan(distance) || distance < 0 || (hasCathode && distance > maxDistance))) {
+            fNHitsOutside++;
             continue;
         }
         const XYZVector normal = fReadout->GetReadoutNormal(position);
         // A readout without distance (no normal) cannot place the arrivals of the response
-        if (fResponse && normal.R() == 0) continue;
+        if (fResponse && normal.R() == 0) {
+            fNHitsOutside++;
+            continue;
+        }
 
         double electrons = energy / wValue;
         if (fFluctuations == "fano") {

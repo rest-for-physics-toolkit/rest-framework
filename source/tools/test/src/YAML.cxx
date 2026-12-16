@@ -284,6 +284,8 @@ TEST(YAML, ParametersUsed) {
 TEST(YAML, EnvironmentAndPathReferences) {
     setenv("REST_TEST_YAML_VARIABLE", "fromEnv", 1);
     unsetenv("REST_TEST_YAML_UNDEFINED");
+    // An undefined variable is empty, with a warning naming it
+    ::testing::internal::CaptureStdout();
     const YAML::Node config =
         TRestYAMLUtils::ResolveRefs(YAML::Load("env: \"${ENV:REST_TEST_YAML_VARIABLE}/data\"\n"
                                                "undefined: \"[${ENV:REST_TEST_YAML_UNDEFINED}]\"\n"
@@ -294,6 +296,9 @@ TEST(YAML, EnvironmentAndPathReferences) {
                                                "run:\n"
                                                "  tag: Calibration\n"
                                                "list: [\"${detector.pitch}\", 2]\n"));
+    const std::string output = ::testing::internal::GetCapturedStdout();
+    EXPECT_NE(output.find("REST_TEST_YAML_UNDEFINED is not defined"), std::string::npos) << output;
+    EXPECT_EQ(output.find("REST_TEST_YAML_VARIABLE"), std::string::npos) << output;
     EXPECT_EQ(config["env"].as<std::string>(), "fromEnv/data");
     EXPECT_EQ(config["undefined"].as<std::string>(), "[]");
     EXPECT_EQ(config["size"].as<std::string>(), "5 mm");
