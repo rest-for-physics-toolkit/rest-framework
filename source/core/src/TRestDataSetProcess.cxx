@@ -82,31 +82,20 @@ std::string TRestDataSetProcess::ResolveReference(const TRestDataSet& dataSet) c
     return closest;
 }
 
-std::string TRestDataSetProcess::GetCutExpression(const std::vector<std::string>& cutNames) const {
-    std::string expression;
-    for (const auto& name : cutNames) {
-        const TRestCut* cut = nullptr;
-        if (fManager) {
-            for (const auto* c : fManager->GetMetadataOfType<TRestCut>()) {
-                if (c->GetName() == name) cut = c;
-            }
-        }
-        if (!cut) {
-            throw std::runtime_error(GetClassName() + " '" + fName + "': TRestCut '" + name +
-                                     "' not found in the manager");
-        }
-        const std::string condition = cut->GetExpression();
-        if (condition.empty()) continue;
-        if (!expression.empty()) expression += " && ";
-        expression += "(" + condition + ")";
-    }
-    return expression;
+std::string TRestDataSetProcess::GetCutExpression(const TRestDataSet& dataSet, ROOT::RDF::RNode& frame,
+                                                  const std::vector<std::string>& cutNames) const {
+    const std::vector<TRestCut*> cuts =
+        fManager ? fManager->GetMetadataOfType<TRestCut>() : std::vector<TRestCut*>{};
+    const std::string expression =
+        TRestCut::JoinExpressions(cuts, cutNames, GetClassName() + " '" + fName + "' (cuts of the manager)");
+    return expression.empty() ? expression : dataSet.ExpandExpression(frame, expression);
 }
 
 void TRestDataSetProcess::ObtainParameters(const TRestDataSet& dataSet, const TRestManager* manager) {
     fManager = manager;
-    // The cuts applied to the reference
-    const std::string cutExpression = GetCutExpression(fCutNames);
+    // The cuts must be in the manager, also when the parameters are read (Apply may use them)
+    TRestCut::JoinExpressions(manager ? manager->GetMetadataOfType<TRestCut>() : std::vector<TRestCut*>{},
+                              fCutNames, GetClassName() + " '" + fName + "' (cuts of the manager)");
 
     // A dataset generated in memory (not in a file yet) is its own reference: computed, it has no processes;
     // the reference is the file it will be written to
@@ -147,15 +136,17 @@ void TRestDataSetProcess::ObtainParameters(const TRestDataSet& dataSet, const TR
 
     RESTInfo << GetClassName() << " '" << fName << "': computing the parameters on " << fReferenceUsed
              << RESTendl;
-    if (fReferenceFileName.empty()) {
-        ROOT::RDF::RNode frame = dataSet.GetDataFrame();
-        if (!cutExpression.empty()) frame = frame.Filter(cutExpression);
-        ComputeParameters(dataSet, frame);
-    } else {
-        const TRestDataSet reference(referenceFile);
+    // The cuts applied to the reference
+    auto compute = [this](const TRestDataSet& reference) {
         ROOT::RDF::RNode frame = reference.GetDataFrame();
-        if (!cutExpression.empty()) frame = frame.Filter(cutExpression);
+        const std::string cuts = GetCutExpression(reference, frame, fCutNames);
+        if (!cuts.empty()) frame = frame.Filter(cuts);
         ComputeParameters(reference, frame);
+    };
+    if (fReferenceFileName.empty()) {
+        compute(dataSet);
+    } else {
+        compute(TRestDataSet(referenceFile));
     }
     fParametersFileName = fReferenceUsed;
     UpdateYAMLFromParams<TRestDataSetProcess>(fNode);

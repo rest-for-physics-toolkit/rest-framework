@@ -2437,7 +2437,7 @@ TEST(DataSetTardis, CutsFilterTheDataSet) {
     TRestManager manager("manager", YAML::Load("class: TRestManager\n"
                                                "even:\n"
                                                "  class: TRestCut\n"
-                                               "  conditions: {even: \"runIndex == 0\"}\n"));
+                                               "  conditions: {even: \"runNumber == 1\"}\n"));
     TRestDataSetTardis tardis("tardis",
                               YAML::Load("{class: TRestDataSetTardis, verbose: warning, cuts: [even]}"));
     TRestDataSet dataSet(input);
@@ -2446,7 +2446,7 @@ TEST(DataSetTardis, CutsFilterTheDataSet) {
     const std::string output = TardisPath("output.root");
     dataSet.Write(output);
 
-    // Entries 0, 2 and 4 (run index 0): 4 at 0 s, then 0 and 2 at 1 s
+    // Entries 0, 2 and 4 (run 1, a run parameter in the cut): 4 at 0 s, then 0 and 2 at 1 s
     const auto delays = TardisDelays(output, "tardis_timeDelay");
     ASSERT_EQ(delays.size(), 3u);
     EXPECT_TRUE(std::isnan(delays.at(4)));

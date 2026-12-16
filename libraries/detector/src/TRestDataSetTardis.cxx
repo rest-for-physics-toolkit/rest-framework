@@ -302,7 +302,7 @@ void TRestDataSetTardis::Apply(TRestDataSet& dataSet) const {
                                      " (generate it again with timeSeconds and timeNanoSecs)");
         }
     }
-    const std::string cuts = GetCutExpression(fCutNames);
+    const std::string cuts = GetCutExpression(dataSet, frame, fCutNames);
     if (!cuts.empty()) frame = frame.Filter(cuts, fName);
 
     // The readout of the channels

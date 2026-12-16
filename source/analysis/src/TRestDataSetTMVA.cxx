@@ -461,7 +461,8 @@ void TRestDataSetTMVA::ComputeParameters(const TRestDataSet&, ROOT::RDF::RNode f
     }
     const TRestDataSet backgroundDataSet(TRestTools::GetFullPath(files.front()));
     ROOT::RDF::RNode backgroundFrame = backgroundDataSet.GetDataFrame();
-    const std::string backgroundCut = GetCutExpression(fBackgroundCutNames);
+    const std::string backgroundCut =
+        GetCutExpression(backgroundDataSet, backgroundFrame, fBackgroundCutNames);
     if (!backgroundCut.empty()) backgroundFrame = backgroundFrame.Filter(backgroundCut);
 
     // The values of the observables and the fold of each entry, all booked before the event loops

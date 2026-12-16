@@ -704,6 +704,12 @@ Cuts are sections of the manager (or of the dataset YAML) and are used by name:
 - by `TRestAnalysisPlot` (globally, per panel or per histogram), by `TRestDataSet` (on the entries) and by the
   dataset processes (on their reference).
 
+`TRestAnalysisPlot`, `TRestDataSet` and the dataset processes read their input as a dataset, so their cuts are
+the same as the dataset `runConditions` and `columns` (§7.1): besides the observables, a condition can use the
+parameters of the run of each entry (`runInfo.meshVoltage > 350 V`, `runTag == "Calibration"`), dates
+(`timeSeconds > date("2022/04/28 00:00")`) and values with units (`ana_energy > 2 keV`, converted to REST
+units). In the pipeline (`cuts` of a process, `TRestSelectionProcess`) only the observables can be used.
+
 ### 6.2 `TRestAnalysisPlot`
 
 A combined canvas of text panels and histograms of the observables of a run file, a dataset or a pattern of

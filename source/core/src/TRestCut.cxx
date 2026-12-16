@@ -59,6 +59,28 @@ std::string TRestCut::GetExpression() const {
     return expression;
 }
 
+TRestCut* TRestCut::Find(const std::vector<TRestCut*>& cuts, const std::string& name,
+                         const std::string& context) {
+    TRestCut* found = nullptr;
+    for (auto* cut : cuts) {
+        if (cut && cut->GetName() == name) found = cut;
+    }
+    if (!found) throw std::runtime_error(context + ": TRestCut '" + name + "' not found");
+    return found;
+}
+
+std::string TRestCut::JoinExpressions(const std::vector<TRestCut*>& cuts,
+                                      const std::vector<std::string>& names, const std::string& context) {
+    std::string expression;
+    for (const auto& name : names) {
+        const std::string condition = Find(cuts, name, context)->GetExpression();
+        if (condition.empty()) continue;
+        if (!expression.empty()) expression += " && ";
+        expression += "(" + condition + ")";
+    }
+    return expression;
+}
+
 void TRestCut::Compile(TTree* tree) {
     if (!tree) throw std::runtime_error("TRestCut '" + fName + "': no analysis tree");
     if (tree == fTree && fFormula) return;

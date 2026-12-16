@@ -15,7 +15,8 @@
 /// ### Parameters
 /// * inputFileName: a run file, a dataset or a pattern of files (e.g. R*_ANA.root). Empty (default): the
 ///   output of the pipeline of the manager.
-/// * cuts: names of the TRestCut (defined in the manager) applied to all the data.
+/// * cuts: names of the TRestCut (defined in the manager) applied to all the data. The input is read as a
+///   dataset: the cuts can use run parameters, dates and units as those of TRestDataSet.
 /// * outputFileName: ROOT file of the combined canvas and the histograms, its own (not the one of the
 ///   TRestRun); [parameter] of the run (the first run of the input) (e.g. "R[runNumber]_[runTag]_plots.root")
 ///   and {expressions} are replaced. A data file (with analysis tree, e.g. the output of the pipeline) is
@@ -608,43 +609,33 @@ void TRestAnalysisPlot::PlotCombinedCanvas(TRestDataSet& dataSet, const TRestMan
     if (config && config.IsMap()) metadata[dataSet.GetName()] = config;
     YAML::Node run;
     if (!dataSet.GetRuns().empty()) run.reset(dataSet.GetRuns().front().run->GetYAMLNode());
-    DrawFrame(dataSet.GetDataFrame(), metadata, run, dataSet.GetStartTime(), dataSet.GetEndTime(),
-              dataSet.GetTotalTime(), dataSet.GetTotalExposureTime(), manager);
+    DrawFrame(dataSet, metadata, run, dataSet.GetStartTime(), dataSet.GetEndTime(), dataSet.GetTotalTime(),
+              dataSet.GetTotalExposureTime(), manager);
 }
 
-void TRestAnalysisPlot::DrawFrame(ROOT::RDF::RNode frame, const std::map<std::string, YAML::Node>& metadata,
-                                  const YAML::Node& run, double startTime, double endTime, double duration,
-                                  double exposureTime, const TRestManager* manager) {
+void TRestAnalysisPlot::DrawFrame(const TRestDataSet& dataSet,
+                                  const std::map<std::string, YAML::Node>& metadata, const YAML::Node& run,
+                                  double startTime, double endTime, double duration, double exposureTime,
+                                  const TRestManager* manager) {
+    ROOT::RDF::RNode frame = dataSet.GetDataFrame();
+    const std::vector<TRestCut*> managerCuts =
+        manager ? manager->GetMetadataOfType<TRestCut>() : std::vector<TRestCut*>{};
     auto cutExpression = [&](const std::vector<std::string>& names) {
-        std::string expression;
-        for (const auto& name : names) {
-            const TRestCut* cut = nullptr;
-            if (manager) {
-                for (const auto* c : manager->GetMetadataOfType<TRestCut>()) {
-                    if (c->GetName() == name) cut = c;
-                }
-            }
-            if (!cut) {
-                throw std::runtime_error("TRestAnalysisPlot '" + fName + "': TRestCut '" + name +
-                                         "' not found in the manager");
-            }
-            const std::string condition = cut->GetExpression();
-            if (condition.empty()) continue;
-            if (!expression.empty()) expression += " && ";
-            expression += "(" + condition + ")";
-        }
-        return expression;
+        return TRestCut::JoinExpressions(managerCuts, names,
+                                         "TRestAnalysisPlot '" + fName + "' (cuts of the manager)");
+    };
+    // The cuts as in TRestDataSet: run parameters (columns defined in `node`), dates and units
+    auto filter = [&](ROOT::RDF::RNode node, const std::vector<std::string>& names) -> ROOT::RDF::RNode {
+        const std::string expression = cutExpression(names);
+        if (expression.empty()) return node;
+        const std::string expanded = dataSet.ExpandExpression(node, expression);
+        return node.Filter(expanded);
     };
 
     // All the results are booked before the loop, run once when the first one is read
     const std::string globalCuts = cutExpression(fCutNames);
-    ROOT::RDF::RNode all = frame;
-    if (!globalCuts.empty()) all = all.Filter(globalCuts);
-    auto withCuts = [&](const std::vector<std::string>& names) -> ROOT::RDF::RNode {
-        const std::string expression = cutExpression(names);
-        if (expression.empty()) return all;
-        return all.Filter(expression);
-    };
+    ROOT::RDF::RNode all = filter(frame, fCutNames);
+    auto withCuts = [&](const std::vector<std::string>& names) { return filter(all, names); };
     auto totalEntries = all.Count();
     // Files without start and end times (e.g. not from raw data): time of the first and last event
     const bool eventTimes = duration <= 0 && frame.HasColumn("timeSeconds");

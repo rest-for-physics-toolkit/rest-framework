@@ -159,11 +159,11 @@ std::string TRestDataSetSignalSelection::GetFoldExpression() const {
            ")";
 }
 
-void TRestDataSetSignalSelection::ComputeParameters(const TRestDataSet&, ROOT::RDF::RNode frame) {
+void TRestDataSetSignalSelection::ComputeParameters(const TRestDataSet& reference, ROOT::RDF::RNode frame) {
     const std::string context = "TRestDataSetSignalSelection '" + fName + "'";
     auto taken = frame.Take<double>(AsDouble(frame, fObservable));
     // Whether each entry passes the selection cuts, and its fold (booked in the same event loop)
-    const std::string selection = GetCutExpression(fSelectionCuts);
+    const std::string selection = GetCutExpression(reference, frame, fSelectionCuts);
     ROOT::RDF::RResultPtr<std::vector<bool>> passing;
     if (!selection.empty()) {
         const std::string column = fName + "_selectionCuts";
@@ -252,9 +252,9 @@ void TRestDataSetSignalSelection::Apply(TRestDataSet& dataSet) const {
     const bool ownReference = fReferenceFileName.empty() ||
                               (!dataSet.fInputFileName.empty() &&
                                std::filesystem::equivalent(dataSet.fInputFileName, fReferenceUsed, error));
-    const std::string cuts = fApplyCuts || ownReference ? GetCutExpression(fCutNames) : "";
+    const std::string cuts = fApplyCuts || ownReference ? GetCutExpression(dataSet, frame, fCutNames) : "";
     if (!cuts.empty()) frame = frame.Filter(cuts, fName + "_cuts");
-    const std::string selection = GetCutExpression(fSelectionCuts);
+    const std::string selection = GetCutExpression(dataSet, frame, fSelectionCuts);
     if (!selection.empty()) frame = frame.Filter(selection, fName + "_selectionCuts");
     const std::string input = AsDouble(frame, fObservable);
     if (fFolds > 1) {

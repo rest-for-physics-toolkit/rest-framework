@@ -296,7 +296,11 @@ void CollectTexts(TVirtualPad* pad, std::vector<std::string>& texts) {
 TEST(AnalysisPlot, HistogramsPanelAndOutputFile) {
     const fs::path dir = TestUtils::WorkDir();
     const std::string runFile = TestUtils::WriteRunFile(dir, TestUtils::RunFile());
-    const std::string cut = "high: {class: TRestCut, conditions: {e: \"ana_energy > 25\"}}\n";
+    // A cut with run parameters, a text and units, as in a dataset
+    const std::string cut =
+        "high: {class: TRestCut, conditions: {e: \"ana_energy > 25\"}}\n"
+        "byRun: {class: TRestCut, conditions: {v: 'runInfo.meshVoltage > 0.2 kV && runTag == \"Test\"', "
+        "e: \"ana_energy > 0.035 MeV\"}}\n";
     TRestManager manager("manager", YAML::Load("class: TRestManager\n" + cut));
     YAML::Node config = YAML::Load(R"(
 class: TRestAnalysisPlot
@@ -316,6 +320,7 @@ plots:
     histos:
       - {name: all, variables: [{name: ana_energy, range: [0, 60], nBins: 6}]}
       - {name: high, cuts: [high], variables: [{name: ana_energy, range: [0, 60], nBins: 6}]}
+      - {name: byRun, cuts: [byRun], variables: [{name: ana_energy, range: [0, 60], nBins: 6}]}
 )");
     config["outputFileName"] = (dir / "plots_[runTag].root").string();
     TRestAnalysisPlot plot("plots", config);
@@ -333,6 +338,9 @@ plots:
     EXPECT_DOUBLE_EQ(high->GetEntries(), 3);
     EXPECT_DOUBLE_EQ(all->GetBinContent(all->FindBin(20)), 1);
     EXPECT_DOUBLE_EQ(high->GetBinContent(high->FindBin(20)), 0);
+    auto* byRun = file->Get<TH1>("byRun");
+    ASSERT_NE(byRun, nullptr);
+    EXPECT_DOUBLE_EQ(byRun->GetEntries(), 2);  // 40 and 50 keV
     // The metadata of the manager in the new file
     EXPECT_EQ(TRestMetadata::ReadMetadata(file.get(), "high")["class"].as<std::string>(), "TRestCut");
 

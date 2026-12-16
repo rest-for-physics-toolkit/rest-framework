@@ -120,10 +120,11 @@ class TRestAnalysisPlot : public TRestMetadata {
     void ReadPanels();
     void ReadPlots();
 
-    /// \brief Draws (and saves) the combined canvas with the frame. metadata: instance -> configuration
-    /// ({instance.key}), run: TRestRun ({run.key}), times of the runs (seconds; duration 0: from the first
-    /// and last timeSeconds) and the exposure of the simulations (seconds)
-    void DrawFrame(ROOT::RDF::RNode frame, const std::map<std::string, YAML::Node>& metadata,
+    /// \brief Draws (and saves) the combined canvas with the data frame of the dataset (its cuts can use run
+    /// parameters, TRestDataSet::ExpandExpression). metadata: instance -> configuration ({instance.key}),
+    /// run: TRestRun ({run.key}), times of the runs (seconds; duration 0: from the first and last
+    /// timeSeconds) and the exposure of the simulations (seconds)
+    void DrawFrame(const TRestDataSet& dataSet, const std::map<std::string, YAML::Node>& metadata,
                    const YAML::Node& run, double startTime, double endTime, double duration,
                    double exposureTime, const TRestManager* manager);
 

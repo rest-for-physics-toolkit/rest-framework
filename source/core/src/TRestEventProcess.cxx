@@ -80,11 +80,7 @@ void TRestEventProcess::InitCuts() {
     }
     const auto cuts = fManager->GetMetadataOfType<TRestCut>();
     for (const auto& name : fCutNames) {
-        TRestCut* cut = nullptr;
-        for (auto* c : cuts) {
-            if (c->GetName() == name) cut = c;
-        }
-        if (!cut) throw std::runtime_error(GetName() + ": TRestCut '" + name + "' not found in the manager");
+        TRestCut* cut = TRestCut::Find(cuts, name, GetName());
         cut->Compile(fRunInfo->fOutputAnalysisTree);
         fCuts.push_back(cut);
     }

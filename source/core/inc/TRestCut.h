@@ -24,9 +24,13 @@ class TTree;
 ///   cut on its own observables and on those of the previous processes and of the input file;
 /// * by TRestSelectionProcess, which only applies them;
 /// * by TRestAnalysisPlot, as RDataFrame filters (GetExpression), for the whole data, a panel or a
-///   histogram.
+///   histogram;
+/// * by TRestDataSet (on the entries) and by the dataset processes (on their reference).
 ///
-/// In the pipeline only scalar observables (numbers or booleans) can be used.
+/// In the pipeline only scalar observables (numbers or booleans) can be used. On a dataset (TRestDataSet,
+/// the dataset processes and TRestAnalysisPlot, which reads its input as a dataset) a condition can also use
+/// the parameters of the run of each entry (`runInfo.gain`, `runTag`), dates (`date("2022/04/28")`) and
+/// values with units (`> 2 keV`), see TRestDataSet::ExpandExpression.
 ///
 /// Example:
 ///
@@ -76,6 +80,17 @@ class TRestCut : public TRestMetadata {
     /// \brief All the conditions together, "(c1) && (c2) && ...", e.g. for TTree::Draw or
     /// RDataFrame::Filter. Empty without conditions.
     std::string GetExpression() const;
+
+    /// \brief The cut called `name` in `cuts` (the last one if repeated). Throws "<context>: TRestCut 'name'
+    /// not found" if there is none.
+    static TRestCut* Find(const std::vector<TRestCut*>& cuts, const std::string& name,
+                          const std::string& context);
+
+    /// \brief The expressions (GetExpression) of the cuts `names` of `cuts` joined by &&, each in
+    /// parentheses; empty without names or conditions. Throws as Find if a cut is missing. The expression of
+    /// a cut on a dataset can use run parameters, dates and units: see TRestDataSet::ExpandExpression.
+    static std::string JoinExpressions(const std::vector<TRestCut*>& cuts,
+                                       const std::vector<std::string>& names, const std::string& context);
 
     /// \brief Prepares the evaluation of the conditions on the current values of the branches of `tree`
     /// (e.g. the output analysis tree during the pipeline). Nothing is done if it is already compiled for

@@ -315,7 +315,7 @@ void TRestDataSet::ReadConfig() {
     UpdateYAMLFromParams<TRestDataSet>(fNode);
 }
 
-std::string TRestDataSet::DefineRunParameters(ROOT::RDF::RNode& frame, const std::string& expression) const {
+std::string TRestDataSet::ExpandExpression(ROOT::RDF::RNode& frame, const std::string& expression) const {
     std::set<std::string> columns;
     for (const auto& column : frame.GetColumnNames()) columns.insert(column);
     std::vector<YAML::Node> parameters;
@@ -474,7 +474,7 @@ void TRestDataSet::Generate(const std::vector<TRestCut*>& cuts) {
                 .Define("runIndex", [](unsigned long long entry) { return static_cast<int>(entry); },
                         {"rdfentry_"});
         for (const auto& [name, condition] : fRunConditions) {
-            runFrame = runFrame.Filter(DefineRunParameters(runFrame, condition), name);
+            runFrame = runFrame.Filter(ExpandExpression(runFrame, condition), name);
         }
         auto passed = runFrame.Take<int>("runIndex");
         selected = std::set<int>(passed->begin(), passed->end());
@@ -592,15 +592,10 @@ void TRestDataSet::Generate(const std::vector<TRestCut*>& cuts) {
     // Cuts on the entries
     fCutConfigs.clear();
     for (const auto& cutName : fCutNames) {
-        TRestCut* cut = nullptr;
-        for (auto* c : cuts) {
-            if (c && c->GetName() == cutName) cut = c;
-        }
-        if (!cut)
-            throw std::runtime_error("TRestDataSet '" + fName + "': TRestCut '" + cutName + "' not found");
+        TRestCut* cut = TRestCut::Find(cuts, cutName, "TRestDataSet '" + fName + "'");
         fCutConfigs.emplace_back(cut->GetName(), cut->GetYAMLNode());
         const std::string expression = cut->GetExpression();
-        if (!expression.empty()) frame = frame.Filter(DefineRunParameters(frame, expression), cutName);
+        if (!expression.empty()) frame = frame.Filter(ExpandExpression(frame, expression), cutName);
     }
     fDataFrame = frame;
 
@@ -652,7 +647,7 @@ void TRestDataSet::Open(const std::string& fileName) {
 void TRestDataSet::Define(const std::string& name, const std::string& expression) {
     if (!fFrame) throw std::runtime_error("TRestDataSet '" + fName + "': Generate before Define");
     ROOT::RDF::RNode frame = fDataFrame;
-    const std::string definition = DefineRunParameters(frame, expression);
+    const std::string definition = ExpandExpression(frame, expression);
     fDataFrame = frame.Define(name, definition);
     if (std::find(fColumns.begin(), fColumns.end(), name) == fColumns.end()) fColumns.push_back(name);
 }

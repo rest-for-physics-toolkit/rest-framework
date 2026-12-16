@@ -98,13 +98,6 @@ class TRestDataSet : public TRestMetadata {
     /// Data frame of the dataset: fFrame with the selection, cuts and columns
     ROOT::RDF::RNode fDataFrame = ROOT::RDataFrame(0);  //!
 
-    /// \brief The expression with the run parameters (identifiers that are paths of the TRestRunInfo of the
-    /// runs, e.g. runTag, runInfo.meshVoltage) replaced by columns defined in `frame` from runIndex (a
-    /// number in REST units if it is a number in all the runs, otherwise a std::string), and the dates
-    /// date("2022/04/28 00:00") by their Unix time. Identifiers that are columns of the frame are kept.
-    /// Throws if a parameter is not in all the runs.
-    std::string DefineRunParameters(ROOT::RDF::RNode& frame, const std::string& expression) const;
-
     /// \brief Warning with the parameters that differ between the processings of the runs (fProcessings),
     /// their values and runs
     void WarnProcessingDifferences() const;
@@ -194,8 +187,18 @@ class TRestDataSet : public TRestMetadata {
     void Generate(const std::vector<TRestCut*>& cuts = {});
 
     /// \brief Adds a column to the data frame (also written), the expression can use observables and run
-    /// parameters (see DefineRunParameters), e.g. "trackLineAnalysis_Energy / runInfo.gain"
+    /// parameters (see ExpandExpression), e.g. "trackLineAnalysis_Energy / runInfo.gain"
     void Define(const std::string& name, const std::string& expression);
+
+    /// \brief The expression ready for RDataFrame Filter or Define on `frame` (a frame of this dataset, with
+    /// runIndex): the run parameters (identifiers that are paths of the TRestRunInfo of the runs, e.g.
+    /// runTag, runInfo.meshVoltage) replaced by columns defined in `frame` from runIndex (a number in REST
+    /// units if it is a number in all the runs, otherwise a std::string), the dates
+    /// date("2022/04/28 00:00") by their Unix time and the values with units (2 keV) by the number in REST
+    /// units. Identifiers that are columns of the frame are kept. Used for runConditions, the cuts and the
+    /// columns of the dataset, the cuts of the dataset processes and of TRestAnalysisPlot. Throws if a
+    /// parameter is not in all the runs.
+    std::string ExpandExpression(ROOT::RDF::RNode& frame, const std::string& expression) const;
 
     /// \brief Replaces the data frame by one derived from it with new columns, also written (e.g. columns
     /// defined with C++ functions by a TRestDataSetProcess)

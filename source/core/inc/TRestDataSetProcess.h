@@ -34,7 +34,8 @@ class TRestManager;
 ///   to the dataset processed (the smallest gap between their start and end times, 0 if they overlap;
 ///   then the closest middle times, then the first by name), e.g. the calibration taken nearest to a
 ///   background. Empty (default): a single match.
-/// * cuts: names of the TRestCut (defined in the manager) applied to the reference.
+/// * cuts: names of the TRestCut (defined in the manager) applied to the reference; they can use run
+///   parameters, dates and units as those of TRestDataSet (GetCutExpression).
 ///
 /// If the reference has in its metadata a process with the same name and class (a dataset processed by
 /// it), its stored configuration, with its results, is used and nothing is computed.
@@ -103,8 +104,11 @@ class TRestDataSetProcess : public TRestMetadata {
     }
 
     /// \brief Expression (conditions joined by &&) of the TRestCut of the manager given to ObtainParameters,
-    /// by name; empty without cuts. Throws if a cut is not in the manager.
-    std::string GetCutExpression(const std::vector<std::string>& cutNames) const;
+    /// by name, ready for Filter or Define on `frame`, a frame of `dataSet`: run parameters, dates and units
+    /// as in the cuts of TRestDataSet (TRestDataSet::ExpandExpression, which defines their columns in
+    /// `frame`). Empty without cuts. Throws if a cut is not in the manager.
+    std::string GetCutExpression(const TRestDataSet& dataSet, ROOT::RDF::RNode& frame,
+                                 const std::vector<std::string>& cutNames) const;
 
     /// Manager given to ObtainParameters (its TRestCut), nullptr before
     const TRestManager* fManager = nullptr;  //!
