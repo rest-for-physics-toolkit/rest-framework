@@ -557,7 +557,9 @@ loop the readouts look up the channel of a position and the position of a channe
 navigates with the navigator of `gGeoManager`); the rest of the processing runs in parallel. The outputs of
 the threads are merged entry by entry, so the file has the size of a single-thread one.
 
-SIGINT (CTRL-C), SIGTERM, SIGHUP and SIGQUIT stop the processing cleanly: the entries processed are written.
+SIGINT (CTRL-C), SIGTERM, SIGHUP and SIGQUIT stop the processing cleanly: the entries processed are written. A
+second signal ends the program at once (when the stop hangs, e.g. in a long event). A pipeline that fails (an
+exception) removes its output, which would have partial trees and no metadata.
 
 ## 5. TRestRun and the REST file
 

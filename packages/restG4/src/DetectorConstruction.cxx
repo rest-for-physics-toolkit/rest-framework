@@ -7,6 +7,7 @@
 #include <TRestGeant4GeometryInfo.h>
 #include <TRestGeant4Metadata.h>
 
+#include <G4Exception.hh>
 #include <G4FieldManager.hh>
 #include <G4GDMLParser.hh>
 #include <G4Isotope.hh>
@@ -21,6 +22,7 @@
 #include <filesystem>
 #include <functional>
 #include <map>
+#include <stdexcept>
 #include <string>
 #include <utility>
 
@@ -83,8 +85,7 @@ G4VPhysicalVolume* DetectorConstruction::Construct() {
     G4VPhysicalVolume* worldVolume = fGdmlParser->GetWorldVolume();
 
     if (worldVolume == nullptr) {
-        cerr << "ERROR: Geant4 could not read the world volume from: " << gdmlFile << endl;
-        exit(1);
+        throw runtime_error("Geant4 could not read the world volume from: " + gdmlFile);
     }
 
     // The cosmic generator sphere, if no radius is given, circumscribes the world
@@ -115,11 +116,9 @@ G4VPhysicalVolume* DetectorConstruction::Construct() {
              physicalVolume++) {
             auto name = (*physicalVolume)->GetName();
             if (physicalVolumeNames.count(name)) {
-                cerr << "ERROR: physical volume name " << name
-                     << " is not unique. Please double check your geometry files. Be mindful of especial "
-                        "characters such as '0x'"
-                     << endl;
-                exit(1);
+                throw runtime_error("physical volume name " + name +
+                                    " is not unique. Please double check your geometry files. Be mindful of "
+                                    "especial characters such as '0x'");
             }
             physicalVolumeNames.insert(name);
         }
@@ -132,11 +131,9 @@ G4VPhysicalVolume* DetectorConstruction::Construct() {
              logicalVolume++) {
             auto name = (*logicalVolume)->GetName();
             if (logicalVolumeNames.count(name)) {
-                cerr << "ERROR: logical volume name " << name
-                     << " is not unique. Please double check your geometry files. Be mindful of especial "
-                        "characters such as '0x'"
-                     << endl;
-                exit(1);
+                throw runtime_error("logical volume name " + name +
+                                    " is not unique. Please double check your geometry files. Be mindful of "
+                                    "especial characters such as '0x'");
             }
             logicalVolumeNames.insert(name);
         }
@@ -147,8 +144,7 @@ G4VPhysicalVolume* DetectorConstruction::Construct() {
         G4VPhysicalVolume* sensitivePhysicalVolume = GetPhysicalVolume(sensitiveVolume);
         if (sensitivePhysicalVolume == nullptr) {
             // sensitive volume was not found, perhaps the user specified a logical volume
-            cerr << "ERROR: Sensitive volume '" << sensitiveVolume << "' not found" << endl;
-            exit(1);
+            throw runtime_error("Sensitive volume '" + sensitiveVolume + "' not found");
         } else {
             G4LogicalVolume* volume = sensitivePhysicalVolume->GetLogicalVolume();
             G4Material* material = volume->GetMaterial();
@@ -185,17 +181,15 @@ G4VPhysicalVolume* DetectorConstruction::Construct() {
                      << "' is the logical volume of the physical volume '" << physicalVolumes[0] << "'"
                      << endl;
             } else if (physicalVolumes.size() > 1) {
-                cerr << "ERROR: The generator logical volume '" << generatorName << "' has "
-                     << physicalVolumes.size() << " physical volumes, give one of them" << endl;
-                exit(1);
+                throw runtime_error("The generator logical volume '" + generatorName + "' has " +
+                                    to_string(physicalVolumes.size()) +
+                                    " physical volumes, give one of them");
             }
         }
         // Last, an alternative (REST) name of a physical volume
         if (gdmlPhysicalVolume == nullptr) gdmlPhysicalVolume = GetPhysicalVolume(generatorName);
         if (gdmlPhysicalVolume == nullptr) {
-            cerr << "ERROR: The generator volume '" << generatorName << "' was not found in the geometry"
-                 << endl;
-            exit(1);
+            throw runtime_error("The generator volume '" + generatorName + "' was not found in the geometry");
         }
 
         // Placement in world coordinates, from the Geant4 volume tree (valid for nested volumes and
@@ -204,9 +198,7 @@ G4VPhysicalVolume* DetectorConstruction::Construct() {
         G4ThreeVector translation;
         if (!FindWorldPlacement(worldVolume, gdmlPhysicalVolume, G4RotationMatrix(), G4ThreeVector(),
                                 rotation, translation)) {
-            cerr << "ERROR: The generator volume '" << generatorName << "' is not placed in the world"
-                 << endl;
-            exit(1);
+            throw runtime_error("The generator volume '" + generatorName + "' is not placed in the world");
         }
         fGeneratorTranslation = translation;
         fGeneratorRotation = rotation;
@@ -252,9 +244,7 @@ G4VPhysicalVolume* DetectorConstruction::Construct() {
                 if (volumes.first++ == 0) volumes.second = activeVolumeName;
             }
         } else {
-            cerr << "DetectorConstruction::Construct - Volume '" << activeVolumeName
-                 << "' is not defined in the geometry" << endl;
-            exit(1);
+            throw runtime_error("Active volume '" + activeVolumeName + "' is not defined in the geometry");
         }
     }
     for (const auto& [maxStepSize, volumes] : stepVolumes) {
@@ -265,9 +255,7 @@ G4VPhysicalVolume* DetectorConstruction::Construct() {
 
     for (const auto& killVolumeName : restG4Metadata->GetKillVolumes()) {
         if (GetPhysicalVolume((G4String)killVolumeName) == nullptr) {
-            cerr << "DetectorConstruction::Construct - Kill volume '" << killVolumeName
-                 << "' is not defined in the geometry" << endl;
-            exit(1);
+            throw runtime_error("Kill volume '" + killVolumeName + "' is not defined in the geometry");
         }
     }
 
@@ -343,9 +331,10 @@ void DetectorConstruction::ConstructSDandField() {
             const auto logicalVolumesMatchingExpression =
                 metadata.GetGeant4GeometryInfo().GetAllLogicalVolumesMatchingExpression(userSensitiveVolume);
             if (logicalVolumesMatchingExpression.empty()) {
-                cerr << "Detector construction error: could not find matching logical volume(s) for '"
-                     << userSensitiveVolume << "'" << endl;
-                exit(1);
+                // Checked by Construct (master thread); here, in a worker thread, no exception can reach main
+                G4Exception(
+                    "DetectorConstruction::ConstructSDandField", "REST_G4_SENSITIVE_VOLUME", FatalException,
+                    ("could not find matching logical volume(s) for '" + userSensitiveVolume + "'").c_str());
             } else {
                 for (const auto& logicalVolumeName : logicalVolumesMatchingExpression) {
                     logicalVolumesSelected.insert(

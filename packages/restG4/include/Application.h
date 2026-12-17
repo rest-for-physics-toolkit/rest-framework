@@ -53,8 +53,8 @@ struct Options {
     char** argv;  ///< argv of main, for G4UIExecutive
 };
 
-/// \brief Parses the command line. Without arguments, with --help or with a wrong option it writes the
-/// usage and exits (exit code 0 for --help or no arguments, 1 for an error)
+/// \brief Parses the command line. Without arguments or with --help it writes the usage and exits (exit
+/// code 0, as --version); a wrong option or argument throws std::runtime_error
 /// \return the options; the configuration file is mandatory
 Options ProcessCommandLineOptions(int argc, char* const argv[]);
 /// \brief Writes the options given in the command line
@@ -81,7 +81,7 @@ class Application {
     /// geometry and the metadata (TRestRun, TRestGeant4Metadata, TRestGeant4PhysicsLists) and checks the
     /// output file. With `biasingVolumes` (nested, `nEvents` required) it runs the biasing stages
     /// (RunBiasingStages). With --update-gdml it only writes the parameters in the GDML files and exits.
-    /// Fatal configuration errors end the program (exit(1)).
+    /// Fatal configuration errors throw std::runtime_error (main prints it and returns 1).
     void Run(const CommandLineOptions::Options& options);
 
     ~Application() = default;

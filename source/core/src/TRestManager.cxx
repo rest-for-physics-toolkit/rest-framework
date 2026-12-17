@@ -165,7 +165,22 @@ void TRestManager::Run() {
     if (nThreads > 1) {
         RunMultithreaded(nThreads);
     } else {
-        fProcessManager->Run();
+        try {
+            fProcessManager->Run();
+        } catch (...) {
+            // The output opened by this run has partial trees and no metadata (rejected as a REST file):
+            // removed, as the outputs of the threads (a file of a previous run, not opened, is kept)
+            if (fRunInfo->HasOutputFileOpen() && !fRunInfo->HasNullOutput()) {
+                const std::string output = fRunInfo->fOutputFile->GetName();
+                fRunInfo->CloseFiles();
+                std::error_code error;
+                if (std::filesystem::remove(output, error)) {
+                    RESTError << "TRestManager: the run failed, its output " << output << " removed"
+                              << RESTendl;
+                }
+            }
+            throw;
+        }
     }
 
     if (fRunInfo->HasNullOutput()) {

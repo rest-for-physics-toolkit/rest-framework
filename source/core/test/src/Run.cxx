@@ -7,6 +7,7 @@
 
 #include <TFile.h>
 #include <TRestCut.h>
+#include <TRestManager.h>
 #include <TRestRun.h>
 #include <TRestTools.h>
 #include <TRestVersion.h>
@@ -359,4 +360,31 @@ TEST(Run, HistoryOfReplacedConfigurations) {
     // Without history: an empty sequence
     std::unique_ptr<TFile> first(TFile::Open(step1.c_str(), "READ"));
     EXPECT_EQ(TRestYAMLUtils::ReadMetadataHistory(first.get()).size(), 0u);
+}
+
+TEST(Run, FailedRunOutputRemoved) {
+    const fs::path dir = TestUtils::WorkDir();
+    TestUtils::RunFile description;
+    description.runNumber = 41;
+    const std::string input = TestUtils::WriteRunFile(dir, description);
+
+    // A pipeline that fails once its output is open (the input event is not in the file): the output, with
+    // partial trees and no metadata, is removed
+    YAML::Node node = YAML::Load(
+        "run:\n  class: TRestRun\n"
+        "pipeline:\n  class: TRestEventProcessManager\n"
+        "  select:\n    class: TRestSelectionProcess\n    event: TRestHitsEvent\n");
+    node["run"]["inputFileName"] = input;
+    const std::string output = (dir / "R41_Failed.root").string();
+    node["run"]["outputFileName"] = output;
+    fs::remove(output);
+    TRestManager manager("manager", node);
+    std::string message;
+    try {
+        manager.Run();
+    } catch (const std::runtime_error& error) {
+        message = error.what();
+    }
+    EXPECT_NE(message.find("neither in the input file"), std::string::npos) << message;
+    EXPECT_FALSE(fs::exists(output));
 }

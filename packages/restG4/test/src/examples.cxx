@@ -197,8 +197,10 @@ TEST(restG4Examples, TREXDM) {
     EXPECT_FALSE(RestG4("02.TREXDM", "FullChainFromReadout.yaml", "-n 20 --set isotope=222Rn -o Wrong.root"));
     // Events near the limit of int, aborted by Geant4 at the end of the run, rejected before simulating
     EXPECT_FALSE(RestG4("02.TREXDM", "FullChainFromReadout.yaml", "-n 2147483647 -o Wrong.root"));
-    // Option values that are not integers or out of range: an error, not std::terminate (stoi)
-    for (const std::string options : {"-t abc", "-s 0", "-s 99999999999999999999", "--runNumber 1x"}) {
+    // Option values that are not integers or out of range: an error, not std::terminate (stoi); wrong
+    // options and a second configuration file: an exception caught in main, exit code 1
+    for (const std::string options : {"-t abc", "-s 0", "-s 99999999999999999999", "--runNumber 1x",
+                                      "--bogus", "--set noValue", "Other.yaml"}) {
         EXPECT_FALSE(RestG4("02.TREXDM", "FullChainFromReadout.yaml", "-n 20 " + options + " -o Wrong.root"))
             << options;
     }

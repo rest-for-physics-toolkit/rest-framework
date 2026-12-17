@@ -28,6 +28,7 @@
 #include <G4Version.hh>
 #include <cstdlib>
 #include <set>
+#include <stdexcept>
 
 #include "SimulationManager.h"
 #include "TRestTools.h"
@@ -156,8 +157,7 @@ void PhysicsList::InitializePhysicsLists() {
     }
 
     if (emCounter > 1) {
-        cerr << "PhysicsList: More than 1 EM PhysicsList enabled." << endl;
-        exit(1);
+        throw runtime_error("PhysicsList: More than 1 EM PhysicsList enabled.");
     }
 
     // Hadronic PhysicsList

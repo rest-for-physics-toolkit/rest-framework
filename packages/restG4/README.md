@@ -148,8 +148,9 @@ additional conditions to end the simulation early.
   the larger the `-e` parameter.
 - `restG4 simulation.yaml --time 1h20m30s` will signal the simulation to stop after 1 hour 20 minutes and 30
   seconds have elapsed since the start. You can specify any value using this format such as `1h15m`, `30s`, etc.
-- Sending the interrupt signal (typically via `CTRL+C`) will signal the simulation to stop, and it will attempt to
-  save the results into disk before closing the process.
+- Sending the interrupt signal (typically via `CTRL+C`) will signal the simulation to stop at the start of the next
+  event, and it will attempt to save the results into disk before closing the process. A second `CTRL+C` ends
+  the process at once: the file keeps the events of its last periodic save (every 5 minutes), without metadata.
 
 The same limits can be given in the configuration (`nRequestedEntries`, `simulationMaxTimeSeconds` of the
 `TRestGeant4Metadata`). With the `cry` generator and `maxExposureTime` the simulation also ends when CRY has

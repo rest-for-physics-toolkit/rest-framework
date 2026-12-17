@@ -7,6 +7,12 @@ requests.
 
 ## Unreleased
 
+- Operation: a second Ctrl+C (or SIGTERM, SIGHUP, SIGQUIT) ends restManager at once when the clean stop
+  hangs (it was ignored, only `kill -9` ended it); restG4 likewise (its Ctrl+C handler only sets a flag, read
+  at the start of the next event: it wrote to the output and aborted the run inside the signal handler). A
+  restManager pipeline that fails removes its output (partial trees without metadata, rejected later as a
+  REST file). restG4 errors are exceptions caught in main (exit code 1 as before): the destructors run, the
+  output is closed and the log flushed; `--update-gdml` returns normally.
 - Checks before the event loop: TRestDetectorLightCollectionProcess (localCapture) checks at InitProcess that
   the capture probabilities of the channels around a position add up to 1 at most (sampled around the centre
   of the channels; it was only found at a hit, maybe after hours). TRestAnalysisPlot: a `mean/sigma/min/max`

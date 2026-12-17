@@ -18,6 +18,7 @@
 
 #include <regex>
 #include <set>
+#include <stdexcept>
 #ifndef GEANT4_WITHOUT_G4RunManagerFactory
 #include <G4MTRunManager.hh>
 #include <G4RunManagerFactory.hh>
@@ -161,16 +162,15 @@ int GetNumberFromStringScientific(const string& s) {
 }
 
 /// \brief The integer of an option argument: the whole text a base 10 integer in [minimum, maximum];
-/// otherwise the error is printed and restG4 exits (stoi aborted with std::terminate, outside the try of
-/// main, and a seed above INT_MAX did not fit).
+/// otherwise an exception (stoi aborted with std::terminate, outside the try of main, and a seed above
+/// INT_MAX did not fit).
 long ParseIntegerArgument(const string& option, const char* text, long minimum, long maximum) {
     char* end = nullptr;
     errno = 0;
     const long value = std::strtol(text, &end, 10);
     if (end == text || *end != '\0' || errno == ERANGE || value < minimum || value > maximum) {
-        cerr << option << " option error: an integer in [" << minimum << ", " << maximum
-             << "] expected (input: " << text << ")" << endl;
-        exit(1);
+        throw runtime_error(option + " option error: an integer in [" + to_string(minimum) + ", " +
+                            to_string(maximum) + "] expected (input: " + text + ")");
     }
     return value;
 }
@@ -200,97 +200,81 @@ Options ProcessCommandLineOptions(int argc, char* const argv[]) {
                 options.configFile =
                     argv[++i];  // Increment 'i' so we don't get the argument as the next argv[i].
             } else {
-                cerr << "--config option requires one argument" << endl;
-                exit(1);
+                throw runtime_error("--config option requires one argument");
             }
         } else if ((arg == "-o") || (arg == "--output")) {
             if (i + 1 < argc) {  // Make sure we aren't at the end of argv!
                 options.outputFile =
                     argv[++i];  // Increment 'i' so we don't get the argument as the next argv[i].
             } else {
-                cerr << "--output option requires one argument" << endl;
-                exit(1);
+                throw runtime_error("--output option requires one argument");
             }
         } else if ((arg == "-g") || (arg == "--geometry")) {
             if (i + 1 < argc) {  // Make sure we aren't at the end of argv!
                 options.geometryFile =
                     argv[++i];  // Increment 'i' so we don't get the argument as the next argv[i].
             } else {
-                cerr << "--geometry option requires one argument" << endl;
-                exit(1);
+                throw runtime_error("--geometry option requires one argument");
             }
         } else if ((arg == "-i") || (arg == "--interactive")) {
             options.interactive = true;
             // TODO: not yet implemented
-            cout << "--interactive option not yet implemented" << endl;
-            exit(1);
+            throw runtime_error("--interactive option not yet implemented");
         } else if ((arg == "-j") || (arg == "--threads") || (arg == "-t")) {
             if (i + 1 < argc) {  // Make sure we aren't at the end of argv!
                 options.nThreads = static_cast<int>(
                     ParseIntegerArgument("--threads", argv[++i], 0, std::numeric_limits<int>::max()));
             } else {
-                cerr << "--threads option requires one argument." << endl;
-                exit(1);
+                throw runtime_error("--threads option requires one argument");
             }
         } else if ((arg == "-n") || (arg == "--events")) {
             if (i + 1 < argc) {        // Make sure we aren't at the end of argv!
                 string s = argv[++i];  // Increment 'i' so we don't get the argument as the next argv[i].
                 options.nEvents = GetNumberFromStringScientific(s);
                 if (options.nEvents <= 0) {
-                    cout << "--events option error: number of events must be an integer > 0, e.g. 20000 or "
-                            "2e7 (input: "
-                         << s << ")" << endl;
-                    exit(1);
+                    throw runtime_error(
+                        "--events option error: number of events must be an integer > 0, e.g. 20000 or 2e7 "
+                        "(input: " +
+                        s + ")");
                 }
             } else {
-                cerr << "--events option requires one argument." << endl;
-                exit(1);
+                throw runtime_error("--events option requires one argument");
             }
         } else if ((arg == "-e") || (arg == "--entries")) {
             if (i + 1 < argc) {        // Make sure we aren't at the end of argv!
                 string s = argv[++i];  // Increment 'i' so we don't get the argument as the next argv[i].
                 options.nRequestedEntries = GetNumberFromStringScientific(s);
                 if (options.nRequestedEntries <= 0) {
-                    cout << "--entries option error: number of entries must be an integer > 0, e.g. 20000 or "
-                            "2e7 (input: "
-                         << s << ")" << endl;
-                    exit(1);
+                    throw runtime_error(
+                        "--entries option error: number of entries must be an integer > 0, e.g. 20000 or "
+                        "2e7 (input: " +
+                        s + ")");
                 }
             } else {
-                cerr << "--entries option requires one argument." << endl;
-                exit(1);
+                throw runtime_error("--entries option requires one argument");
             }
         } else if ((arg == "-s") || (arg == "--seed")) {
             if (i + 1 < argc) {  // Make sure we aren't at the end of argv!
                 options.seed = ParseIntegerArgument("--seed", argv[++i], 1, std::numeric_limits<long>::max());
             } else {
-                cerr << "--seed option requires one argument." << endl;
-                exit(1);
+                throw runtime_error("--seed option requires one argument");
             }
         } else if (arg == "--time") {
             if (i + 1 < argc) {  // Make sure we aren't at the end of argv!
                 options.timeLimitSeconds = GetSecondsFromFullTimeExpression(
                     argv[++i]);  // Increment 'i' so we don't get the argument as the next argv[i].
                 if (options.timeLimitSeconds <= 0) {
-                    cout << "--time option error: time limit must be of the format 1h20m30s, 10m20s, 1h, etc."
-                         << endl;
-                    exit(1);
+                    throw runtime_error(
+                        "--time option error: time limit must be of the format 1h20m30s, 10m20s, 1h, etc.");
                 }
             } else {
-                cerr << "--time option requires one argument." << endl;
-                exit(1);
+                throw runtime_error("--time option requires one argument");
             }
         } else if (arg == "--set") {
             if (i + 1 < argc) {
-                try {
-                    TRestYAMLUtils::AddParameterOverride(options.parameters, argv[++i]);
-                } catch (const std::exception& error) {
-                    cerr << error.what() << endl;
-                    exit(1);
-                }
+                TRestYAMLUtils::AddParameterOverride(options.parameters, argv[++i]);
             } else {
-                cerr << "--set option requires one argument (name=value)." << endl;
-                exit(1);
+                throw runtime_error("--set option requires one argument (name=value)");
             }
         } else if (arg == "--update-gdml") {
             options.updateGdml = true;
@@ -299,30 +283,26 @@ Options ProcessCommandLineOptions(int argc, char* const argv[]) {
                 options.runNumber = static_cast<int>(
                     ParseIntegerArgument("--runNumber", argv[++i], 0, std::numeric_limits<int>::max()));
             } else {
-                cerr << "--runNumber option requires one argument." << endl;
-                exit(1);
+                throw runtime_error("--runNumber option requires one argument");
             }
         } else {
             const string argument = argv[i];
             if (argument[0] == '-') {
-                cerr << "Bad CLI option '" << argument << "'" << endl << endl;
                 ShowUsage();
-                exit(1);
+                throw runtime_error("Bad CLI option '" + argument + "'");
             }
             if (!options.configFile.empty()) {
                 // more than one configuration file specified
-                cerr << "Attempting to set configuration file to '" << argument
-                     << "' but it is already defined as '" << options.configFile
-                     << "'. It can only be specified once" << endl;
-                exit(1);
+                throw runtime_error("Attempting to set configuration file to '" + argument +
+                                    "' but it is already defined as '" + options.configFile +
+                                    "'. It can only be specified once");
             }
             options.configFile = argv[i];  // invoked as restG4 <configFile>, restG4 -j 4 <configFile>, etc.
         }
     }
 
     if (options.configFile.empty()) {
-        cerr << "Input configuration file not specified" << endl;
-        exit(1);
+        throw runtime_error("Input configuration file not specified");
     }
 
     return options;
@@ -341,11 +321,9 @@ void CheckSourceParticles(const TRestGeant4Metadata& metadata) {
         if (source.IsDecay0()) continue;
         const double excitation = source.fExcitedLevel;
         if (PrimaryGeneratorAction::FindGeant4Particle(source.fParticleName, excitation) == nullptr) {
-            cerr << "Source particle '" << source.fParticleName
-                 << "' not found in Geant4: a particle (e.g. alpha, e-, gamma) or an ion by its element and "
-                    "mass number (e.g. Po210, Rn222, not 210Po)"
-                 << endl;
-            exit(1);
+            throw runtime_error("Source particle '" + source.fParticleName +
+                                "' not found in Geant4: a particle (e.g. alpha, e-, gamma) or an ion by its "
+                                "element and mass number (e.g. Po210, Rn222, not 210Po)");
         }
     }
 }
@@ -364,9 +342,9 @@ void Application::Run(const CommandLineOptions::Options& options) {
     std::string inputConfigFile = options.configFile;
 
     if (!TRestTools::fileExists(inputConfigFile)) {
-        cerr << "Input configuration file " << filesystem::weakly_canonical(inputConfigFile)
-             << " not found, please check file name!" << endl;
-        exit(1);
+        throw runtime_error("Input configuration file " +
+                            filesystem::weakly_canonical(inputConfigFile).string() +
+                            " not found, please check file name!");
     }
 
     const auto [inputConfigPath, inputConfigClean] = TRestTools::SeparatePathAndName(inputConfigFile);
@@ -378,8 +356,7 @@ void Application::Run(const CommandLineOptions::Options& options) {
     auto fConfig = TRestYAMLUtils::OpenConfigFile(inputConfigClean, options.parameters);
     auto findNode = TRestYAMLUtils::GetMetadataClass(fConfig, "TRestGeant4Manager");
     if (!findNode.second.IsDefined()) {
-        std::cout << "Error: TRestGeant4Manager not found in input file " << inputConfigClean << std::endl;
-        exit(1);
+        throw runtime_error("TRestGeant4Manager not found in input file " + inputConfigClean);
     }
     std::cout << "G4Manager found " << std::endl;
     auto* g4Manager = new TRestGeant4Manager(findNode.first, findNode.second);
@@ -388,8 +365,7 @@ void Application::Run(const CommandLineOptions::Options& options) {
 
     auto metadata = g4Manager->fG4Metadata;
     if (metadata == nullptr) {
-        std::cerr << "ERROR: TRestGeant4Metadata is null, check cfg file." << std::endl;
-        exit(1);
+        throw runtime_error("TRestGeant4Metadata is null, check cfg file.");
     }
 
     fSimulationManager.SetRestMetadata(metadata);
@@ -404,30 +380,23 @@ void Application::Run(const CommandLineOptions::Options& options) {
         metadata->SetNumberOfEvents(options.nEvents);
     }
     if (metadata->GetNumberOfEvents() > kMaxGeant4Events) {
-        cerr << "ERROR: 'nEvents' (or --events) " << metadata->GetNumberOfEvents() << " above the limit of "
-             << kMaxGeant4Events << " events of a Geant4 run (the limit of int with a margin)" << endl;
-        exit(1);
+        throw runtime_error("'nEvents' (or --events) " + to_string(metadata->GetNumberOfEvents()) +
+                            " above the limit of " + to_string(kMaxGeant4Events) +
+                            " events of a Geant4 run (the limit of int with a margin)");
     }
     // The cry generator needs restG4 built with CRY: an error before Geant4, not a G4Exception
     if (metadata->GetGeant4PrimaryGeneratorInfo().IsCRY() && !TRestGeant4SpatialGeneratorCRY::HasEngine()) {
-        cerr << "ERROR: the generator type cry needs restG4 built with CRY (REST_CRY, found with CRY_PATH or "
-                "$CRYHOME, the CRY setup script)"
-             << endl;
-        exit(1);
+        throw runtime_error(
+            "the generator type cry needs restG4 built with CRY (REST_CRY, found with CRY_PATH or $CRYHOME, "
+            "the CRY setup script)");
     }
     if (metadata->GetNumberOfBiasingVolumes() > 0) {
         // The stages need the events of the generator, and nested volumes
         if (metadata->GetNumberOfEvents() <= 0) {
-            cerr << "ERROR: 'biasingVolumes' needs 'nEvents' (or --events) between 1 and " << kMaxGeant4Events
-                 << endl;
-            exit(1);
+            throw runtime_error("'biasingVolumes' needs 'nEvents' (or --events) between 1 and " +
+                                to_string(kMaxGeant4Events));
         }
-        try {
-            metadata->CheckBiasingVolumes();
-        } catch (const std::exception& error) {
-            cerr << "ERROR: " << error.what() << endl;
-            exit(1);
-        }
+        metadata->CheckBiasingVolumes();
     }
     metadata->InitializeBiasingStages();
     if (options.nRequestedEntries != 0) {
@@ -442,11 +411,10 @@ void Application::Run(const CommandLineOptions::Options& options) {
                                  g4Manager->fCRY->fMaxExposureTime > 0;
         if (metadata->GetNumberOfRequestedEntries() <= 0 && metadata->GetSimulationMaxTimeSeconds() <= 0 &&
             !cryExposure) {
-            cerr << "ERROR: 'nEvents' (or --events) is 0 and nothing else ends the simulation: give "
-                    "nEvents, nRequestedEntries (--entries), simulationMaxTimeSeconds (--time) or, with the "
-                    "cry generator, maxExposureTime"
-                 << endl;
-            exit(1);
+            throw runtime_error(
+                "'nEvents' (or --events) is 0 and nothing else ends the simulation: give nEvents, "
+                "nRequestedEntries (--entries), simulationMaxTimeSeconds (--time) or, with the cry "
+                "generator, maxExposureTime");
         }
         metadata->SetNumberOfEvents(kMaxGeant4Events);
     }
@@ -464,10 +432,8 @@ void Application::Run(const CommandLineOptions::Options& options) {
         if (!foundPath.empty()) {
             gdmlPath = foundPath;
         } else {
-            std::cerr << "ERROR: GDML file '" << gdmlPath
-                      << "' was not found locally nor in geometryPath: " << metadata->GetGeometryPath()
-                      << std::endl;
-            exit(1);
+            throw runtime_error("GDML file '" + gdmlPath + "' was not found locally nor in geometryPath: " +
+                                metadata->GetGeometryPath());
         }
     }
 
@@ -481,7 +447,7 @@ void Application::Run(const CommandLineOptions::Options& options) {
         for (const auto& name : applied) TRestYAMLUtils::MarkParameterUsed(name);
         TRestYAMLUtils::CheckParametersUsed();
         cout << "Parameters written in " << gdmlPath << " and its local files, no simulation" << endl;
-        exit(0);
+        return;
     }
 
     fSimulationManager.SetRestPhysicsLists(g4Manager->fG4PhysicsLists);
@@ -508,9 +474,8 @@ void Application::Run(const CommandLineOptions::Options& options) {
 
     run->FormOutputFile();
     if (run->fOutputFile == nullptr || !run->fOutputFile->IsWritable()) {
-        cerr << "Problem writing output file '" << run->GetOutputFileName()
-             << "'. Perhaps location does not exist or is not writable?" << endl;
-        exit(1);
+        throw runtime_error("Problem writing output file '" + run->GetOutputFileName() +
+                            "'. Perhaps location does not exist or is not writable?");
     }
     run->RegisterEvent<TRestGeant4Event>("TRestGeant4Event", fSimulationManager.fEvent);
 
@@ -568,9 +533,7 @@ void Application::Run(const CommandLineOptions::Options& options) {
     if (!gGeoManager) TRestGDMLParser::Import(gdmlPath);
 
     if (gGeoManager == nullptr) {
-        std::cerr << "ERROR: ROOT engine failed to initialize gGeoManager from valid path: " << gdmlPath
-                  << std::endl;
-        exit(1);
+        throw runtime_error("ROOT failed to initialize gGeoManager from the GDML file " + gdmlPath);
     }
     metadata->fGeant4GeometryInfo.LoadGeometry(gGeoManager);
 
@@ -590,8 +553,7 @@ void Application::Run(const CommandLineOptions::Options& options) {
 
     const auto nEvents = metadata->GetNumberOfEvents();
     if (nEvents <= 0) {
-        cerr << "'nEvents' parameter value (" << nEvents << ") is not valid" << endl;
-        exit(1);
+        throw runtime_error("'nEvents' parameter value (" + to_string(nEvents) + ") is not valid");
     }
 
     time_t systime = time(nullptr);
@@ -599,8 +561,7 @@ void Application::Run(const CommandLineOptions::Options& options) {
 
     cout << "Writing geometry" << endl;
     if (!gGeoManager) {
-        cout << "Writing geometry - Error - Unable to write geometry (geometry not found)" << endl;
-        exit(1);
+        throw runtime_error("Unable to write the geometry (geometry not found)");
     }
     // With its hash: the datasets compare the geometry of their runs without reading it
     TRestTools::WriteGeometry(gDirectory, gGeoManager, geometryName);
@@ -774,7 +735,7 @@ void Application::ValidateOutputFile(const string& filename) {
     }
 
     if (error) {
-        run.fInputFile->ls();
-        exit(1);
+        if (run.fInputFile) run.fInputFile->ls();
+        throw runtime_error("the output file " + filename + " is not valid");
     }
 }

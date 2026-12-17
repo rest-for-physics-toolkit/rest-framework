@@ -108,24 +108,28 @@ void PeriodicPrint(SimulationManager* simulationManager) {
     }
 }
 
-static SimulationManager* gCurrentSimulationManager = nullptr;
+namespace {
+// Set by the CTRL-C handler, read at the start of each event: the handler only does async-signal-safe
+// work (a flag and the default action back, so a second CTRL-C ends the program at once)
+volatile std::sig_atomic_t gInterruptRequested = 0;
+bool gInterruptHandlerInstalled = false;
 
-void interruptSignalHandler(int sig) {
-    cout << "\nStopping Run! Program was manually stopped by user (CTRL+C)!" << endl;
-
-    if (gCurrentSimulationManager) {
-        gCurrentSimulationManager->StopSimulation();
-    }
+void InterruptSignalHandler(int signum) {
+    gInterruptRequested = 1;
+    std::signal(signum, SIG_DFL);
 }
+}  // namespace
 
 void SimulationManager::BeginOfRunAction() {
     if (G4Threading::IsMultithreadedApplication() && G4Threading::G4GetThreadId() != -1) {
         return;
     }
 
-    gCurrentSimulationManager = this;
-
-    std::signal(SIGINT, interruptSignalHandler);
+    // Once: the biasing stages are several runs, a CTRL-C in one of them must not be rearmed
+    if (!gInterruptHandlerInstalled) {
+        std::signal(SIGINT, InterruptSignalHandler);
+        gInterruptHandlerInstalled = true;
+    }
 
     // The start of the simulation: the biasing stages are several runs, the time limit is for all of them
     if (fTimeStartUnix == 0) fTimeStartUnix = chrono::steady_clock::now().time_since_epoch().count();
@@ -359,6 +363,12 @@ void OutputManager::BeginOfEventAction() {
     fBiasingKilledSecondaries.clear();
     fBiasingSequence = 0;
 
+    if (gInterruptRequested && !fSimulationManager->GetAbortFlag()) {
+        G4cout << "Stopping Run! Program was manually stopped by user (CTRL+C), a second CTRL+C ends it "
+                  "at once"
+               << G4endl;
+        fSimulationManager->StopSimulation();
+    }
     if (fSimulationManager->GetAbortFlag()) {
         G4RunManager::GetRunManager()->AbortRun(true);
     }

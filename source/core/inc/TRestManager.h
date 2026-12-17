@@ -82,7 +82,8 @@ class TRestManager : public TRestMetadata {
     /// processes the dataset; otherwise runs the event pipeline on the TRestRun (with nThreads > 1 the
     /// entries are split among threads, each one with its own copy of the manager, and the outputs are
     /// merged). With only plots nothing is done here. Throws for inconsistent combinations (e.g. a dataset
-    /// with a TRestRun, a pipeline without TRestRun, a missing input file).
+    /// with a TRestRun, a pipeline without TRestRun, a missing input file). When the event pipeline throws,
+    /// the output it opened (partial trees, no metadata) is removed, as the outputs of the threads.
     void Run();
 
     /// \brief Draws every TRestAnalysisPlot of the manager, in declaration order, with its inputFileName (a

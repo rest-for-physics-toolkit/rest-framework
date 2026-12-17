@@ -55,7 +55,8 @@ struct BiasingParticle {
 /// seeded per event (PrimaryGeneratorAction) and Geant4 seeding each event, a multithreaded run gives the
 /// same output whatever the number of threads. The run stops when nEvents
 /// are simulated, the requested entries are stored, the time limit is reached or on CTRL-C
-/// (StopSimulation).
+/// (StopSimulation; the handler only sets a flag, read at the start of the next event, and a second CTRL-C
+/// ends the program at once).
 ///
 /// Volume biasing (`biasingVolumes` of the metadata): Application runs a Geant4 run (BeamOn) per stage.
 /// During stage k (k < number of volumes) the worker threads store the particles entering volume k
@@ -114,9 +115,9 @@ class SimulationManager {
     /// \brief Whether the progress thread must end
     bool GetPeriodicPrintThreadEndFlag() const { return fPeriodicPrintThreadEndFlag; }
 
-    /// \brief Start of the run (master or serial thread only): CTRL-C handler, start time (at the first run
-    /// only, the time limit is for the whole simulation), events of the run, processed events to 0 and
-    /// progress thread
+    /// \brief Start of the run (master or serial thread only): CTRL-C handler and start time (both at the
+    /// first run only, the time limit is for the whole simulation), events of the run, processed events to 0
+    /// and progress thread
     void BeginOfRunAction();
     /// \brief End of the run (master or serial thread only): writes the events left, ends the progress
     /// thread and, in the first biasing stage (or without biasing), sets the number of events of the metadata
