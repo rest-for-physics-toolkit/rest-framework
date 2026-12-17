@@ -316,6 +316,9 @@ panels:
       - {text: "Entries {entries}", position: [0.1, 0.8]}
       - {text: "Mean {mean(ana_energy)|%.1f}", position: [0.1, 0.6]}
       - {text: "Tag {run.runTag}", position: [0.1, 0.4]}
+      - {text: "Typo {mean(ana_energi)}", position: [0.1, 0.3]}
+      - {text: "Integer {entries|%d}", position: [0.1, 0.2]}
+      - {text: "Percent {100*entries/allEntries|%.0f%%}", position: [0.1, 0.1]}
   - cuts: [high]
     labels:
       - {text: "Fraction {entries/allEntries|%.2f}", position: [0.1, 0.8]}
@@ -354,7 +357,10 @@ plots:
     ASSERT_NE(canvas, nullptr);
     std::vector<std::string> texts;
     CollectTexts(canvas, texts);
-    for (const std::string text : {"Entries 5", "Mean 30.0", "Tag Test", "Fraction 0.60"}) {
+    // An observable that is not a column: "?" with a warning (a jitted filter failed at the event loop and
+    // aborted every plot); a format that is not a conversion of a double (%d): the default; %% kept
+    for (const std::string text :
+         {"Entries 5", "Mean 30.0", "Tag Test", "Fraction 0.60", "Typo ?", "Integer 5", "Percent 100%"}) {
         EXPECT_NE(std::find(texts.begin(), texts.end(), text), texts.end()) << text;
     }
 }

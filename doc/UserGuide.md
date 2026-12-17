@@ -735,7 +735,7 @@ restManager --c libraries/track/examples/TrackLinePlots.yaml --i "R*_LINEAR.root
 Labels are texts with `{expression|format}`: `entries`, `allEntries` (global cuts only, e.g.
 `{entries/allEntries}`), `runLength` (hours), `exposureTime` (hours, the sum of the `exposureTime` of
 the runs: the real time simulations of cosmic rays represent), `meanRate` (Hz), `startTime`, `endTime`, `cuts`, `run.key`
-(e.g. `run.runTag`, `run.runInfo.meshVoltage`), `instance.key` (any metadata of the first file), `mean/sigma/min/max(observable)` and arithmetic of them. Histogram variables are observables
+(e.g. `run.runTag`, `run.runInfo.meshVoltage`), `instance.key` (any metadata of the first file), `mean/sigma/min/max(observable)` and arithmetic of them (a value that cannot be computed, e.g. an observable that does not exist, is written `?` with a warning). The format is a number of significant digits or a single printf conversion of a number (`%.1f`, `%.3e`, `%g`, with text around it and `%%`); another one (`%d`, `%s`) is replaced by the default with a warning. Histogram variables are observables
 or C++ expressions of them; vector observables fill one entry per element. Ranges accept units:
 
 ```yaml

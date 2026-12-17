@@ -28,7 +28,8 @@
 ///   (TRestDetectorReadout::GetChannelsInRange, e.g. the fibres of a TRestFibreReadout, in the plane
 ///   transverse to them) capture each photon with probability captureProbability(r), r the distance to the
 ///   channel; the photons of the hit are distributed among them with a multinomial (a photon is captured by
-///   one channel at most; the probabilities of the channels of a position must add up to 1 at most).
+///   one channel at most; the probabilities of the channels of a position must add up to 1 at most,
+///   checked at InitProcess around the centre of the channels and at each hit).
 ///   captureProbability includes the transport in the medium and the trapping of the channel towards its
 ///   photosensor (for a fibre read at both ends, each end is a channel with its own probability): a ROOT
 ///   formula of x = r in mm (e.g. a Gaussian light ball) or a graph or histogram of a ROOT file
@@ -147,6 +148,7 @@
 #include <regex>
 #include <set>
 #include <stdexcept>
+#include <string>
 
 #include "TF1.h"
 #include "TFile.h"
@@ -490,6 +492,8 @@ void TRestDetectorLightCollectionProcess::InitProcess() {
     // The stored metadata keeps the readout and medium used
     UpdateYAMLFromParams<TRestDetectorLightCollectionProcess>(fNode);
 
+    if (fModel == "localCapture") CheckCapturedProbability();
+
     // Seed 0: random seed. Otherwise re-seeded at each event in ProcessEvent
     fRandom.SetSeed(fSeed);
 
@@ -515,6 +519,63 @@ int TRestDetectorLightCollectionProcess::Detect(int photons) {
     if (photons <= 0) return 0;
     if (fQuantumEfficiency >= 1) return photons;
     return Binomial(fRandom, photons, fQuantumEfficiency);
+}
+
+double TRestDetectorLightCollectionProcess::GetCapturedProbability(const XYZVector& position) const {
+    double captured = 0;
+    for (const auto& channel : fReadout->GetChannelsInRange(position, fMaxDistance)) {
+        const double probability = GetCaptureProbability(channel.distance);
+        if (!(probability > 0)) continue;
+        if (!fWLS) {
+            captured += probability;
+            continue;
+        }
+        // As CaptureLocally: the halves of the paths reaching the photosensor of the channel
+        const auto paths = fReadout->GetGuidedLightPaths(channel.daqID, position);
+        captured += probability * std::min(1.0, paths.size() / 2.0);
+    }
+    return captured;
+}
+
+/// The worst case of the sum of the capture probabilities, checked before the event loop (it was only found
+/// by ProcessEvent, maybe after hours): 21 x 21 x 21 positions in a cube of side 4 maxDistance (at most the
+/// size of the channels) at the centre of the channels, where they are densest; for a regular grid of
+/// fibres it spans the periods of the grid near the maximum. ProcessEvent still checks every position.
+void TRestDetectorLightCollectionProcess::CheckCapturedProbability() const {
+    const auto [low, high] = fReadout->GetChannelsBoundingBox();
+    const XYZVector centre = 0.5 * (low + high), size = high - low;
+    if (!(std::isfinite(size.X()) && std::isfinite(size.Y()) && std::isfinite(size.Z()))) return;
+    const XYZVector half(std::min(size.X() / 2, 2 * fMaxDistance), std::min(size.Y() / 2, 2 * fMaxDistance),
+                         std::min(size.Z() / 2, 2 * fMaxDistance));
+    constexpr int kPoints = 21;
+    double worst = 0;
+    XYZVector worstPosition;
+    for (int i = 0; i < kPoints; i++) {
+        for (int j = 0; j < kPoints; j++) {
+            for (int k = 0; k < kPoints; k++) {
+                const XYZVector fraction(2.0 * i / (kPoints - 1) - 1, 2.0 * j / (kPoints - 1) - 1,
+                                         2.0 * k / (kPoints - 1) - 1);
+                const XYZVector position(centre.X() + fraction.X() * half.X(),
+                                         centre.Y() + fraction.Y() * half.Y(),
+                                         centre.Z() + fraction.Z() * half.Z());
+                const double captured = GetCapturedProbability(position);
+                if (captured > worst) {
+                    worst = captured;
+                    worstPosition = position;
+                }
+            }
+        }
+    }
+    if (worst > 1 + 1e-9) {
+        const std::string at = "(" + std::to_string(worstPosition.X()) + ", " +
+                               std::to_string(worstPosition.Y()) + ", " + std::to_string(worstPosition.Z()) +
+                               ") mm";
+        throw std::runtime_error("TRestDetectorLightCollectionProcess '" + fName +
+                                 "': the capture probabilities of the channels around " + at + " add up to " +
+                                 std::to_string(worst) +
+                                 ", more than 1 (captureProbability too large for the distance between "
+                                 "channels)");
+    }
 }
 
 void TRestDetectorLightCollectionProcess::CaptureLocally(const XYZVector& position, int photons, double time,

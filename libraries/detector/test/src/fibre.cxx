@@ -450,10 +450,11 @@ TEST(DetectorLightCollectionProcess, LocalCaptureByTheFibres) {
     AnalysisTree analysis;
     auto process = MakeProcess<TRestDetectorLightCollectionProcess>(
         detector, analysis, "lightCollection",
-        "{model: localCapture, captureProbability: \"0.2+0*x\", maxDistance: 15mm, seed: 5, "
+        "{model: localCapture, captureProbability: \"0.15+0*x\", maxDistance: 15mm, seed: 5, "
         "observables: [NPhotoelectrons, NHitsWithoutChannel]}");
 
-    // 1000 photons on the fibre 7: the fibres 7, 35 and 36 capture 200 each on average
+    // 1000 photons on the fibre 7: the fibres 7, 35 and 36 capture 150 each on average (0.15: at most 6
+    // fibres within 15 mm of a position, 0.9 in all)
     TRestDetectorHitsEvent photons;
     photons.AddHit(0, 0, 30, 1000, 2);
     photons.AddHit(60, 0, 30, 1000, 2);  // no fibre in range
@@ -464,7 +465,7 @@ TEST(DetectorLightCollectionProcess, LocalCaptureByTheFibres) {
     const double total = analysis.Get<double>("lightCollection_NPhotoelectrons");
     ASSERT_EQ(collected.GetNumberOfHits(), static_cast<size_t>(total));
     EXPECT_NEAR(collected.GetTotalEnergy(), total, 1e-6);
-    EXPECT_NEAR(total, 600, 5 * std::sqrt(600.));
+    EXPECT_NEAR(total, 450, 5 * std::sqrt(450.));
     // The photoelectrons of the hit (one binomial) shared among the channels with their probabilities
     std::map<int, int> perChannel;
     for (size_t n = 0; n < collected.GetNumberOfHits(); n++) {
@@ -475,15 +476,19 @@ TEST(DetectorLightCollectionProcess, LocalCaptureByTheFibres) {
     std::set<int> channels;
     for (const auto& [channel, count] : perChannel) {
         channels.insert(channel);
-        EXPECT_NEAR(count, 200, 5 * std::sqrt(1000 * 0.2 * 0.8)) << channel;
+        EXPECT_NEAR(count, 150, 5 * std::sqrt(1000 * 0.15 * 0.85)) << channel;
     }
     EXPECT_EQ(channels, std::set<int>({7, 35, 36}));
 
-    // Probabilities adding up to more than 1 around a position
-    auto tooLarge = MakeProcess<TRestDetectorLightCollectionProcess>(
-        detector, analysis, "lightCollection", "{captureProbability: \"0.5+0*x\", maxDistance: 15mm}");
-    TRestDetectorHitsEvent output;
-    EXPECT_THROW(tooLarge->ProcessEvent(photons, output), std::runtime_error);
+    // Probabilities adding up to more than 1 around a position: found by InitProcess (was by ProcessEvent),
+    // also when it is only reached between the fibres (0.2: 1.2 with 4 + 2 fibres within 15 mm)
+    for (const std::string capture : {"0.5", "0.2"}) {
+        EXPECT_THROW(MakeProcess<TRestDetectorLightCollectionProcess>(
+                         detector, analysis, "lightCollection",
+                         "{captureProbability: \"" + capture + "+0*x\", maxDistance: 15mm}"),
+                     std::runtime_error)
+            << capture;
+    }
 
     // WLS fibres: the fibre 7 (read at y = +50) captures the photons; half of them travel 50 mm along it
     // to its read end, exp(-50 / 100) of them arrive, 0.5 us later; the other half go to the other end,
@@ -496,7 +501,7 @@ TEST(DetectorLightCollectionProcess, LocalCaptureByTheFibres) {
                                    "  wls: {attenuationLength: 100 mm, lightSpeed: 100 mm/us}\n");
     auto guided = MakeProcess<TRestDetectorLightCollectionProcess>(
         withFibres, analysis, "lightCollection",
-        "{captureProbability: \"1+0*x\", maxDistance: 5mm, wlsMedium: Y11, seed: 5}");
+        "{captureProbability: \"1+0*x\", maxDistance: 4mm, wlsMedium: Y11, seed: 5}");
     TRestDetectorHitsEvent onFibre, guidedOutput;
     onFibre.AddHit(0, 0, 30, 10000, 2);
     ASSERT_TRUE(guided->ProcessEvent(onFibre, guidedOutput));
@@ -516,7 +521,7 @@ TEST(DetectorLightCollectionProcess, LocalCaptureByTheFibres) {
                                  "endReflectivity: 0.5}\n");
     auto reflecting = MakeProcess<TRestDetectorLightCollectionProcess>(
         mirrored, analysis, "lightCollection",
-        "{captureProbability: \"1+0*x\", maxDistance: 5mm, wlsMedium: Y11, seed: 5}");
+        "{captureProbability: \"1+0*x\", maxDistance: 4mm, wlsMedium: Y11, seed: 5}");
     TRestDetectorHitsEvent reflectedOutput;
     ASSERT_TRUE(reflecting->ProcessEvent(onFibre, reflectedOutput));
     int direct = 0, reflected = 0;
@@ -533,7 +538,7 @@ TEST(DetectorLightCollectionProcess, LocalCaptureByTheFibres) {
         withFibres, analysis, "lightCollection", "{model: attenuation, medium: LS, wlsMedium: Y11}"));
     EXPECT_ANY_THROW(MakeProcess<TRestDetectorLightCollectionProcess>(
         withFibres, analysis, "lightCollection",
-        "{captureProbability: \"1+0*x\", maxDistance: 5mm, wlsMedium: LS}"));
+        "{captureProbability: \"1+0*x\", maxDistance: 4mm, wlsMedium: LS}"));
 
     // Wrong configurations
     EXPECT_ANY_THROW(TRestDetectorLightCollectionProcess("c", YAML::Load("{model: unknown}")));
@@ -616,9 +621,9 @@ TEST(DetectorLightCollectionProcess, AttenuationToTheReadout) {
         "c", YAML::Load("{model: attenuation, collectionEfficiency: 1.5}")));
     // In localCapture the losses are part of captureProbability
     EXPECT_ANY_THROW(TRestDetectorLightCollectionProcess(
-        "c", YAML::Load("{captureProbability: \"1\", maxDistance: 5mm, collectionEfficiency: 0.5}")));
+        "c", YAML::Load("{captureProbability: \"1\", maxDistance: 4mm, collectionEfficiency: 0.5}")));
     EXPECT_ANY_THROW(TRestDetectorLightCollectionProcess(
-        "c", YAML::Load("{captureProbability: \"1\", maxDistance: 5mm, collectionProbability: \"0.5\"}")));
+        "c", YAML::Load("{captureProbability: \"1\", maxDistance: 4mm, collectionProbability: \"0.5\"}")));
     // collectionProbability includes the losses; a formula must be valid
     EXPECT_ANY_THROW(TRestDetectorLightCollectionProcess(
         "c", YAML::Load("{model: attenuation, collectionEfficiency: 0.5, collectionProbability: \"0.5\"}")));
@@ -697,7 +702,7 @@ TEST(DetectorLightCollectionProcess, ChannelResponses) {
         "collectionProbability: \"0.1\"}]}"));
     // Not in localCapture; each entry with volume and collectionProbability only, a valid expression
     EXPECT_ANY_THROW(TRestDetectorLightCollectionProcess(
-        "c", YAML::Load("{captureProbability: \"1\", maxDistance: 5mm, channelResponses: [{volume: a, "
+        "c", YAML::Load("{captureProbability: \"1\", maxDistance: 4mm, channelResponses: [{volume: a, "
                         "collectionProbability: \"0.1\"}]}")));
     EXPECT_ANY_THROW(TRestDetectorLightCollectionProcess(
         "c", YAML::Load("{model: attenuation, channelResponses: [{volume: a}]}")));
@@ -712,10 +717,10 @@ TEST(DetectorLightCollectionProcess, ChannelResponses) {
 TEST(DetectorLightCollectionProcess, QuantumEfficiency) {
     auto detector = MakeDetector();
     AnalysisTree analysis;
-    // On the fibre 7 only (maxDistance 5 mm), all the photons captured: Binomial(10000, 0.4) photoelectrons
+    // On the fibre 7 only (maxDistance 4 mm), all the photons captured: Binomial(10000, 0.4) photoelectrons
     auto process = MakeProcess<TRestDetectorLightCollectionProcess>(
         detector, analysis, "lightCollection",
-        "{captureProbability: \"1+0*x\", maxDistance: 5mm, quantumEfficiency: 0.4, seed: 9, "
+        "{captureProbability: \"1+0*x\", maxDistance: 4mm, quantumEfficiency: 0.4, seed: 9, "
         "observables: [NPhotoelectrons]}");
 
     TRestDetectorHitsEvent photons;
@@ -731,7 +736,7 @@ TEST(DetectorLightCollectionProcess, QuantumEfficiency) {
     for (const auto& [n, p] : std::vector<std::pair<int, double>>{{20, 0.4}, {100, 0.3}, {50, 0.9}}) {
         auto efficiency = MakeProcess<TRestDetectorLightCollectionProcess>(
             detector, analysis, "lightCollection",
-            "{captureProbability: \"1+0*x\", maxDistance: 5mm, quantumEfficiency: " + std::to_string(p) +
+            "{captureProbability: \"1+0*x\", maxDistance: 4mm, quantumEfficiency: " + std::to_string(p) +
                 ", seed: 4}");
         TRestDetectorHitsEvent few;
         few.AddHit(0, 0, 30, n, 1);
@@ -753,12 +758,12 @@ TEST(DetectorLightCollectionProcess, QuantumEfficiency) {
 
     auto blind = MakeProcess<TRestDetectorLightCollectionProcess>(
         detector, analysis, "lightCollection",
-        "{captureProbability: \"1+0*x\", maxDistance: 5mm, quantumEfficiency: 0}");
+        "{captureProbability: \"1+0*x\", maxDistance: 4mm, quantumEfficiency: 0}");
     TRestDetectorHitsEvent none;
     EXPECT_FALSE(blind->ProcessEvent(photons, none));
 
     EXPECT_ANY_THROW(TRestDetectorLightCollectionProcess(
-        "c", YAML::Load("{captureProbability: \"1\", maxDistance: 5mm, quantumEfficiency: 1.5}")));
+        "c", YAML::Load("{captureProbability: \"1\", maxDistance: 4mm, quantumEfficiency: 1.5}")));
 }
 
 TEST(DetectorLightProcesses, FromEnergyToHitsOfTheFibres) {
@@ -768,7 +773,7 @@ TEST(DetectorLightProcesses, FromEnergyToHitsOfTheFibres) {
         MakeProcess<TRestDetectorScintillationProcess>(detector, analysis, "scintillation", "{seed: 3}");
     auto collection = MakeProcess<TRestDetectorLightCollectionProcess>(
         detector, analysis, "lightCollection",
-        "{captureProbability: \"0.2+0*x\", maxDistance: 15mm, quantumEfficiency: 0.5, seed: 3}");
+        "{captureProbability: \"0.15+0*x\", maxDistance: 15mm, quantumEfficiency: 0.5, seed: 3}");
     // Generic processes: no medium and no drift
     auto hitsToSignal =
         MakeProcess<TRestDetectorHitsToSignalProcess>(detector, analysis, "hitsToSignal", "{}");
@@ -819,7 +824,7 @@ TEST(DetectorLightProcesses, FromEnergyToHitsOfTheFibres) {
         MakeProcess<TRestDetectorScintillationProcess>(withFibres, analysis, "scintillation", "{}"));
     EXPECT_NO_THROW(MakeProcess<TRestDetectorLightCollectionProcess>(
         withFibres, analysis, "lightCollection",
-        "{captureProbability: \"0.2+0*x\", maxDistance: 15mm, wlsMedium: Y11}"));
+        "{captureProbability: \"0.15+0*x\", maxDistance: 15mm, wlsMedium: Y11}"));
     // Two media with light: the name is needed
     auto twoScintillators = MakeDetector("{lightYield: 100}",
                                          "other:\n"
@@ -839,8 +844,8 @@ TEST(DetectorLightCollectionProcess, PhotoelectronTimesPerParticle) {
         "{lightYield: 100, scintillation: [{components: [{decayTime: 10 ns}]},"
         "{particles: [alpha], components: [{decayTime: 100 ns}]}]}");
     AnalysisTree analysis;
-    // Every photon on a fibre within 5 mm reaches its SiPM and gives a photoelectron
-    const std::string capture = "captureProbability: \"1+0*x\", maxDistance: 5mm";
+    // Every photon on a fibre within 4 mm reaches its SiPM and gives a photoelectron
+    const std::string capture = "captureProbability: \"1+0*x\", maxDistance: 4mm";
     auto process = MakeProcess<TRestDetectorLightCollectionProcess>(
         detector, analysis, "lightCollection",
         "{" + capture + ", seed: 4, observables: [NPhotoelectrons, NHitsWithoutChannel]}");

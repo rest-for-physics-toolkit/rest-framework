@@ -34,7 +34,8 @@
 /// `panels`: list of panels, with textSize (0.05), precision (significant digits, 3), cuts (TRestCut
 /// names, besides the global ones), enabled (true) and `labels`: list of text and position ([x, y] in
 /// pad coordinates). In the text, each {expression|format} is replaced by its value; the format is
-/// optional, printf style (%.2f) or a number of significant digits. In the expression:
+/// optional, printf style (a single conversion of a number: %.2f, %e, %g, %a, with text around it) or a
+/// number of significant digits; another format (%d, %s) is ignored with a warning. In the expression:
 /// * entries, allEntries (with the global cuts only, e.g. {entries/allEntries} is the fraction of the
 ///   events that pass the cuts of the panel), runLength (hours, from the start and end time of each run,
 ///   not affected by the cuts; without them, from the first and last timeSeconds), exposureTime (hours,
@@ -44,7 +45,8 @@
 /// * run.key (TRestRunInfo of the first run, e.g. run.runTag, and its runInfo, e.g. run.runInfo.meshVoltage)
 ///   and instance.key... (any metadata of the first file, e.g. medium.charge.driftField);
 /// * mean(obs), sigma(obs), min(obs), max(obs): of an observable with the cuts of the panel (only its
-///   finite values: NaN, e.g. a line observable not defined, are ignored);
+///   finite values: NaN, e.g. a line observable not defined, are ignored); an observable that is not a
+///   column or not a number gives a warning and is written as ?;
 /// * any arithmetic of them (TFormula), e.g. {entries/runLength|%.1f}.
 /// A single reference to a text (e.g. run.runTag, run.runInfo.meshVoltage: 300 V) is written as it is.
 ///
@@ -214,6 +216,16 @@ const std::string kReferencePattern = R"([A-Za-z_]\w*(?:\.[A-Za-z_]\w*)*)";
 const std::regex kReference(kReferencePattern);
 /// Statistic of an observable, e.g. mean(trackLineAnalysis_Angle)
 const std::regex kStatistic(R"((mean|sigma|min|max)\s*\(\s*([A-Za-z_]\w*)\s*\))");
+/// printf format of a single floating point conversion (flags, width, precision), with text around it
+/// (%% for a percent sign): any other conversion (%s, %d, two of them) is undefined behaviour with a double
+const std::regex kDoubleFormat(R"((?:[^%]|%%)*%[-+ #0]*\d*(?:\.\d*)?[eEfFgGaA](?:[^%]|%%)*)");
+/// Column types of the statistics (Mean, StdDev, Min, Max of a scalar number)
+const std::set<std::string> kScalarTypes = {"double",  "Double_t",  "float",          "Float_t",
+                                            "int",     "Int_t",     "unsigned int",   "UInt_t",
+                                            "long",    "Long_t",    "Long64_t",       "unsigned long",
+                                            "ULong_t", "ULong64_t", "long long",      "unsigned long long",
+                                            "short",   "Short_t",   "unsigned short", "UShort_t",
+                                            "bool",    "Bool_t",    "char",           "Char_t"};
 
 /// Number, name of the map or default (with a warning)
 int ParseStyle(const std::string& value, const std::map<std::string, int>& names, int defaultValue) {
@@ -340,8 +352,16 @@ class Evaluator {
 
     std::string Format(double value, const std::string& format) const {
         char buffer[128];
-        if (format.find('%') != std::string::npos) {
+        const bool printfFormat = format.find('%') != std::string::npos;
+        if (printfFormat && std::regex_match(format, kDoubleFormat)) {
             std::snprintf(buffer, sizeof(buffer), format.c_str(), value);
+        } else if (printfFormat) {
+            // Taken from the YAML: only a conversion of a double is safe
+            RESTWarning << "TRestAnalysisPlot: format " << format
+                        << " is not a single conversion of a number (%e, %f, %g or %a with flags, width "
+                           "and precision), the default used"
+                        << RESTendl;
+            std::snprintf(buffer, sizeof(buffer), "%.*g", precision, value);
         } else if (format.empty() && value == std::round(value) && std::abs(value) < 1e15) {
             // Integers (e.g. entries) without exponent
             std::snprintf(buffer, sizeof(buffer), "%.0f", value);
@@ -349,7 +369,8 @@ class Evaluator {
             int digits = precision;
             if (!format.empty()) {
                 if (TRestTools::isANumber(format)) {
-                    digits = std::stoi(format);
+                    // Significant digits of a double: 1 to 17 (more than two characters: 17)
+                    digits = format.size() > 2 ? 17 : std::clamp(std::stoi(format), 1, 17);
                 } else {
                     RESTWarning << "TRestAnalysisPlot: unknown format " << format << RESTendl;
                 }
@@ -665,6 +686,15 @@ void TRestAnalysisPlot::DrawFrame(const TRestDataSet& dataSet,
                 const std::string column = (*it)[2].str();
                 const std::string key = function + "(" + column + ")";
                 if (results.statistics.count(key)) continue;
+                // Checked before booking: a jitted filter fails at the event loop, for every plot
+                if (!node.HasColumn(column) || !kScalarTypes.count(node.GetColumnType(column))) {
+                    RESTWarning << "TRestAnalysisPlot: " << key << ": "
+                                << (node.HasColumn(column)
+                                        ? "the column is not a number (" + node.GetColumnType(column) + ")"
+                                        : std::string("no such column"))
+                                << ", not computed" << RESTendl;
+                    continue;
+                }
                 try {
                     // Only the defined values (e.g. the line observables are NaN when not defined)
                     auto finite = node.Filter("std::isfinite(" + column + ")");

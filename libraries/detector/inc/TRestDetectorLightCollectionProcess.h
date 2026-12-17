@@ -84,6 +84,13 @@ class TRestDetectorLightCollectionProcess : public TRestEventProcess {
     void AddPhotoelectrons(const ROOT::Math::XYZVector& position, int photoelectrons, double time,
                            int particleID, TRestDetectorHitsEvent& output);
 
+    /// \brief Probability that a photon at `position` is captured by a channel in range (localCapture): the
+    /// sum of captureProbability of the channels, with wlsMedium the halves of the paths reaching each one.
+    double GetCapturedProbability(const ROOT::Math::XYZVector& position) const;
+    /// \brief Throws if the captured probability exceeds 1 at a sample of positions around the centre of the
+    /// channels (localCapture), before the event loop.
+    void CheckCapturedProbability() const;
+
     /// \brief The photoelectrons of the photons of a hit captured by the channels in range (localCapture),
     /// with the particle of the hit.
     void CaptureLocally(const ROOT::Math::XYZVector& position, int photons, double time, int particleID,

@@ -7,6 +7,12 @@ requests.
 
 ## Unreleased
 
+- Checks before the event loop: TRestDetectorLightCollectionProcess (localCapture) checks at InitProcess that
+  the capture probabilities of the channels around a position add up to 1 at most (sampled around the centre
+  of the channels; it was only found at a hit, maybe after hours). TRestAnalysisPlot: a `mean/sigma/min/max`
+  of an observable that is not a column or not a number is written `?` with a warning (the jitted filter
+  failed at the event loop and aborted every plot); a label format that is not a single conversion of a
+  number (`%d`, `%s`, undefined behaviour with a double) is replaced by the default with a warning.
 - Configuration errors that were accepted silently now throw: common noise reduction blocks (mode other than
   0 or 1, centerWidth out of [0, 100], minSignalsRequired < 1, invalid baselineRange; a warning if no signal
   was corrected in a run), inverted channel ranges of TRestRawSignalChannelSelectionProcess (an inverted keep
