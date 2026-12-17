@@ -437,7 +437,7 @@ Examples: `libraries/detector/examples/DataSetCalibration.yaml`, `examples/DataS
 | `femclient -c config.yml` (CLI11) | `femclient config.yaml` (also `-c`; `-e`, `--read-only`, `--tcm`, `--set`) |
 | `run:` rawDataPath, experiment, tag, type, Info | TRestRun: mainDataPath, experimentName, runTag, runType, runInfo, outputFileName |
 | `run:` electronics, FEM, TCM, nEvents, time, maxFileSize, updateRate | TRestRawDAQMetadata (a new class: legacy `TRestRawDAQMetadata` is not migrated) |
-| Run number: largest RunNNNNN + 1 | `runNumber: auto`, one per `fopen` |
+| Run number: largest RunNNNNN + 1, files from `_001` | `runNumber: incremental` (or `auto`, a counter in `$REST_HOME/.rest/runNumber`), one per `fopen`; subruns from 1 |
 | Tree `SignalEvent` and TObjString configuration | REST run file: tree `TRestRawSignalEvent` written as `TRestRawDAQSignalEvent` (FEM IDs, counters, timestamps) |
 | `EventDisplay.C`, `DrawPulses.C`, `AnalyzePulses.C` | `TRestDAQViewer` (`REST_DAQViewer`), `TRestRawPulsesViewer` (`REST_Raw_PulsesViewer`), `TRestRawSignalAnalysisProcess` |
 

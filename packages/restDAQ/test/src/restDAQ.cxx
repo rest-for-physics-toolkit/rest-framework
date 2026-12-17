@@ -120,19 +120,47 @@ TEST(RunConfig, RunAndDAQFromTheConfiguration) {
     EXPECT_EQ(output.rfind(std::string(TESTS_WORK_DIR) + "/data/Run00007_DUMMY_Test_background_", 0), 0u)
         << output;
 
-    // runNumber auto: a new number in each run
+    // runNumber auto: a new number in each run; the subruns from 1
     RunConfig automatic(WriteConfig("  runNumber: auto\n"), {});
     automatic.NewRun();
     const int first = automatic.run->GetRunNumber();
+    EXPECT_EQ(automatic.run->GetSubRunNumber(), 1);
     automatic.NewRun();
     EXPECT_EQ(automatic.run->GetRunNumber(), first + 1);
+
+    // runNumber incremental: the largest run number of the output files in the data directory + 1
+    const fs::path data = fs::path(TESTS_WORK_DIR) / "incremental";
+    fs::remove_all(data);
+    fs::create_directories(data);
+    const std::string pattern = (data / "Run[runNumber]_[runTag]_[subRunNumber].root").string();
+    const std::string incrementalKeys = "  runNumber: incremental\n  outputFileName: \"" + pattern + "\"\n";
+    RunConfig incremental(WriteConfig(incrementalKeys), {});
+    EXPECT_EQ(incremental.GetLastRunNumber(), -1);
+    incremental.NewRun();
+    EXPECT_EQ(incremental.run->GetRunNumber(), 0);
+    for (const std::string name : {"Run00007_DUMMY_001.root", "Run00012_DUMMY_002.root", "Run00099_other.txt",
+                                   "Other00500_DUMMY_001.root"}) {
+        std::ofstream(data / name) << "";
+    }
+    incremental.NewRun();
+    EXPECT_EQ(incremental.run->GetRunNumber(), 13);
+    EXPECT_EQ(incremental.run->GetSubRunNumber(), 1);
+    // The outputFileName given is a pattern resolved in each run and subrun (it was resolved once, when read)
+    EXPECT_EQ(incremental.GetOutputPattern(), pattern);
+    EXPECT_EQ(fs::path(incremental.GetOutputFileName()).filename(), "Run00013_DUMMY_001.root");
+    incremental.run->SetSubRunNumber(2);
+    EXPECT_EQ(fs::path(incremental.GetOutputFileName()).filename(), "Run00013_DUMMY_002.root");
 
     // Only the TCM
     RunConfig tcm(WriteConfig(""), {}, true);
     EXPECT_EQ(tcm.electronics, "TCM");
     EXPECT_EQ(tcm.run, nullptr);
 
-    // Errors: unknown key of the run, no configuration file
+    // Errors: unknown key of the run, no configuration file, a subrun (numbered by restDAQ), incremental
+    // without [runNumber] in the file name
     EXPECT_THROW(RunConfig(WriteConfig("  unknownKey: 1\n"), {}), std::exception);
+    EXPECT_THROW(RunConfig(WriteConfig("  subRunNumber: 0\n"), {}), std::exception);
+    const std::string inDirectory = "  runNumber: incremental\n  outputFileName: \"[runNumber]/file.root\"\n";
+    EXPECT_THROW(RunConfig(WriteConfig(inDirectory), {}), std::exception);
     EXPECT_THROW(RunConfig(std::string(TESTS_WORK_DIR) + "/missing.yaml", {}), std::exception);
 }

@@ -50,9 +50,12 @@ class RunConfig {
     /// them in the configuration file
     void UpdateInfo();
 
-    /// \brief A new run (`fopen`): a new run number if the configuration has `runNumber: auto`, subrun of
-    /// the configuration
+    /// \brief A new run (`fopen`): a new run number if the configuration has `runNumber: auto` (counter of
+    /// $REST_HOME/.rest/runNumber) or `runNumber: incremental` (GetLastRunNumber + 1), subrun 1
     void NewRun();
+    /// \brief The largest run number of the output files in the data directory (the files matching the
+    /// file name of outputFileName), -1 if none
+    int GetLastRunNumber() const;
     /// \brief Name of the output file of the current run and subrun (outputFileName of the TRestRun)
     std::string GetOutputFileName() const;
     /// \brief outputFileName of the configuration, with its [parameters] and without mainDataPath
@@ -69,7 +72,10 @@ class RunConfig {
     std::string runSection;
     /// runNumber: auto, a new number in each run
     bool autoRunNumber = false;
+    /// runNumber: incremental, the last run number of the data directory + 1 in each run
+    bool incrementalRunNumber = false;
     /// outputFileName of the configuration, with its [parameters]
     std::string outputPattern;
-    int firstSubRun = 0;
+    /// The first subrun (file) of each run
+    static constexpr int kFirstSubRun = 1;
 };

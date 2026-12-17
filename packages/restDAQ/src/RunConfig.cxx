@@ -3,8 +3,11 @@
 // readline.h uses FILE without including stdio.h (needed on macOS)
 #include <readline/readline.h>
 
+#include <algorithm>
 #include <cstdio>
+#include <filesystem>
 #include <iostream>
+#include <regex>
 #include <stdexcept>
 #include <utility>
 #include <vector>
@@ -17,6 +20,25 @@ namespace {
 /// Output file name when the configuration does not give one
 const std::string kDefaultOutputFileName =
     "Run[runNumber]_[runTag]_[experimentName]_[runType]_[subRunNumber].root";
+
+/// The file names of an output pattern (its file name part): [runNumber] captured, any other [parameter]
+/// any text, the rest literal
+std::regex FileNameRegex(const std::string& pattern) {
+    std::string expression;
+    for (size_t i = 0; i < pattern.size(); i++) {
+        if (pattern[i] == '[') {
+            const size_t end = pattern.find(']', i);
+            if (end != std::string::npos) {
+                expression += pattern.substr(i + 1, end - i - 1) == "runNumber" ? "(\\d+)" : ".*";
+                i = end;
+                continue;
+            }
+        }
+        if (std::string("\\^$.|?*+()[]{}").find(pattern[i]) != std::string::npos) expression += '\\';
+        expression += pattern[i];
+    }
+    return std::regex(expression);
+}
 }  // namespace
 
 RunConfig::RunConfig(const std::string& fN, const std::map<std::string, std::string>& parameters, bool tcm)
@@ -41,19 +63,38 @@ RunConfig::RunConfig(const std::string& fN, const std::map<std::string, std::str
     const auto runNode = TRestYAMLUtils::GetMetadataClass(config, "TRestRun");
     if (!runNode.second) throw std::runtime_error("no section of class TRestRun in " + fileName);
     runSection = runNode.first;
-    // runNumber: auto takes a new number in each run (NewRun), not when the configuration is read
+    // runNumber auto or incremental takes a new number in each run (NewRun), not when the configuration is
+    // read
     YAML::Node runConfig = YAML::Clone(runNode.second);
-    autoRunNumber = runConfig["runNumber"] && runConfig["runNumber"].IsScalar() &&
-                    runConfig["runNumber"].Scalar() == "auto";
-    if (autoRunNumber) runConfig.remove("runNumber");
+    const std::string runNumber = runConfig["runNumber"] && runConfig["runNumber"].IsScalar()
+                                      ? runConfig["runNumber"].Scalar()
+                                      : std::string();
+    autoRunNumber = runNumber == "auto";
+    incrementalRunNumber = runNumber == "incremental";
+    if (autoRunNumber || incrementalRunNumber) runConfig.remove("runNumber");
+    // The subruns (files of a run) are numbered by restDAQ from 1
+    if (runConfig["subRunNumber"]) {
+        throw std::runtime_error("subRunNumber given in the TRestRun of " + fileName +
+                                 ": restDAQ numbers the subruns of each run from 1");
+    }
+    // The pattern as written: TRestRun resolves its outputFileName when it reads it (with the run and subrun
+    // of that moment, the same name for every run and subrun)
+    if (runConfig["outputFileName"] && runConfig["outputFileName"].IsScalar())
+        outputPattern = runConfig["outputFileName"].Scalar();
     run = std::make_unique<TRestRun>(runSection, runConfig);
     run->CheckConfig();
     TRestYAMLUtils::CheckParametersUsed();
 
-    outputPattern = run->GetOutputFileName();
     if (outputPattern.empty() || outputPattern == "/dev/null" || outputPattern == "Null")
         outputPattern = kDefaultOutputFileName;
-    firstSubRun = run->GetSubRunNumber();
+    if (incrementalRunNumber) {
+        const auto slash = outputPattern.rfind('/');
+        if (outputPattern.find("[runNumber]", slash == std::string::npos ? 0 : slash) == std::string::npos)
+            throw std::runtime_error(
+                "runNumber: incremental needs [runNumber] in the file name of the "
+                "outputFileName (" +
+                outputPattern + ")");
+    }
 
     electronics = daq->fElectronics;
     if (electronics != "ARC" && electronics != "FEMINOS" && electronics != "DCC")
@@ -82,7 +123,27 @@ void RunConfig::SetVerboseLevel(const std::string& vFlag) {
 
 void RunConfig::NewRun() {
     if (autoRunNumber) run->SetRunNumber(TRestTools::GetRunNumberAuto());
-    run->SetSubRunNumber(firstSubRun);
+    if (incrementalRunNumber) run->SetRunNumber(GetLastRunNumber() + 1);
+    run->SetSubRunNumber(kFirstSubRun);
+}
+
+int RunConfig::GetLastRunNumber() const {
+    // The directory of the output files (mainDataPath and the directory of outputFileName)
+    std::filesystem::path directory = std::filesystem::path(GetOutputFileName()).parent_path();
+    if (directory.empty()) directory = ".";
+    const std::regex fileNames = FileNameRegex(std::filesystem::path(outputPattern).filename().string());
+    int last = -1;
+    std::error_code error;
+    // A directory not found: no run yet (fopen checks the mainDataPath)
+    for (const auto& entry : std::filesystem::directory_iterator(directory, error)) {
+        if (!entry.is_regular_file()) continue;
+        const std::string name = entry.path().filename().string();
+        std::smatch match;
+        // At most 9 digits (an int)
+        if (std::regex_match(name, match, fileNames) && match[1].length() <= 9)
+            last = std::max(last, std::stoi(match[1].str()));
+    }
+    return last;
 }
 
 std::string RunConfig::GetOutputFileName() const {

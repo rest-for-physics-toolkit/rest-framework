@@ -49,8 +49,12 @@ The commands are those of `mclient` (sent to the active FEMs) plus:
 ## Configuration
 
 See `examples/restDAQ.yaml`: a TRestRawDAQMetadata (electronics, FEMs, limits of the run, Prometheus address)
-and a TRestRun (`runNumber: auto`, a new number in each `fopen`; tags; `runInfo`; `mainDataPath`;
-`outputFileName`). When a file reaches `maxFileSize` the next subrun is opened.
+and a TRestRun (run number, tags, `runInfo`, `mainDataPath`, `outputFileName`). A new run number in each
+`fopen` with `runNumber: auto` (a counter in `$REST_HOME/.rest/runNumber`, shared by all the data directories)
+or `runNumber: incremental` (the largest run number of the files in the data directory + 1, as FEMDAQ; the
+files are those matching the file name of `outputFileName`, which must have `[runNumber]`; 0 in an empty
+directory). The subruns (files) of each run are numbered from 1: when a file reaches `maxFileSize` the next
+subrun is opened. `subRunNumber` is not a key of the configuration (an error).
 
 ## Output
 
@@ -60,10 +64,11 @@ signals plus, for each FEM, its id, event counter, timestamp (10 ns ticks) and n
 restManager, the browser and the macros. The TRestRun (with the code that wrote the file: `codeVersion`, `codeCommit`, `codeClean`) and the
 TRestRawDAQMetadata are stored as metadata.
 
-The files are saved every 1000 events (or 60 s), so they can be followed while they are taken with the event
-display of the connectors library: `restRoot` and `REST_DAQViewer("analysis.yaml", "file.root")`
-(TRestDAQViewer), with the readouts and the pulse parameters of a rest-for-physics-toolkit configuration
-(template: `libraries/connectors/examples/DAQViewer.yaml`). The signals of each event, a pad per ASIC:
+The trees are saved when a file is opened (empty) and then every 1000 events (or 60 s), so the files can be
+followed while they are taken with the event display of the connectors library: `restRoot` and
+`REST_DAQViewer("analysis.yaml", "file.root")` (TRestDAQViewer), with the readouts and the pulse parameters
+of a rest-for-physics-toolkit configuration (template: `libraries/connectors/examples/DAQViewer.yaml`). The
+signals of each event, a pad per ASIC:
 `REST_Raw_PulsesViewer("file.root")` (TRestRawPulsesViewer, raw library).
 
 ## Architecture

@@ -145,8 +145,8 @@ class TRestDAQMonitor {
     static bool ParseRunSubrun(const std::string& fileName, int& run, int& subrun);
     /// \brief Next file of a run among the names of a directory: the next subrun of the run
     /// (`Run<run>_..._<subrun + 1>.root`) or, if there is none, the first subrun of the run `run + offset`
-    /// (`Run<run + offset>_..._000.root`). With offset 0 the next subrun is not looked for (the current run
-    /// from its first subrun).
+    /// (`Run<run + offset>_..._<subrun>.root` with the lowest subrun: 001 for restDAQ, 000 for files of older
+    /// versions). With offset 0 the next subrun is not looked for (the current run from its first subrun).
     static NextFile FindNextFile(const std::vector<std::string>& fileNames, int run, int subrun, int offset);
 
    private:

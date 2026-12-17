@@ -159,6 +159,11 @@ void FEMDAQ::OpenRootFile() {
     run.fOutputFile->SetCompressionLevel(1);
     run.RegisterEvent<TRestRawDAQSignalEvent>(kEventTree, sEvent);
     run.fOutputEventTrees[kEventTree]->SetAutoFlush(-30000000);  // 30 MB
+    // The trees on disk now, empty: a viewer opening a new run or subrun finds them before the first
+    // AutoSave of FillTree (up to 1000 events or 60 s later)
+    run.fOutputFile->cd();
+    for (auto& [name, tree] : run.fOutputEventTrees) tree->AutoSave("SaveSelf");
+    if (run.fOutputAnalysisTree) run.fOutputAnalysisTree->AutoSave("SaveSelf");
 
     // Written now so the file is a valid REST file while it is taken, and again when it is closed
     run.AddMetadata(&run);

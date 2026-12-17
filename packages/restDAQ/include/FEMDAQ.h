@@ -73,7 +73,8 @@ class FEMDAQ {
     bool HasRootFile() const { return runConfig.run && runConfig.run->HasOutputFileOpen(); }
 
     /// \brief Opens the output file of the current run and subrun (outputFileName of the TRestRun),
-    /// registers the event tree and writes the TRestRun and the TRestRawDAQMetadata
+    /// registers the event tree, saves the trees (empty, so a viewer finds them at once) and writes the
+    /// TRestRun and the TRestRawDAQMetadata
     void OpenRootFile();
     /// \brief Writes the metadata again and closes the output file, if open
     void CloseRootFile();

@@ -479,16 +479,26 @@ bool TRestDAQMonitor::ParseRunSubrun(const std::string& fileName, int& run, int&
 
 TRestDAQMonitor::NextFile TRestDAQMonitor::FindNextFile(const std::vector<std::string>& fileNames, int run,
                                                         int subrun, int offset) {
-    TPRegexp nextSubrun(Form("Run%05d_.*_%03d.root", run, subrun + 1));
-    TPRegexp nextRun(Form("Run%05d_.*_000.root", run + offset));
+    TPRegexp nextSubrun(Form("^Run%05d_.*_%03d\\.root$", run, subrun + 1));
+    // The first subrun of a run: the lowest one (restDAQ numbers them from 1, files of older versions from 0)
+    TPRegexp runFiles(Form("^Run%05d_.*_(\\d+)\\.root$", run + offset));
 
     NextFile next;
+    int firstSubrun = -1;
     for (const auto& fileName : fileNames) {
         TString name = fileName;
         // TPRegexp::Match returns the number of matches. With offset 0 the current run is reloaded from its
         // first subrun, the next subrun is not looked for; a subrun takes priority over a run
         if (offset != 0 && nextSubrun.Match(name) > 0) return {fileName, true};
-        if (nextRun.Match(name) > 0) next.name = fileName;
+        TObjArray* matches = runFiles.MatchS(name);
+        if (matches && matches->GetEntries() > 1) {
+            const int fileSubrun = ((TObjString*)matches->At(1))->GetString().Atoi();
+            if (firstSubrun < 0 || fileSubrun < firstSubrun) {
+                firstSubrun = fileSubrun;
+                next.name = fileName;
+            }
+        }
+        delete matches;
     }
     return next;
 }

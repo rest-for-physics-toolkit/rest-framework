@@ -7,6 +7,17 @@ requests.
 
 ## Unreleased
 
+- restDAQ: the subruns of a run are numbered from 1 (as FEMDAQ; it was the `subRunNumber` of the
+  configuration, 0 by default, which is now an error). `runNumber: incremental`: the largest run number of the
+  files in the data directory + 1 (as FEMDAQ), besides `auto`. The DAQ viewer takes the lowest subrun of a run
+  as its first one (it looked for `_000`, so it did not find the runs of FEMDAQ nor those of restDAQ now).
+  Fixed: a restDAQ `outputFileName` given in the configuration was resolved once, when read (run number of
+  that moment, subrun 0): every run and subrun had the same file name, each new file overwriting the previous
+  one (only the default name, without `outputFileName`, was right).
+- DAQ viewer: in the live mode it no longer stops following a run when it opens a new run or subrun before its
+  tree is on disk (it waited for ever; only Reload Run, back to subrun 000, recovered it): the file is opened
+  again every 5 s. restDAQ saves the trees as soon as each file is opened (before, at the first 1000 events
+  or 60 s).
 - Operation: a second Ctrl+C (or SIGTERM, SIGHUP, SIGQUIT) ends restManager at once when the clean stop
   hangs (it was ignored, only `kill -9` ended it); restG4 likewise (its Ctrl+C handler only sets a flag, read
   at the start of the next event: it wrote to the output and aborted the run inside the signal handler). A
