@@ -221,6 +221,8 @@ void TRestRun::OpenInputFile(const std::string& filename) {
     if (fInputFile || filename.empty()) return;
 
     fInputFileName = GetFullPath(filename);
+    fReadAllInputEvents = true;
+    fInputEventsToRead.clear();
 
     if (!isValidTRestRun(fInputFileName)) {
         throw std::runtime_error("TRestRun: " + filename +
@@ -377,17 +379,19 @@ void TRestRun::SetEvent(const std::string& treeName) {
 
 bool TRestRun::GetEntry(long long entry) {
     bool success = false;
+    bool treeRead = false;
     for (auto& [treeName, tree] : fInputEventTrees) {
-        if (tree) {
-            if (tree->GetEntry(entry) > 0) {
-                success = true;
-            }
+        // Only the trees the processes use (CORE-5): the others are not decompressed
+        if (!tree || !IsInputEventRead(treeName)) continue;
+        treeRead = true;
+        if (tree->GetEntry(entry) > 0) {
+            success = true;
         }
     }
     // The observables of the input file: copied to the output analysis tree, and read by the processes and
-    // macros (GetObservable). A file without event trees (only the analysis tree) is read entry by entry
-    // from the analysis tree alone
-    if (fInputEventTrees.empty()) {
+    // macros (GetObservable). A file without event trees to read (only the analysis tree, or no input event
+    // used) is read entry by entry from the analysis tree alone
+    if (!treeRead) {
         success = fAnalysisTree && fAnalysisTree->GetEntry(entry) > 0;
     } else if (success && fAnalysisTree) {
         fAnalysisTree->GetEntry(entry);
@@ -402,6 +406,21 @@ bool TRestRun::GetEntry(long long entry) {
 }
 
 bool TRestRun::GetNextEntry() { return GetEntry(++fEntry); }
+
+void TRestRun::SetInputEventsToRead(const std::set<std::string>& names) {
+    fReadAllInputEvents = false;
+    fInputEventsToRead = names;
+    for (const auto& [treeName, tree] : fInputEventTrees) {
+        if (!IsInputEventRead(treeName)) {
+            RESTDebug << "TRestRun: the input tree " << treeName << " is not read (no process uses it)"
+                      << RESTendl;
+        }
+    }
+}
+
+bool TRestRun::IsInputEventRead(const std::string& treeName) const {
+    return fReadAllInputEvents || fInputEventsToRead.count(treeName) > 0;
+}
 
 long long TRestRun::GetEntryWithID(int eventID, int subEventID, const std::string& tag) {
     if (!fAnalysisTree) return -1;
@@ -632,6 +651,8 @@ void TRestRun::CloseFiles() {
         fInputFile.reset();
         fInputEventTrees.clear();
         fAnalysisTree = nullptr;
+        fReadAllInputEvents = true;
+        fInputEventsToRead.clear();
     }
 }
 

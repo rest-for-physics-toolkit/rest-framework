@@ -7,6 +7,10 @@ requests.
 
 ## Unreleased
 
+- restManager reads only the event trees of the input file that a process takes (all of them with
+  `inputEventStorage: true`): processing the hits of a file with Geant4, hits and raw events no longer reads
+  and decompresses the Geant4 and raw events of every entry. `TRestRun::SetInputEventsToRead` restricts
+  `GetEntry` in macros; by default it reads every tree, as before.
 - restDAQ operation: a FEM, the TCM or the DCC that does not reply in 10 s stops the command file (and the
   run in progress), while an error code in a reply (e.g. an invalid command) is written with the command and
   the commands go on. After CTRL-C a command file goes on to its end (its configuration commands) without

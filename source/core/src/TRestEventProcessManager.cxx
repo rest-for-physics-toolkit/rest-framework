@@ -160,6 +160,8 @@ void TRestEventProcessManager::Run() {
     // Output of the latest stage of each event name, and the names in order of first appearance
     std::map<std::string, TRestEvent*> latestOutputs;
     std::vector<std::string> outputNames;
+    // Input event trees of the file read by some process
+    std::set<std::string> inputsRead;
 
     for (size_t i = 0; i < fProcessChain.size(); ++i) {
         const std::string& inputName = fPipelineConnections[i].first;
@@ -173,6 +175,7 @@ void TRestEventProcessManager::Run() {
                 fStageInputs[i] = latestOutputs[inputName];
             } else if (fRunInfo->HasEvent(inputName)) {
                 fStageInputs[i] = fRunInfo->GetEvent(inputName);
+                inputsRead.insert(inputName);
             } else {
                 throw std::runtime_error("TRestEventProcessManager::Run - input event '" + inputName +
                                          "' of process '" + procClassName +
@@ -208,6 +211,9 @@ void TRestEventProcessManager::Run() {
         fRunInfo->RegisterEvent<TRestEvent>(fPipelineConnections.back().second, *fStageOutputs.back());
         storedNames.insert(fPipelineConnections.back().second);
     }
+    // Only the input event trees some process reads are read entry by entry (CORE-5), all of them with
+    // inputEventStorage (they are stored)
+    if (!fInputEventStorage) fRunInfo->SetInputEventsToRead(inputsRead);
     // With inputEventStorage the events of the input file are stored as read, unless a stored process
     // output has the same name (it takes precedence, a single tree per name)
     if (fInputEventStorage) {

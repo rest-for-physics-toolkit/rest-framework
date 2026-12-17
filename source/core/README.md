@@ -83,11 +83,12 @@ restManager --c config.yaml [--i input.root] [--o output.root] [--j 4]
 ```
 
 `restManager` builds the `TRestManager`, which creates every section with `class` and gives them the
-`TRestRun`. `TRestManager::Run` runs the `TRestEventProcessManager` on the run: each entry is read, passed
-through the process chain and, if accepted (by the processes and their cuts), written to the output event
-trees and the `AnalysisTree`. `SaveMetadata` stores the configurations in the output file and `RunPlots`
-draws the `TRestAnalysisPlot` sections. Instead of a run and a pipeline, a manager can contain a
-`TRestDataSet` (generation of a dataset from run files) and/or a `TRestDataSetProcessManager` (processing of
+`TRestRun`. `TRestManager::Run` runs the `TRestEventProcessManager` on the run: each entry is read (only the
+input event trees some process takes, all of them with `inputEventStorage`), passed through the process
+chain and, if accepted (by the processes and their cuts), written to the output event trees and the
+`AnalysisTree`. `SaveMetadata` stores the configurations in the output file and `RunPlots` draws the
+`TRestAnalysisPlot` sections. Instead of a run and a pipeline, a manager can contain a `TRestDataSet`
+(generation of a dataset from run files) and/or a `TRestDataSetProcessManager` (processing of
 a dataset), or only plots.
 
 The output files are read back with `TRestRun` (events, `GetObservable`, metadata) or `TRestDataSet`, in

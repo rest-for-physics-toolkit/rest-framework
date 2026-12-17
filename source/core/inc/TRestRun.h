@@ -7,6 +7,7 @@
 #include <map>
 #include <memory>
 #include <optional>
+#include <set>
 #include <string>
 #include <typeinfo>
 #include <vector>
@@ -117,6 +118,10 @@ class TRestRun : public TRestRunInfo {
 
     /// Event trees of the input file, by event class name (owned by the input file).
     std::map<std::string, TTree*> fInputEventTrees;
+    /// Input event trees read by GetEntry (SetInputEventsToRead); all of them while fReadAllInputEvents.
+    std::set<std::string> fInputEventsToRead;  //!
+    /// Whether GetEntry reads every input event tree (default, macros and browser).
+    bool fReadAllInputEvents = true;  //!
     /// Event trees of the output file, by event class name (owned by the output file).
     std::map<std::string, TTree*> fOutputEventTrees;
     TTree* fAnalysisTree = nullptr;        ///< `AnalysisTree` of the input file.
@@ -264,11 +269,19 @@ class TRestRun : public TRestRunInfo {
     /// \brief Prints the observables of the input analysis tree for the current entry (TTree::Show).
     void PrintObservables();
 
-    /// \brief Loads one entry from input trees (event trees and, if any was read, the analysis tree). A
-    /// file without event trees (only the analysis tree) is read from the analysis tree alone.
+    /// \brief Loads one entry from input trees (the event trees to read and, if any was read, the analysis
+    /// tree). Without event trees to read (a file with only the analysis tree, or no input event used) the
+    /// entry is read from the analysis tree alone.
     /// \param entry Entry index.
     /// \return `true` if entry was loaded (from an event tree, or from the analysis tree without them).
     bool GetEntry(long long entry);
+    /// \brief Restricts GetEntry to the given input event trees (the others are neither read nor
+    /// decompressed, their events keep the values of the last entry read). Set by
+    /// TRestEventProcessManager::Run from the inputs of the processes; reset by OpenInputFile/CloseFiles.
+    /// \param names Event tree/class names; names not in the input file are ignored.
+    void SetInputEventsToRead(const std::set<std::string>& names);
+    /// \brief Whether GetEntry reads the given input event tree.
+    bool IsInputEventRead(const std::string& treeName) const;
     /// \brief Loads the entry following the current one.
     /// \return `true` if entry was loaded.
     bool GetNextEntry();

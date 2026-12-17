@@ -502,7 +502,7 @@ pipeline:
 | `eventsToProcess` | 0 | Maximum number of entries processed, 0 for all. |
 | `nThreads` | 1 | Number of threads (see 4.4). |
 | `inputAnalysisStorage` | true | The output `AnalysisTree` copies the observables of the input file. With false it has only the event information and the observables of this pipeline. |
-| `inputEventStorage` | false | The events of the input file are also stored as read, except those with the name of a stored process output. |
+| `inputEventStorage` | false | The events of the input file are also stored as read, except those with the name of a stored process output. With false only the event trees of the input file some process takes are read (e.g. the hits of a file with Geant4, hits and raw events), the others are not decompressed. |
 | `outputEventStorage` | true | Each event type produced by the chain is stored in its own tree (the output of the last process of that type). With false, only the output event of the last process (e.g. the raw signals of a simulation chain without its intermediate hits and signals). |
 
 Every map with `class` inside the pipeline is created as a metadata: the processes form the chain **in their

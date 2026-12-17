@@ -1324,7 +1324,22 @@ TEST(EventProcessManager, PipelineFromAGeneratorWithASelection) {
     EXPECT_DOUBLE_EQ(output.GetEndTime(), 1700000003.);
     // The configuration of the pipeline is stored
     EXPECT_EQ(output.GetMetadata("withPulse")["class"].as<std::string>(), "TRestCut");
+
+    // Only the input event trees to read (CORE-5): without them the entry comes from the analysis tree
+    // alone and the event keeps its values
+    auto& rawEvent = output.GetEvent<TRestRawSignalEvent>("TRestRawSignalEvent");
+    EXPECT_TRUE(output.IsInputEventRead("TRestRawSignalEvent"));
+    output.SetInputEventsToRead({});
+    EXPECT_FALSE(output.IsInputEventRead("TRestRawSignalEvent"));
+    rawEvent.Initialize();
+    ASSERT_TRUE(output.GetEntry(1));
+    EXPECT_EQ(output.GetObservable<int>("eventID"), 2);
+    EXPECT_EQ(rawEvent.GetNumberOfSignals(), 0);
+    output.SetInputEventsToRead({"TRestRawSignalEvent"});
+    ASSERT_TRUE(output.GetEntry(1));
+    EXPECT_GT(rawEvent.GetNumberOfSignals(), 0);
     output.CloseFiles();
+    EXPECT_TRUE(output.IsInputEventRead("TRestRawSignalEvent"));
 
     // eventsToProcess: only the first event
     auto first = MakePipeline("first", "  eventsToProcess: 1\n");
