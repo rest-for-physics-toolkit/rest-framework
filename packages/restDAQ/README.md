@@ -120,3 +120,9 @@ With `BUILD_TESTING` (`test/`, ctest label `restDAQ`), without electronics: a FE
 packets built in memory are split into events (also incomplete ones, a packet of size 0) and decoded into a
 TRestRawSignalEvent; the unwrap of the DCC event counter and the sync vote of the FEMs
 (FEMDAQARCFEM::VoteSync) are checked, and the configuration of a run (RunConfig) is read from a YAML file.
+
+The communication with the electronics is not covered by these tests and has to be checked with the DAQ
+(FEMs, TCM or DCC connected) after a change of femclient: a command file run to its end, an invalid command
+(error code written, the file goes on), a timeout (electronics switched off or unreachable: the file stops,
+exit code 1), CTRL-C during an acquisition (the rest of the file without `fopen`, `startDAQ` nor
+`Pedestals`) and during `addMetadata` (exit code 1), and a run of several subruns read with the live viewer.
