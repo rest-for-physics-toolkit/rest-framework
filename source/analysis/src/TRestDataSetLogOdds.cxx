@@ -175,6 +175,7 @@ TRestDataSetLogOdds::TRestDataSetLogOdds(const std::string& instanceName, const 
 
 void TRestDataSetLogOdds::LoadConfig() {
     UpdateParamsFromYAML<TRestDataSetLogOdds>(fNode);
+    CheckBaseConfig();
     if (fObservables.empty()) throw std::runtime_error("TRestDataSetLogOdds '" + fName + "': no observables");
     UpdateYAMLFromParams<TRestDataSetLogOdds>(fNode);
 }

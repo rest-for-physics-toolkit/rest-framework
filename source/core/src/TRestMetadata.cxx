@@ -2,6 +2,8 @@
 
 #include <TObjString.h>
 
+#include <stdexcept>
+
 #include "TRestTools.h"
 #include "TRestYAMLUtils.h"
 
@@ -21,9 +23,11 @@ TRestMetadata::TRestMetadata(const std::string& fileName, const std::string& sec
     // Its own parameters, without replacing those of the main configuration
     YAML::Node cfg = TRestYAMLUtils::ResolveRefs(raw, {}, false);
     fNode = cfg[sectionName];
-    if (fNode) {
-        fName = TRestYAMLUtils::ReadParamOrDefault<std::string>(fNode, "name", sectionName);
+    // A missing section would give a metadata with no configuration and no name
+    if (!fNode) {
+        throw std::runtime_error("TRestMetadata: section '" + sectionName + "' not found in " + fileName);
     }
+    fName = TRestYAMLUtils::ReadParamOrDefault<std::string>(fNode, "name", sectionName);
     ReadVerbose();
 }
 

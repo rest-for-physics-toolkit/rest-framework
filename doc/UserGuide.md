@@ -794,7 +794,7 @@ dataSet:
 | `cuts` | `TRestCut` names (sections of the same YAML) applied to the entries. |
 | `columns` | name: expression of new columns, in order, with observables and run parameters (the value of the run of each entry). |
 | `outputFileName` | File written (see 7.3 for the placeholders). |
-| `inputFileName` | Only to open a dataset already generated (as it is); not for the generation. |
+| `inputFileName` | Only to open a dataset already generated (as it is); not for the generation (given with `filePattern`, `observables`, `runConditions`, `cuts` or `columns` it is an error). |
 
 A run present twice (same `runNumber` and `subRunNumber`, also inside the `mergedSubRuns` of a merged file) is
 an error. The runs must have the same setup (processes, analysis tree branches, readouts and geometry); the

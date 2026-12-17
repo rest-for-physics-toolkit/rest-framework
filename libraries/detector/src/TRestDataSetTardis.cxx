@@ -276,6 +276,7 @@ TRestDataSetTardis::TRestDataSetTardis(const std::string& name, const YAML::Node
 
 void TRestDataSetTardis::LoadConfig() {
     UpdateParamsFromYAML<TRestDataSetTardis>(fNode);
+    CheckBaseConfig();
     if (fChannelTolerance < 0) {
         throw std::runtime_error(GetClassName() + " '" + fName + "': channelTolerance must not be negative");
     }

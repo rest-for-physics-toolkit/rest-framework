@@ -183,7 +183,11 @@ void TRestGeant4QuenchingProcess::LoadConfig() {
 
 /// \brief Registers all event observables produced by this process.
 void TRestGeant4QuenchingProcess::InitProcess() {
-    if (fRunInfo) fGeant4Metadata = (TRestGeant4Metadata*)fRunInfo->GetMetadataClass("TRestGeant4Metadata");
+    // The metadata of the run or, without one (e.g. no input file), the one given
+    auto* runMetadata =
+        fRunInfo ? dynamic_cast<TRestGeant4Metadata*>(fRunInfo->GetMetadataClass("TRestGeant4Metadata"))
+                 : nullptr;
+    if (runMetadata) fGeant4Metadata = runMetadata;
     if (!fGeant4Metadata) {
         throw std::runtime_error("TRestGeant4QuenchingProcess: no TRestGeant4Metadata found");
     }
@@ -204,9 +208,8 @@ void TRestGeant4QuenchingProcess::InitProcess() {
         const auto volumeNames = geometryInfo.GetVolumesMatchingExpression(userVolume.fVolume);
 
         if (volumeNames.empty()) {
-            RESTError << "TRestGeant4QuenchingProcess: No volume found matching expression: "
-                      << userVolume.fVolume << RESTendl;
-            continue;
+            throw std::runtime_error("TRestGeant4QuenchingProcess '" + fName + "': no volume matches '" +
+                                     userVolume.fVolume + "'");
         }
 
         for (const auto& volumeNameString : volumeNames) {

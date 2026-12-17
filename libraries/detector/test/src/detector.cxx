@@ -545,6 +545,23 @@ TEST(DetectorReadout, MicromegasDriftGeometry) {
 
     // The normal must be along an axis
     EXPECT_THROW(TRestMicromegasReadout("bad", ReadoutNode("[1, 1, 0]")), std::runtime_error);
+    // Strip parameters must be positive, also without readoutParameters (its defaults, 0, are written to the
+    // node and read): was an empty plane
+    for (const std::string key : {"nChannels", "pitch", "thickness"}) {
+        YAML::Node zero = ReadoutNode();
+        zero["readoutParameters"][key] = 0;
+        EXPECT_THROW(TRestMicromegasReadout("bad", zero), std::runtime_error) << key;
+    }
+    YAML::Node noParameters = ReadoutNode();
+    noParameters.remove("readoutParameters");
+    EXPECT_THROW(TRestMicromegasReadout("bad", noParameters), std::runtime_error);
+    // A physical ID of the decoding out of [0, 2 nChannels) (2 nChannels is the gas)
+    YAML::Node outOfRange = ReadoutNode();
+    const std::string outOfRangeFile = std::string(TESTS_WORK_DIR) + "/readout_outOfRange.dec";
+    std::ofstream(outOfRangeFile) << "# daqChannel physicalID\n100\t0\n101\t" << 2 * kNChannels << "\n";
+    outOfRange["decodingFile"] = outOfRangeFile;
+    TRestMicromegasReadout withGasID("bad", outOfRange);
+    EXPECT_THROW(withGasID.BuildGeometry(), std::runtime_error);
 
     // A key that is not a parameter (a typo of decodingFile): CheckConfig, as the readout macros do
     YAML::Node typo = ReadoutNode();
@@ -779,8 +796,9 @@ std::string WriteVetoGeometry() {
 }
 
 /// A TRestGDMLReadout of the veto geometry: the scintillators are the channels 10 + module (DAQ 300 and
-/// 301), with readoutInfo extra keys appended to the entry
-std::unique_ptr<TRestGDMLReadout> BuildVetoReadout(const std::string& readoutInfo) {
+/// 301), with readoutInfo extra keys appended to the entry and `volume` its expression (YAML escaped)
+std::unique_ptr<TRestGDMLReadout> BuildVetoReadout(const std::string& readoutInfo,
+                                                   const std::string& volume = "module(\\\\d)/scintillator") {
     const auto* test = ::testing::UnitTest::GetInstance()->current_test_info();
     const std::string decoding = std::string(TESTS_WORK_DIR) + "/veto_" + test->name() + ".dec";
     std::ofstream(decoding) << "# daqChannel physicalID\n300\t10\n301\t11\n";
@@ -794,8 +812,8 @@ std::unique_ptr<TRestGDMLReadout> BuildVetoReadout(const std::string& readoutInf
                            WriteVetoGeometry() +
                            "\"\n"
                            "  readoutInfo:\n"
-                           "    - {volume: \"module(\\\\d)/scintillator\", offset: 10" +
-                           readoutInfo + "}\n"));
+                           "    - {volume: \"" +
+                           volume + "\", offset: 10" + readoutInfo + "}\n"));
     readout->BuildGeometry();
     return readout;
 }
@@ -852,6 +870,10 @@ TEST(DetectorReadout, GDMLWithoutReadoutVolume) {
     // Errors: a readout volume not in the module, an invalid expression
     EXPECT_THROW(BuildVetoReadout(", readoutVolume: notAVolume"), std::runtime_error);
     EXPECT_THROW(BuildVetoReadout(", readoutVolume: \"(lightGuide\""), std::runtime_error);
+    // A captured group that is not a number (was skipped: channels lost) and a physical ID given twice
+    // (both groups capture the module number: 10 + n * (-1) + n = 10 for both modules)
+    EXPECT_THROW(BuildVetoReadout("", "(module)(\\\\d)/scintillator"), std::runtime_error);
+    EXPECT_THROW(BuildVetoReadout(", multiplier: -1", "module((\\\\d))/scintillator"), std::runtime_error);
 }
 
 namespace {

@@ -308,6 +308,9 @@ TEST(Metadata, SectionOfFileWithItsParameters) {
     const auto parameters = TRestYAMLUtils::GetParameters();
     EXPECT_EQ(parameters.count("main"), 1u);
     EXPECT_EQ(parameters.count("threshold"), 0u);
+
+    // A section not in the file (was an empty metadata without name)
+    EXPECT_THROW(TRestCut((dir / "cuts.yaml").string(), "fiducal"), std::runtime_error);
 }
 
 TEST(Metadata, ManagerCreatesItsMetadata) {

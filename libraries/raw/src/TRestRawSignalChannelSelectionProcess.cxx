@@ -2,6 +2,9 @@
 
 #include <algorithm>
 #include <stdexcept>
+#include <string>
+#include <utility>
+#include <vector>
 
 #include "TRestRawSignalEvent.h"
 
@@ -66,17 +69,17 @@ void TRestRawSignalChannelSelectionProcess::LoadConfig() {
 
     UpdateParamsFromYAML<TRestRawSignalChannelSelectionProcess>(fNode);
 
-    for (auto* ranges : {&fRemoveChannelRange, &fKeepChannelRange}) {
-        ranges->erase(std::remove_if(ranges->begin(), ranges->end(),
-                                     [this](const std::pair<int, int>& r) {
-                                         if (r.first <= r.second) return false;
-                                         RESTWarning << "TRestRawSignalChannelSelectionProcess: range ["
-                                                     << r.first << ", " << r.second
-                                                     << "] is inverted and will be ignored" << RESTendl;
-                                         return true;
-                                     }),
-                      ranges->end());
-    }
+    // An inverted range throws: dropping it could leave the keep list empty, which keeps every channel
+    auto checkRanges = [this](const std::string& key, const std::vector<std::pair<int, int>>& ranges) {
+        for (const auto& [lo, hi] : ranges) {
+            if (lo > hi) {
+                throw std::runtime_error("TRestRawSignalChannelSelectionProcess '" + fName + "': inverted " +
+                                         key + " [" + std::to_string(lo) + ", " + std::to_string(hi) + "]");
+            }
+        }
+    };
+    checkRanges("removeChannelRange", fRemoveChannelRange);
+    checkRanges("keepChannelRange", fKeepChannelRange);
 
     UpdateYAMLFromParams<TRestRawSignalChannelSelectionProcess>(fNode);
 }

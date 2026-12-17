@@ -102,7 +102,8 @@ class TRestMetadata {
     /// \param node YAML node with metadata configuration.
     explicit TRestMetadata(const std::string& instanceName, const YAML::Node& node);
 
-    /// \brief Constructs metadata by loading a YAML file/section.
+    /// \brief Constructs metadata by loading a YAML file/section; throws std::runtime_error if the file has
+    /// no section `sectionName`.
     /// \param fileName YAML file path.
     /// \param sectionName Section name in YAML.
     explicit TRestMetadata(const std::string& fileName, const std::string& sectionName);

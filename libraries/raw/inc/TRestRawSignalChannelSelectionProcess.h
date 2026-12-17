@@ -12,7 +12,7 @@ class TRestRawSignalEvent;
 /// \brief Selects the signals (DAQ channels) of a TRestRawSignalEvent by their signal ID.
 ///
 /// The signal IDs are given one by one (`...ChannelIds`) or as inclusive [min, max] ranges
-/// (`...ChannelRange`, an inverted range is ignored with a warning):
+/// (`...ChannelRange`, an inverted range throws):
 /// - `keepChannelIds`, `keepChannelRange`: only these signals are kept. Without them all are kept.
 /// - `removeChannelIds`, `removeChannelRange`: these signals are removed, also when they are kept.
 ///
@@ -56,7 +56,7 @@ class TRestRawSignalChannelSelectionProcess : public TRestEventProcess {
     /// \brief Constructor from a YAML file and the name of the process section.
     TRestRawSignalChannelSelectionProcess(const std::string& fileName, const std::string& sectionName);
 
-    /// \brief Reads the keep/remove keys and drops inverted ranges with a warning.
+    /// \brief Reads the keep/remove keys; an inverted range throws.
     virtual void LoadConfig() override;
     void InitProcess() override {}
     /// \brief Copies the input event and removes the signals for which IsRemoved is true; returns false

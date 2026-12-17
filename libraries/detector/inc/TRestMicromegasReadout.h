@@ -74,7 +74,8 @@ class TRestMicromegasReadoutParameters : public TRestMetadata {
 ///
 /// Parameters: decodingFile and, in `readoutParameters`, nChannels, pitch, thickness, gasThickness,
 /// positionRelative, globalRotation, normal (along an axis, e.g. [0, 0, 1], [0, -1, 0]) and
-/// checkOverlaps.
+/// checkOverlaps. nChannels, pitch and thickness must be positive (readoutParameters is required) and the
+/// physical IDs of the decoding in [0, 2 nChannels), otherwise the configuration or BuildGeometry throws.
 ///
 ///    readout:
 ///      class: "TRestMicromegasReadout"

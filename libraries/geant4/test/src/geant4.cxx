@@ -953,6 +953,22 @@ TEST(Geant4PhysicsLists, ListsOptionsAndCuts) {
     EXPECT_THROW(
         TRestGeant4PhysicsLists("physics", YAML::Load("{physicsList: [{name: G4EmLivermorePhysicz}]}")),
         std::runtime_error);
+    // Options not read by restG4 (a typo, an option of another list), repeated options and lists, and two
+    // electromagnetic lists (were ignored)
+    for (const std::string lists :
+         {"[{name: G4EmLivermorePhysics, option: [{name: pxie, value: \"true\"}]}]",
+          "[{name: G4DecayPhysics, option: [{name: pixe, value: \"true\"}]}]",
+          "[{name: G4RadioactiveDecay, option: [{name: ARM, value: \"true\"}, {name: ARM, value: \"0\"}]}]",
+          "[{name: G4DecayPhysics}, {name: G4DecayPhysics}]",
+          "[{name: G4EmLivermorePhysics}, {name: G4EmStandardPhysics_option4}]"}) {
+        EXPECT_THROW(TRestGeant4PhysicsLists("physics", YAML::Load("{physicsList: " + lists + "}")),
+                     std::runtime_error)
+            << lists;
+    }
+    EXPECT_NO_THROW(TRestGeant4PhysicsLists(
+        "physics", YAML::Load("{physicsList: [{name: G4EmStandardPhysics_option4}, {name: G4EmExtraPhysics}, "
+                              "{name: G4HadronElasticPhysicsHP, option: [{name: verbose, value: \"0\"}]}"
+                              "]}")));
     // ionLimitStepList removed (maxStep applies to every charged particle): an unknown key
     EXPECT_ANY_THROW(MetadataClassRegistry::Instance().Create("TRestGeant4PhysicsLists", "physics",
                                                               YAML::Load("{ionLimitStepList: [F20, Ne20]}")));
@@ -1065,6 +1081,12 @@ TEST(Geant4QuenchingProcess, BirksAndLindhard) {
     TRestGeant4QuenchingProcess lindhard("quenching", YAML::Load("{volume: [{name: gas, model: lindhard}]}"));
     lindhard.fGeant4Metadata = &noTracks;
     EXPECT_THROW(lindhard.Initialize(), std::runtime_error);
+
+    // An expression matching no volume (was only logged: that volume not quenched)
+    TRestGeant4QuenchingProcess unmatched("quenching",
+                                          YAML::Load("{volume: [{name: '^notAVolume$', model: birks}]}"));
+    unmatched.fGeant4Metadata = &metadata;
+    EXPECT_THROW(unmatched.Initialize(), std::runtime_error);
 
     // A volume without model (the error of the entry, wrapped by the field registry)
     EXPECT_THROW(TRestGeant4QuenchingProcess("quenching", YAML::Load("{volume: [{name: gas}]}")),

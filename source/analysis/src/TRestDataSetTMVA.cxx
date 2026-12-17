@@ -413,6 +413,7 @@ TRestDataSetTMVA::~TRestDataSetTMVA() = default;
 
 void TRestDataSetTMVA::LoadConfig() {
     UpdateParamsFromYAML<TRestDataSetTMVA>(fNode);
+    CheckBaseConfig();
     const std::string context = "TRestDataSetTMVA '" + fName + "'";
     if (fObservables.empty()) throw std::runtime_error(context + ": no observables");
     if (fBackgroundFileName.empty()) throw std::runtime_error(context + ": no backgroundFileName");

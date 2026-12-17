@@ -335,6 +335,11 @@ TEST(TrackLinearizationProcess, NodesAlongTheLine) {
         EXPECT_NEAR(std::max(nodes.GetZ(0), nodes.GetZ(last)), 20, 1e-3);
         EXPECT_NEAR(output.GetTrackEnergy(0), 41, 1e-3);
     }
+
+    // Parameters out of range throw at configuration (were only logged, every track copied unchanged)
+    for (const std::string yaml : {"{maxNodes: 1}", "{maxIterations: 0}", "{nodeDistance: -1 mm}"}) {
+        EXPECT_THROW(TRestTrackLinearizationProcess("linear", YAML::Load(yaml)), std::runtime_error) << yaml;
+    }
 }
 
 // ============================================================================

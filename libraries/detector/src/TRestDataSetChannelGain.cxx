@@ -121,6 +121,7 @@ TRestDataSetChannelGain::TRestDataSetChannelGain(const std::string& instanceName
 
 void TRestDataSetChannelGain::LoadConfig() {
     UpdateParamsFromYAML<TRestDataSetChannelGain>(fNode);
+    CheckBaseConfig();
     const std::string context = "TRestDataSetChannelGain '" + fName + "'";
     if (fIdColumn.empty() || fAmplitudeColumn.empty())
         throw std::runtime_error(context + ": idColumn and amplitudeColumn are needed");

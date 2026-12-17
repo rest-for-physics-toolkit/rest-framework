@@ -153,7 +153,8 @@ additional conditions to end the simulation early.
 
 The same limits can be given in the configuration (`nRequestedEntries`, `simulationMaxTimeSeconds` of the
 `TRestGeant4Metadata`). With the `cry` generator and `maxExposureTime` the simulation also ends when CRY has
-simulated that time.
+simulated that time. Without `nEvents` (0, and no `-n`) one of these conditions is required, otherwise restG4
+stops with an error before simulating. The values of `-t`, `-s` and `--runNumber` must be integers in range.
 
 The output trees are saved in the file every 5 minutes: if the job dies (a crash, `kill -9`, the time limit of
 a batch system), ROOT recovers the file when it is opened and its trees keep the events written up to the last

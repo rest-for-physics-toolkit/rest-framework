@@ -142,6 +142,7 @@ TRestDataSetSignalSelection::TRestDataSetSignalSelection(const std::string& inst
 
 void TRestDataSetSignalSelection::LoadConfig() {
     UpdateParamsFromYAML<TRestDataSetSignalSelection>(fNode);
+    CheckBaseConfig();
     const std::string context = "TRestDataSetSignalSelection '" + fName + "'";
     if (fObservable.empty()) throw std::runtime_error(context + ": no observable");
     if (!(fQuantiles.first >= 0 && fQuantiles.first < fQuantiles.second && fQuantiles.second <= 1))

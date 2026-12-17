@@ -5,6 +5,7 @@
 #include <TROOT.h>
 #include <TRandom.h>
 #include <TRestGDMLParser.h>
+#include <TRestGeant4CRY.h>
 #include <TRestGeant4Event.h>
 #include <TRestGeant4Manager.h>
 #include <TRestGeant4Metadata.h>
@@ -26,6 +27,7 @@
 
 #include <G4UImanager.hh>
 #include <G4VSteppingVerbose.hh>
+#include <cerrno>
 #include <cmath>
 #include <cstdlib>
 #include <filesystem>
@@ -37,14 +39,6 @@
 #include "PhysicsList.h"
 #include "PrimaryGeneratorAction.h"
 #include "SteppingVerbose.h"
-
-#ifdef G4VIS_USE
-#include "G4VisExecutive.hh"
-#endif
-
-#ifdef G4UI_USE
-#include "G4UIExecutive.hh"
-#endif
 
 using namespace std;
 
@@ -166,6 +160,21 @@ int GetNumberFromStringScientific(const string& s) {
     return static_cast<int>(value);
 }
 
+/// \brief The integer of an option argument: the whole text a base 10 integer in [minimum, maximum];
+/// otherwise the error is printed and restG4 exits (stoi aborted with std::terminate, outside the try of
+/// main, and a seed above INT_MAX did not fit).
+long ParseIntegerArgument(const string& option, const char* text, long minimum, long maximum) {
+    char* end = nullptr;
+    errno = 0;
+    const long value = std::strtol(text, &end, 10);
+    if (end == text || *end != '\0' || errno == ERANGE || value < minimum || value > maximum) {
+        cerr << option << " option error: an integer in [" << minimum << ", " << maximum
+             << "] expected (input: " << text << ")" << endl;
+        exit(1);
+    }
+    return value;
+}
+
 Options ProcessCommandLineOptions(int argc, char* const argv[]) {
     Options options;
     options.argc = argc;
@@ -217,12 +226,8 @@ Options ProcessCommandLineOptions(int argc, char* const argv[]) {
             exit(1);
         } else if ((arg == "-j") || (arg == "--threads") || (arg == "-t")) {
             if (i + 1 < argc) {  // Make sure we aren't at the end of argv!
-                options.nThreads =
-                    stoi(argv[++i]);  // Increment 'i' so we don't get the argument as the next argv[i].
-                if (options.nThreads < 0) {
-                    cout << "--threads option error: number of threads must be >= 0" << endl;
-                    exit(1);
-                }
+                options.nThreads = static_cast<int>(
+                    ParseIntegerArgument("--threads", argv[++i], 0, std::numeric_limits<int>::max()));
             } else {
                 cerr << "--threads option requires one argument." << endl;
                 exit(1);
@@ -257,12 +262,7 @@ Options ProcessCommandLineOptions(int argc, char* const argv[]) {
             }
         } else if ((arg == "-s") || (arg == "--seed")) {
             if (i + 1 < argc) {  // Make sure we aren't at the end of argv!
-                options.seed =
-                    stoi(argv[++i]);  // Increment 'i' so we don't get the argument as the next argv[i].
-                if (options.seed <= 0) {
-                    cout << "--seed option error: seed must be positive number" << endl;
-                    exit(1);
-                }
+                options.seed = ParseIntegerArgument("--seed", argv[++i], 1, std::numeric_limits<long>::max());
             } else {
                 cerr << "--seed option requires one argument." << endl;
                 exit(1);
@@ -296,12 +296,8 @@ Options ProcessCommandLineOptions(int argc, char* const argv[]) {
             options.updateGdml = true;
         } else if (arg == "--runNumber") {
             if (i + 1 < argc) {  // Make sure we aren't at the end of argv!
-                options.runNumber =
-                    stoi(argv[++i]);  // Increment 'i' so we don't get the argument as the next argv[i].
-                if (options.runNumber < 0) {
-                    cout << "--runNumber option error: runNumber cannot be negative" << endl;
-                    exit(1);
-                }
+                options.runNumber = static_cast<int>(
+                    ParseIntegerArgument("--runNumber", argv[++i], 0, std::numeric_limits<int>::max()));
             } else {
                 cerr << "--runNumber option requires one argument." << endl;
                 exit(1);
@@ -434,14 +430,25 @@ void Application::Run(const CommandLineOptions::Options& options) {
         }
     }
     metadata->InitializeBiasingStages();
-    if (metadata->GetNumberOfEvents() == 0) {
-        metadata->SetNumberOfEvents(kMaxGeant4Events);
-    }
     if (options.nRequestedEntries != 0) {
         metadata->SetNumberOfRequestedEntries(options.nRequestedEntries);
     }
     if (options.timeLimitSeconds != 0) {
         metadata->SetSimulationMaxTimeSeconds(options.timeLimitSeconds);
+    }
+    if (metadata->GetNumberOfEvents() == 0) {
+        // Without nEvents another condition must end the simulation (it was INT_MAX events silently)
+        const bool cryExposure = metadata->GetGeant4PrimaryGeneratorInfo().IsCRY() && g4Manager->fCRY &&
+                                 g4Manager->fCRY->fMaxExposureTime > 0;
+        if (metadata->GetNumberOfRequestedEntries() <= 0 && metadata->GetSimulationMaxTimeSeconds() <= 0 &&
+            !cryExposure) {
+            cerr << "ERROR: 'nEvents' (or --events) is 0 and nothing else ends the simulation: give "
+                    "nEvents, nRequestedEntries (--entries), simulationMaxTimeSeconds (--time) or, with the "
+                    "cry generator, maxExposureTime"
+                 << endl;
+            exit(1);
+        }
+        metadata->SetNumberOfEvents(kMaxGeant4Events);
     }
     if (!options.geometryFile.empty()) {
         metadata->SetGdmlFilename(options.geometryFile);
@@ -572,10 +579,6 @@ void Application::Run(const CommandLineOptions::Options& options) {
 
     G4UImanager* UI = G4UImanager::GetUIpointer();
 
-#ifdef G4VIS_USE
-    G4VisManager* visManager = new G4VisExecutive;
-    visManager->Initialize();
-#endif
     // G4VERSION_NUMBER: e.g. 1132 for Geant4 11.3.2
     const int major = G4VERSION_NUMBER / 100;
     const int minor = (G4VERSION_NUMBER / 10) % 10;
@@ -586,7 +589,7 @@ void Application::Run(const CommandLineOptions::Options& options) {
     metadata->SetGeant4Version(shortVersion);
 
     const auto nEvents = metadata->GetNumberOfEvents();
-    if (nEvents < 0) {
+    if (nEvents <= 0) {
         cerr << "'nEvents' parameter value (" << nEvents << ") is not valid" << endl;
         exit(1);
     }
@@ -603,35 +606,16 @@ void Application::Run(const CommandLineOptions::Options& options) {
     TRestTools::WriteGeometry(gDirectory, gGeoManager, geometryName);
 
     cout << "Number of events: " << nEvents << endl;
-    if (nEvents > 0)  // batch mode
-    {
-        UI->ApplyCommand("/tracking/verbose 0");
-        UI->ApplyCommand("/run/initialize");
-        CheckSourceParticles(*metadata);
-        if (metadata->GetNumberOfBiasingVolumes() == 0) {
-            UI->ApplyCommand("/run/beamOn " + to_string(nEvents));
-        } else {
-            RunBiasingStages(nEvents);
-        }
-    } else  // define visualization and UI terminal for interactive mode
-    {
-#ifdef G4UI_USE
-        cout << "Entering vis mode.." << endl;
-        auto ui = new G4UIExecutive(options.argc, options.argv);
-#ifdef G4VIS_USE
-        cout << "Executing G4 macro : /control/execute macros/vis.mac" << endl;
-        UI->ApplyCommand("/control/execute macros/vis.mac");
-#endif
-        ui->SessionStart();
-        delete ui;
-#endif
+    UI->ApplyCommand("/tracking/verbose 0");
+    UI->ApplyCommand("/run/initialize");
+    CheckSourceParticles(*metadata);
+    if (metadata->GetNumberOfBiasingVolumes() == 0) {
+        UI->ApplyCommand("/run/beamOn " + to_string(nEvents));
+    } else {
+        RunBiasingStages(nEvents);
     }
 
     run->fOutputFile->cd();
-
-#ifdef G4VIS_USE
-    delete visManager;
-#endif
 
     // job termination
     delete runManager;

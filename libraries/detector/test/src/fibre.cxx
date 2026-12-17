@@ -325,6 +325,11 @@ TEST(FibreReadout, WrongParameters) {
     node = ReadoutNode();
     node["readoutParameters"]["fibres"][1]["pitch"] = "-1 mm";
     EXPECT_ANY_THROW(TRestFibreReadout("fibreTest", node));
+
+    // An offset out of the box: a family without fibres (was accepted silently)
+    node = ReadoutNode();
+    node["readoutParameters"]["fibres"][1]["offset"] = YAML::Load("[10mm, 120mm]");
+    EXPECT_THROW(TRestFibreReadout("fibreTest", node), std::runtime_error);
 }
 
 TEST(FibreReadout, GDMLPlacements) {

@@ -244,6 +244,7 @@ TRestDataSetGainMap::TRestDataSetGainMap(const std::string& instanceName, const 
 
 void TRestDataSetGainMap::LoadConfig() {
     UpdateParamsFromYAML<TRestDataSetGainMap>(fNode);
+    CheckBaseConfig();
     const std::string context = "TRestDataSetGainMap '" + fName + "'";
     if (fObservable.empty()) throw std::runtime_error(context + ": no observable");
     if (fCalibratedObservable.empty()) throw std::runtime_error(context + ": no calibratedObservable");

@@ -57,6 +57,14 @@ class TRestPhysicsListItem : public TRestMetadata {
 /// G4RadioactiveDecayBase, G4Radioactivation, G4EmLivermorePhysics, G4EmPenelopePhysics,
 /// G4EmStandardPhysics_option3, G4EmStandardPhysics_option4, G4HadronElasticPhysicsHP,
 /// G4IonBinaryCascadePhysics, G4HadronPhysicsQGSP_BIC_HP, G4NeutronTrackingCut and G4EmExtraPhysics.
+/// Each list can be given once and at most one electromagnetic list (G4Em*Physics but G4EmExtraPhysics).
+/// Only the options restG4 reads are accepted, each once (otherwise LoadConfig throws):
+/// - electromagnetic lists: pixe (default false), fluo and auger (default true);
+/// - G4RadioactiveDecay: ICM, ARM and TritiumDecay;
+/// - G4HadronPhysicsQGSP_BIC_HP and G4HadronElasticPhysicsHP (ParticleHP, global, from either list):
+///   usePhotoEvaporation, skipMissingIsotopes, neglectDopplerBroadening, doNotAdjustFinalState,
+///   produceFissionFragments, useNRESP71Model, useWendtFissionModel and verbose;
+/// - the other lists take no options.
 ///
 ///     physicsG4:
 ///       class: "TRestGeant4PhysicsLists"

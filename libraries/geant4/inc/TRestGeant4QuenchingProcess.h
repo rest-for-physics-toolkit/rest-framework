@@ -51,7 +51,8 @@ class TRestGeant4QuenchingInfo : public TRestMetadata {
 ///   one). Not applied to gamma, opticalphoton, geantino, chargedgeantino and neutrinos.
 ///
 /// Only the volumes given are quenched, each one with its model (required): those of `volume` and, with
-/// `model`, all the other volumes of the geometry; the rest keep their energy.
+/// `model`, all the other volumes of the geometry; the rest keep their energy. A `volume` expression that
+/// matches no volume of the geometry throws at InitProcess.
 ///
 ///     quenching:
 ///       class: "TRestGeant4QuenchingProcess"
@@ -112,7 +113,8 @@ class TRestGeant4QuenchingProcess : public TRestEventProcess {
     /// are recomputed in any case)
     bool fApplyToHitEnergies = true;
 
-    TRestGeant4Metadata* fGeant4Metadata = nullptr;  ///< The simulation metadata of the run (InitProcess)
+    /// The simulation metadata: that of the run (InitProcess) or, without one, the one given
+    TRestGeant4Metadata* fGeant4Metadata = nullptr;
 
     /// \brief The volume names resolved from the expressions
     std::set<std::string> GetVolumes() const { return fVolumes; }

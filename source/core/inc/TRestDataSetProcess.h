@@ -33,7 +33,7 @@ class TRestManager;
 /// * referenceSelection: how a dataset is chosen among those matching referenceFileName: "closest" in time
 ///   to the dataset processed (the smallest gap between their start and end times, 0 if they overlap;
 ///   then the closest middle times, then the first by name), e.g. the calibration taken nearest to a
-///   background. Empty (default): a single match.
+///   background. Empty (default): a single match. Another value throws at configuration.
 /// * cuts: names of the TRestCut (defined in the manager) applied to the reference; they can use run
 ///   parameters, dates and units as those of TRestDataSet (GetCutExpression).
 ///
@@ -112,6 +112,10 @@ class TRestDataSetProcess : public TRestMetadata {
 
     /// Manager given to ObtainParameters (its TRestCut), nullptr before
     const TRestManager* fManager = nullptr;  //!
+
+    /// \brief Checks the fields of this base class (referenceSelection); called by the LoadConfig of each
+    /// derived class after reading its fields
+    void CheckBaseConfig();
 
     /// \brief Loads a stored configuration of this process (with its results)
     void LoadStoredConfig(const YAML::Node& config);

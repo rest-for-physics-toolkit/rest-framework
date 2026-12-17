@@ -2,8 +2,10 @@
 
 #include <cmath>
 #include <limits>
+#include <map>
 #include <regex>
 #include <set>
+#include <stdexcept>
 #include <string>
 #include <vector>
 
@@ -140,6 +142,8 @@ void TRestGDMLReadout::BuildGeometry() {
 
     TGeoIterator it(fGeoManager->GetTopVolume());
     TGeoNode* node = nullptr;
+    // Physical IDs must be unique (one channel each)
+    std::map<int, std::string> pathOfPhysicalID;
 
     while ((node = it())) {
         if (!node->GetVolume() || node->GetVolume()->IsAssembly()) continue;
@@ -151,25 +155,31 @@ void TRestGDMLReadout::BuildGeometry() {
         for (size_t i = 0; i < fReadoutParams.fReadoutInfo.size(); ++i) {
             const auto& info = fReadoutParams.fReadoutInfo[i];
             if (std::regex_search(nodePath, match, channelRegexes[i])) {
-                int physicalID = 0;
-
+                // A captured group that is not a number (e.g. an alternative "(a|b)", which should be
+                // "(?:a|b)") would lose the channel: an error of the configuration
+                auto captured = [&](size_t group) {
+                    const std::string text = match.str(group);
+                    size_t end = 0;
+                    int number = 0;
+                    try {
+                        number = std::stoi(text, &end);
+                    } catch (const std::exception&) {
+                        end = std::string::npos;
+                    }
+                    if (end != text.size()) {
+                        throw std::runtime_error("TRestGDMLReadout: group " + std::to_string(group) +
+                                                 " captured by volume '" + info.fVolume + "' in " + nodePath +
+                                                 " is '" + text +
+                                                 "', not a number (use (?:...) for groups that are not "
+                                                 "numbers)");
+                    }
+                    return number;
+                };
+                int physicalID = currentOffsets[i];
                 if (match.size() > 2) {
-                    try {
-                        int firstCapturedNum = std::stoi(match.str(1));
-                        int secondCapturedNum = std::stoi(match.str(2));
-                        physicalID =
-                            currentOffsets[i] + (firstCapturedNum * info.fMultiplier) + secondCapturedNum;
-                    } catch (const std::exception& e) {
-                        continue;
-                    }
+                    physicalID += captured(1) * info.fMultiplier + captured(2);
                 } else if (match.size() > 1) {
-                    try {
-                        physicalID = currentOffsets[i] + std::stoi(match.str(1));
-                    } catch (const std::exception& e) {
-                        continue;
-                    }
-                } else {
-                    physicalID = currentOffsets[i];
+                    physicalID += captured(1);
                 }
 
                 if (!fGeoManager->cd(nodePath.c_str())) continue;
@@ -177,6 +187,12 @@ void TRestGDMLReadout::BuildGeometry() {
 
                 if (fPathToPhysicalIDMap.count(canonicalPath)) break;
 
+                const auto [previous, inserted] = pathOfPhysicalID.emplace(physicalID, canonicalPath);
+                if (!inserted) {
+                    throw std::runtime_error("TRestGDMLReadout: physical ID " + std::to_string(physicalID) +
+                                             " given to " + previous->second + " and " + canonicalPath +
+                                             " (check offset and multiplier of readoutInfo)");
+                }
                 fPathToPhysicalIDMap[canonicalPath] = physicalID;
                 channelsOfInfo[i].emplace_back(canonicalPath, physicalID);
                 parsedChannelsCount++;

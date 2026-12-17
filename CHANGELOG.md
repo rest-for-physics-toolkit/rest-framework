@@ -7,6 +7,18 @@ requests.
 
 ## Unreleased
 
+- Configuration errors that were accepted silently now throw: common noise reduction blocks (mode other than
+  0 or 1, centerWidth out of [0, 100], minSignalsRequired < 1, invalid baselineRange; a warning if no signal
+  was corrected in a run), inverted channel ranges of TRestRawSignalChannelSelectionProcess (an inverted keep
+  range kept every channel), TRestTrackLinearizationProcess maxNodes < 2 or maxIterations < 1, a captured
+  group that is not a number or a physical ID given twice in TRestGDMLReadout, TRestMicromegasReadout without
+  positive nChannels, pitch and thickness or with decoding IDs out of [0, 2 nChannels), a fibre family without
+  fibres, a quenching `volume` matching no volume, physics list options restG4 does not read (and repeated
+  lists or options, two electromagnetic lists), a `referenceSelection` other than "closest" without
+  `referenceFileName`, a TRestDataSet with `inputFileName` and keys of the generation, a section not found in
+  a YAML file (TRestMetadata(file, section)), restG4 `-t`, `-s`, `--runNumber` values that are not integers
+  in range (std::terminate before) and restG4 with `nEvents` 0 and no other end (it simulated 2146483647
+  events). The unused visualisation macros of restG4 (macros/mac) removed.
 - restG4: the `maxStep` of an active volume applies to every charged particle (a G4StepLimiter for each, as
   G4StepLimiterPhysics). Before, only e-, e+, mu-, mu+ and the ions of `ionLimitStepList` were limited:
   alphas, protons and the other ions kept the Geant4 steps (mm in a gas), with the energy of a long step at

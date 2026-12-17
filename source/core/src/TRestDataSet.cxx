@@ -297,6 +297,22 @@ void TRestDataSet::LoadConfig() {
 
 void TRestDataSet::ReadConfig() {
     UpdateParamsFromYAML<TRestDataSet>(fNode);
+    // inputFileName opens a dataset as it is: the keys of the generation would be ignored (and a manager
+    // would generate the dataset from filePattern while the processes take inputFileName as reference)
+    if (!fInputFileName.empty()) {
+        const std::vector<std::pair<std::string, bool>> generationKeys = {
+            {"filePattern", !fFilePattern.empty()},
+            {"observables", !fObservables.empty()},
+            {"runConditions", !fRunConditions.empty()},
+            {"cuts", !fCutNames.empty()},
+            {"columns", fColumnsConfig && fColumnsConfig.size() > 0}};
+        for (const auto& [key, given] : generationKeys) {
+            if (!given) continue;
+            throw std::runtime_error("TRestDataSet '" + fName + "': inputFileName opens a dataset already " +
+                                     "generated, it cannot be given with " + key +
+                                     " (a key of the generation)");
+        }
+    }
     for (const auto& [name, condition] : fRunConditions) {
         if (condition.empty()) {
             throw std::runtime_error("TRestDataSet '" + fName + "': empty run condition " + name);

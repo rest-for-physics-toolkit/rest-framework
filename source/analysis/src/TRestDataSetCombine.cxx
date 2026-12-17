@@ -183,6 +183,7 @@ TRestDataSetCombine::TRestDataSetCombine(const std::string& instanceName, const 
 
 void TRestDataSetCombine::LoadConfig() {
     UpdateParamsFromYAML<TRestDataSetCombine>(fNode);
+    CheckBaseConfig();
     if (fCombineFileName.empty())
         throw std::runtime_error("TRestDataSetCombine '" + fName + "': no combineFileName");
     UpdateYAMLFromParams<TRestDataSetCombine>(fNode);

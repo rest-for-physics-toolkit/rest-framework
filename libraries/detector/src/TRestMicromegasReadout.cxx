@@ -5,6 +5,7 @@
 #include <limits>
 #include <map>
 #include <stdexcept>
+#include <string>
 
 #include "TGeoBBox.h"
 #include "TGeoManager.h"
@@ -63,6 +64,14 @@ void TRestMicromegasReadoutParameters::LoadConfig() {
     }
     // A unit vector
     for (auto& component : fNormal) component = component > 0 ? 1 : component < 0 ? -1 : 0;
+    if (fNChannels <= 0 || fPitch <= 0 || fThickness <= 0 || fGasThickness < 0) {
+        throw std::runtime_error(
+            "TRestMicromegasReadoutParameters: nChannels, pitch and thickness must be positive and "
+            "gasThickness not negative (nChannels " +
+            std::to_string(fNChannels) + ", pitch " + std::to_string((double)fPitch) + " mm, thickness " +
+            std::to_string((double)fThickness) + " mm, gasThickness " +
+            std::to_string((double)fGasThickness) + " mm)");
+    }
     UpdateYAMLFromParams<TRestMicromegasReadoutParameters>(fNode);
 }
 
@@ -110,11 +119,30 @@ void TRestMicromegasReadout::BuildGeometry() {
             "TRestMicromegasReadout: 'readoutParameters' section is missing or fNode is not initialized!");
     }
 
-    InitializeReadout();
+    // A readout not configured (default constructor) keeps the default parameters (no strips); a configured
+    // one has been checked by TRestMicromegasReadoutParameters::LoadConfig
+    if (fReadoutParams.fNChannels <= 0) {
+        throw std::runtime_error("TRestMicromegasReadout '" + fName +
+                                 "': no readoutParameters (nChannels, pitch, thickness)");
+    }
+
+    // The decoding read and checked before creating the geometry: an error must not leave a geometry half
+    // built as gGeoManager (the TGeoManager of InitializeReadout), used by the overlap checks of other
+    // readouts
     if (!LoadDecoding(fDecodingFile)) {
         throw std::runtime_error("TRestMicromegasReadout::BuildGeometry - cannot load the decoding file '" +
                                  fDecodingFile + "' (not found or without channels)");
     }
+    // Physical IDs of the strips: 0 to 2 nChannels - 1 (2 nChannels is the unique ID of the gas)
+    for (const auto& [physicalID, daqID] : fPhysicalToDAQMap) {
+        if (physicalID < 0 || physicalID >= 2 * fReadoutParams.fNChannels) {
+            throw std::runtime_error("TRestMicromegasReadout '" + fName + "': physical ID " +
+                                     std::to_string(physicalID) + " (DAQ channel " + std::to_string(daqID) +
+                                     ") of " + fDecodingFile + " out of [0, " +
+                                     std::to_string(2 * fReadoutParams.fNChannels) + ")");
+        }
+    }
+    InitializeReadout();
 
     const auto pitch = fReadoutParams.fPitch;
     const auto nChannels = fReadoutParams.fNChannels;

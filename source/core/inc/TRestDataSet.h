@@ -22,7 +22,8 @@ class TRestCut;
 /// so the information of the runs is never lost or summarized. See the class documentation in
 /// TRestDataSet.cxx for the details of every parameter and of the dataset file.
 ///
-/// Configuration keys (`inputFileName` opens an existing dataset instead of generating one):
+/// Configuration keys (`inputFileName` opens an existing dataset instead of generating one; it cannot be
+/// given with the keys of the generation, filePattern, observables, runConditions, cuts and columns):
 ///
 /// \code{.yaml}
 /// dataSet:

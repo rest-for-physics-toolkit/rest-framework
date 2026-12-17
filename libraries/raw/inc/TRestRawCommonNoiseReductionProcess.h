@@ -54,7 +54,7 @@ class TRestCommonNoiseBlock : public TRestMetadata {
     TRestCommonNoiseBlock();
     /// \brief Constructor from the YAML node of one `channels` entry.
     TRestCommonNoiseBlock(const std::string& name, const YAML::Node& node);
-    /// \brief Reads the registered keys of the block from its YAML node.
+    /// \brief Reads and checks the registered keys of the block.
     void LoadConfig() override;
     void Initialize() override {}
     std::string GetClassName() const override { return "TRestCommonNoiseBlock"; }
@@ -76,7 +76,9 @@ class TRestCommonNoiseBlock : public TRestMetadata {
 /// noise is the median (mode 0) or the average of a window around the median (mode 1) of the remaining
 /// signals, and every corrected signal is shifted by the mean baseline minus that value (clamped to the
 /// short range), in all the bins. Nothing is done if fewer than
-/// `minSignalsRequired` signals are available. The event is never dropped; no observables.
+/// `minSignalsRequired` signals are available. The event is never dropped; no observables. A mode other
+/// than 0 or 1, centerWidth out of [0, 100], minSignalsRequired < 1 or a baselineRange without
+/// 0 <= first < second throw at configuration; a warning at the end of the run if no signal was corrected.
 ///
 /// Example (one block per AGET chip):
 /// \code
@@ -103,12 +105,18 @@ class TRestRawCommonNoiseReductionProcess : public TRestEventProcess {
     /// Parameters used for the single implicit block when fBlocks is empty.
     TRestCommonNoiseBlock fDefaultBlock;
 
+    /// Events processed in this run (not configurable).
+    long fEvents = 0;  //!
+    /// Signals corrected in this run, to warn when none was (not configurable).
+    long fCorrectedSignals = 0;  //!
+
    public:
     /// \brief Applies common-noise subtraction in place to the signals of `signalEvent` that belong to
     /// `block`, filtering by baseline sigma first (the signals not corrected are left unchanged).
     /// \param signalEvent Event modified in place.
     /// \param block Signal IDs and parameters of the correction.
-    static void ProcessBlock(TRestRawSignalEvent& signalEvent, const TRestCommonNoiseBlock& block);
+    /// \return Number of signals corrected.
+    static int ProcessBlock(TRestRawSignalEvent& signalEvent, const TRestCommonNoiseBlock& block);
 
     /// User-defined noise blocks (YAML key: "channels"). Empty means "treat
     /// the whole event as a single block" using fDefaultBlock's parameters.
@@ -123,10 +131,12 @@ class TRestRawCommonNoiseReductionProcess : public TRestEventProcess {
 
     /// \brief Reads the `channels` blocks.
     virtual void LoadConfig() override;
-    void InitProcess() override {}
+    /// \brief Resets the counters of the run.
+    void InitProcess() override;
     /// \brief Copies the input event and corrects each block (or the whole event without blocks).
     bool ProcessEvent(const TRestEvent& input, TRestEvent& output) override;
-    void EndProcess() override {}
+    /// \brief Warns if no signal was corrected in the run.
+    void EndProcess() override;
 
     std::string GetInputEvent() const override { return "TRestRawSignalEvent"; }
     std::string GetOutputEvent() const override { return "TRestRawSignalEvent"; }

@@ -277,6 +277,11 @@ TEST(DataSet, Errors) {
     EXPECT_THROW(noPattern.Define("x", "1"), std::runtime_error);
     // An empty run condition
     EXPECT_THROW(TRestDataSet("bad", DataSetConfig(dir, "runConditions: {a: \"\"}\n")), std::runtime_error);
+    // inputFileName (a dataset already generated) with a key of the generation: thrown before opening it
+    EXPECT_THROW(TRestDataSet("both", DataSetConfig(dir, "inputFileName: Dataset.root\n")),
+                 std::runtime_error);
+    EXPECT_THROW(TRestDataSet("both", YAML::Load("{inputFileName: Dataset.root, cuts: [fiducial]}")),
+                 std::runtime_error);
 }
 
 // ---------------------------------------------------------------------------

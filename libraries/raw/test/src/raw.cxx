@@ -497,12 +497,13 @@ TEST(RawChannelSelection, RemoveRangeAndDropEmptyEvent) {
     EXPECT_FALSE(process->ProcessEvent(onlyRemoved, output2));
 }
 
-TEST(RawChannelSelection, InvertedRangeIgnored) {
-    auto process = MakeProcess<TRestRawSignalChannelSelectionProcess>("sel", "keepChannelRange: [[12, 10]]");
-    EXPECT_TRUE(process->fKeepChannelRange.empty());
-    // Without keep fields all the signals are kept
-    EXPECT_FALSE(process->IsRemoved(11));
-    EXPECT_FALSE(process->IsRemoved(100));
+TEST(RawChannelSelection, InvertedRangeThrows) {
+    // Ignoring it would leave no keep range, which keeps every channel
+    EXPECT_THROW(MakeProcess<TRestRawSignalChannelSelectionProcess>("sel", "keepChannelRange: [[12, 10]]"),
+                 std::runtime_error);
+    EXPECT_THROW(
+        MakeProcess<TRestRawSignalChannelSelectionProcess>("sel", "removeChannelRange: [[0, 5], [9, 8]]"),
+        std::runtime_error);
 }
 
 // ---------------------------------------------------------------------------------------------------------
@@ -596,6 +597,15 @@ TEST(RawCommonNoiseReduction, BlocksAndMinimumSignals) {
     for (int id = 0; id < 10; id++) few.AddSignal(id, CommonNoiseSignal(256, 250));
     ASSERT_TRUE(defaultProcess->ProcessEvent(few, fewOutput));
     for (int s = 0; s < 10; s++) EXPECT_EQ(fewOutput.GetSignal(s).GetData(), CommonNoiseSignal(256, 250));
+
+    // Invalid block parameters throw at configuration
+    for (const std::string block : {"mode: 2", "centerWidth: -5", "centerWidth: 101", "minSignalsRequired: 0",
+                                    "baselineRange: [-1, 100]", "baselineRange: [100, 100]"}) {
+        EXPECT_THROW(MakeProcess<TRestRawCommonNoiseReductionProcess>(
+                         "cnr3", "channels:\n  - channelRange: [[0, 11]]\n    " + block + "\n"),
+                     std::runtime_error)
+            << block;
+    }
 }
 
 TEST(RawCommonNoiseReduction, SignalRange) {

@@ -34,6 +34,16 @@ std::string TRestDataSetProcess::AsDouble(ROOT::RDF::RNode& frame, const std::st
     return name;
 }
 
+/// \brief Checks the fields of the base class, called by the LoadConfig of the derived classes:
+/// referenceSelection empty or "closest" (normalised, any case), also without referenceFileName (a typo
+/// would otherwise pass until a reference pattern is given). Throws std::invalid_argument otherwise.
+void TRestDataSetProcess::CheckBaseConfig() {
+    if (!fReferenceSelection.empty()) {
+        fReferenceSelection =
+            TRestTools::NormalizeOption("referenceSelection", fReferenceSelection, {"closest"});
+    }
+}
+
 void TRestDataSetProcess::LoadStoredConfig(const YAML::Node& config) {
     SetYAMLNode(TRestYAMLUtils::Detach(config));
     LoadConfig();
@@ -42,10 +52,6 @@ void TRestDataSetProcess::LoadStoredConfig(const YAML::Node& config) {
 std::string TRestDataSetProcess::ResolveReference(const TRestDataSet& dataSet) const {
     const std::string context = GetClassName() + " '" + fName + "'";
     if (fReferenceFileName.empty()) return dataSet.fInputFileName;
-    if (!fReferenceSelection.empty() && fReferenceSelection != "closest") {
-        throw std::runtime_error(context + ": referenceSelection '" + fReferenceSelection +
-                                 "' is not valid (\"closest\" or empty)");
-    }
     std::vector<std::string> files;
     for (const auto& file : TRestTools::GetFilesMatchingPattern(fReferenceFileName))
         files.push_back(TRestTools::GetFullPath(file));

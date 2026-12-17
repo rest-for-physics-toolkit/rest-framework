@@ -17,7 +17,8 @@ class TRestFibreFamily : public TRestMetadata {
     /// `pitch`: distance between neighbour fibres, the same along both transverse axes
     TRestWithUnits fPitch = 0;
     /// `offset`: position of the first fibre along the two transverse axes (in cyclic order after the axis:
-    /// X: Y and Z; Y: Z and X; Z: X and Y), from the lower corner of the box of the readout
+    /// X: Y and Z; Y: Z and X; Z: X and Y), from the lower corner of the box of the readout; in [0, size]
+    /// (otherwise the family has no fibres and the configuration throws)
     std::array<TRestWithUnits, 2> fOffset = {0.0, 0.0};
     /// `volume`: logical volume of the fibre in the GDML of the simulation (the placements written by
     /// TRestFibreReadout::WriteGDMLPlacements)
