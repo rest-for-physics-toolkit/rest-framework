@@ -26,6 +26,7 @@ class FEMDAQDCC : public FEMDAQ {
     virtual void startDAQ(const std::vector<std::string>& flags) override;
     /// \brief Sends a command to the DCC and waits for its reply. `asic <id> gain 0x<g> time 0x<t>` is
     /// translated into the write of the ASIC register; throws on a wrong syntax or a timeout
+    /// (CommandTimeout), an error reply is written
     virtual void SendCommand(const char* cmd) override;
     /// \brief Pedestal run: `nTriggers` (100) triggers accumulating the pedestal histograms, then centers
     /// the pedestals at `mean` (250) and sets the thresholds at `stdDev` (5.0) standard deviations
@@ -38,7 +39,8 @@ class FEMDAQDCC : public FEMDAQ {
     /// \brief Trigger and readout loop of startDAQ, until the end of the run
     void AcquisitionLoop(FEMProxy& FEM, const std::vector<int>& fecs, int mode, bool internal,
                          std::chrono::high_resolution_clock::time_point rS);
-    /// \brief Sends a command to the DCC and reads its reply (10 s timeout)
+    /// \brief Sends a command to the DCC and reads its reply (10 s timeout), after discarding the datagrams
+    /// left by a previous command (FEMSocket::Drain)
     /// \param pckType -1 for an ASCII reply; >= 0 for binary data packets, read until the end of event or
     /// request (or pckType packets if > 0), the ADC data go to the buffer of the event builder
     /// \return true only if the command is `wait` and the DCC replied an error (no trigger yet, retry);

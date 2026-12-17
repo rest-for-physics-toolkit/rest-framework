@@ -7,6 +7,18 @@ requests.
 
 ## Unreleased
 
+- restDAQ operation: a FEM, the TCM or the DCC that does not reply in 10 s stops the command file (and the
+  run in progress), while an error code in a reply (e.g. an invalid command) is written with the command and
+  the commands go on. After CTRL-C a command file goes on to its end (its configuration commands) without
+  `fopen`, `startDAQ` nor `Pedestals` (it went on with them: empty runs, the DCC commands did not wait for
+  their replies); CTRL-C interrupts a `sleep` in progress; during `addMetadata` it ends femclient. femclient
+  exits with 1 when aborted (configuration, a command file stopped by a timeout, CTRL-C during
+  `addMetadata`; it was 0). A failed request thread of ARC/FEMINOS ends the run (the other FEMs went on, or
+  the program hung). The event builders do not pause while they build events (ARC/FEMINOS were limited to
+  about 2 kHz, DCC to 500 Hz) and, at the end of the run, build all the complete events left (at most 500
+  before). DCC event IDs are the 14-bit counter unwrapped (they repeated every 16384 events). Before a
+  command to the TCM or the DCC the late datagrams of a previous one are discarded, and only those of its
+  address are replies.
 - restDAQ: the subruns of a run are numbered from 1 (as FEMDAQ; it was the `subRunNumber` of the
   configuration, 0 by default, which is now an error). `runNumber: incremental`: the largest run number of the
   files in the data directory + 1 (as FEMDAQ), besides `auto`. The DAQ viewer takes the lowest subrun of a run

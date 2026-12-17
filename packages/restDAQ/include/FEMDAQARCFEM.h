@@ -1,5 +1,8 @@
 #pragma once
 
+#include <utility>
+#include <vector>
+
 #include "FEMDAQ.h"
 
 /// \file FEMDAQARCFEM.h
@@ -61,10 +64,11 @@ class FEMDAQARCFEM : public FEMDAQ {
     ~FEMDAQARCFEM();
 
     /// \brief Starts the event builder and the update thread, and a request thread per active FEM
-    /// (SendDAQCmdThread) until the end of the run; then stops the threads (stopDAQ)
+    /// (SendDAQCmdThread) until the end of the run; then stops the threads (stopDAQ). A failed request
+    /// thread ends the run (stopRun) and its exception is rethrown
     virtual void startDAQ(const std::vector<std::string>& flags) override;
-    /// \brief Sends the command to all the active FEMs in parallel and waits for their replies; throws if
-    /// a FEM fails or does not reply in 10 s
+    /// \brief Sends the command to all the active FEMs in parallel and waits for their replies: an error
+    /// code of a FEM is written (the commands go on), a FEM that does not reply in 10 s throws CommandTimeout
     virtual void SendCommand(const char* cmd) override;
 
     /// \brief Function of the receiver thread of a FEM: data frames to its tmpBuffer (credits and, for
@@ -72,15 +76,28 @@ class FEMDAQARCFEM : public FEMDAQ {
     /// in the log
     void FEMReceiverThread(FEMProxy& FEM);
     /// \brief Function of the event builder thread: builds each event with the event of every active FEM,
-    /// checks the sync between the FEMs (timestamps within 1 us, the event ID and time are those of the
-    /// majority) and writes the events with signals. When stopEventBuilder is set it writes the data left
-    /// (at most ~250 ms) and ends with a sync summary
+    /// checks the sync between the FEMs (VoteSync: timestamps within 1 us, the event ID and time are those
+    /// of the majority) and writes the events with signals, without pause while events are built. When
+    /// stopEventBuilder is set it builds the events left until none is completed for 200 iterations (about
+    /// 100 ms) and ends with a sync summary
     void EventBuilder();
-    /// \brief Sends a command to a FEM
-    /// \param wait wait (10 s) for a reply and log the command; false for the `daq` requests
+
+    /// \brief Result of the sync vote of the FEMs for an event (VoteSync)
+    struct SyncVote {
+        int reference = -1;        ///< Index of the FEM whose time agrees with most FEMs, -1 if none
+        bool inSync = false;       ///< All the FEMs agree with the reference
+        bool hasMajority = false;  ///< More than half of the FEMs agree with the reference
+    };
+    /// \brief Sync vote of an event: the reference is the first FEM whose timestamp is within tolerance of
+    /// the most FEMs (FEMs without event header, FEMProxy::kNoEvCount, neither vote nor are voted)
+    /// \param events event counter and timestamp (ticks of 10 ns) of each active FEM
+    /// \param tolerance timestamp difference allowed, in ticks
+    static SyncVote VoteSync(const std::vector<std::pair<uint32_t, uint64_t>>& events, uint64_t tolerance);
+    /// \brief Sends a command to a FEM; with wait, an error code in the reply is written (stdout and log)
+    /// \param wait wait (10 s, CommandTimeout) for a reply and log the command; false for the `daq` requests
     void SendCommand(const char* cmd, FEMProxy& FEM, bool wait = true);
-    /// \brief Waits (10 s timeout) for a reply of the FEM: cmd_rcv (frames that are not data) above the
-    /// value it had before sending the command
+    /// \brief Waits (10 s timeout, CommandTimeout) for a reply of the FEM: cmd_rcv (frames that are not
+    /// data) above the value it had before sending the command
     void waitForCmd(FEMProxy& FEM, uint32_t repliesBefore);
     /// \brief Request thread of a FEM during the run: sends `daq` requests (credits) as the frames arrive,
     /// and `daq 0` at the end of the run

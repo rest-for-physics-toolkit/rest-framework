@@ -327,6 +327,8 @@ bool DCCPacket::TryExtractNextEvent(std::deque<uint16_t>& buffer, size_t& idx, s
 
     while (idx < buffSize) {
         if (buffer[idx] == 0xFFFF) {
+            // The mark and its 3 words of timestamp (written together by FEMDAQDCC)
+            if (idx + 4 > buffSize) return false;
             idx += 4;
             endOfEvent = true;
             break;
@@ -355,6 +357,13 @@ bool DCCPacket::TryExtractNextEvent(std::deque<uint16_t>& buffer, size_t& idx, s
     idx = 0;
 
     return true;
+}
+
+uint64_t DCCPacket::UnwrapEventCount(uint32_t count, uint64_t previous) {
+    constexpr uint64_t kPeriod = 0x4000;  // 14 bits
+    uint64_t value = (previous & ~(kPeriod - 1)) | (count & (kPeriod - 1));
+    if (value < previous) value += kPeriod;
+    return value;
 }
 
 void DCCPacket::ParseEventFromWords(std::vector<uint16_t>& event, TRestRawSignalEvent& sEvent, uint64_t& tS,

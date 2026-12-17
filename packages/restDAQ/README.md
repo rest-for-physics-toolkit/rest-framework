@@ -25,8 +25,16 @@ femclient --version                     # version of the code (also printed at t
 
 The configuration file can also be given with `-c`/`--config-file`. A command file (`-e`, `exec`) has one
 command per line, as typed in the console; empty lines and lines starting with `#` are skipped (see
-`examples/commands.txt`). A failed command (wrong arguments, FEM timeout...) writes its error and the session
-continues. CTRL-C aborts the run in progress and ends the interactive console; the files are closed at exit.
+`examples/commands.txt`). A failed command (wrong arguments, an error code in the reply of a FEM, e.g. an
+invalid command) writes its error and the session continues. A FEM (or the TCM, the DCC) that does not reply
+in 10 s stops the run in progress and the command file (the console writes the error and continues). CTRL-C
+aborts the run in progress (and a `sleep` in progress) and ends the interactive console; the files are closed
+at exit. A command file goes on to its end after CTRL-C, without `fopen`, `startDAQ` nor `Pedestals` (no new
+run): its configuration commands are executed (e.g. those taking the electronics out of the DAQ mode), its
+later `sleep`s too. CTRL-C during `addMetadata` ends femclient. The exit code is 1 when femclient is aborted
+(a wrong command line or configuration, a command file stopped by a timeout, CTRL-C during `addMetadata`).
+Before each command to the TCM or the DCC the datagrams left by a previous one (a late reply) are discarded,
+and only the datagrams of its address are taken as replies.
 
 The commands are those of `mclient` (sent to the active FEMs) plus:
 
@@ -92,7 +100,10 @@ signals of each event, a pad per ASIC:
   event). The changes of state (`[SYNC] ERROR FEMs out of sync`, `FEMs back in sync`) are written in stdout
   and in the logs of the FEMs, a warning is written when some FEMs have their event and others send nothing
   for 10 s, and a summary (events in sync, frames lost per FEM) at the end of the run. The events out of sync
-  are counted in Prometheus.
+  are counted in Prometheus. A request thread that fails ends the run (the others stop).
+* The event builder does not pause while it builds events; at the end of the run it builds the events left
+  until none is completed for about 100 ms (ARC/FEMINOS; 200 ms DCC). DCC: the event ID is the 14-bit event
+  counter of the packets unwrapped (it repeated every 16384 events).
 * The update thread writes the number of events and the rate every `updateRate`, updates Prometheus and ends
   the run at `nEvents` or `time`. At the end of the run the event builder writes the data left and stops.
 
@@ -105,6 +116,7 @@ dump of the configuration (`run_metadata_info`, label `metadata`) of the run as 
 
 ## Tests
 
-With `BUILD_TESTING` (`test/`, ctest label `restDAQ`), without electronics: a FEMINOS data frame built in
-memory is split into events and decoded into a TRestRawSignalEvent, and the configuration of a run (RunConfig)
-is read from a YAML file.
+With `BUILD_TESTING` (`test/`, ctest label `restDAQ`), without electronics: a FEMINOS data frame and DCC data
+packets built in memory are split into events (also incomplete ones, a packet of size 0) and decoded into a
+TRestRawSignalEvent; the unwrap of the DCC event counter and the sync vote of the FEMs
+(FEMDAQARCFEM::VoteSync) are checked, and the configuration of a run (RunConfig) is read from a YAML file.

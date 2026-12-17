@@ -161,6 +161,8 @@ void FEMDAQDCC::EventBuilder() {
 
     double lastTimeSaved = runStartTime;
     uint32_t ev_count = 0;
+    // The counter of the packets has 14 bits: the event ID is the counter unwrapped
+    uint64_t eventCount = 0;
     uint64_t ts = 0x0;
     double eventTime = 0;  // Time of the last event built
 
@@ -168,7 +170,10 @@ void FEMDAQDCC::EventBuilder() {
 
     bool newEvent = false;
     bool emptyBuffer = true;
-    int tC = 0;
+    // Iterations without an event built: at the stop the events left are built until none is completed for
+    // kDrainIdle of them, instead of a fixed number
+    constexpr int kDrainIdle = 100;
+    int idle = 0;
 
     std::vector<uint16_t> eventBuffer;
     eventBuffer.reserve(6 * 72 * 4 * 600);
@@ -199,7 +204,8 @@ void FEMDAQDCC::EventBuilder() {
             DCCPacket::ParseEventFromWords(eventBuffer, sEvent, ts, ev_count);
             eventBuffer.clear();
             sEvent.AddFEM(FEM.femID, ev_count, ts, sEvent.GetNumberOfSignals());
-            sEvent.SetID(static_cast<int>(ev_count));
+            eventCount = DCCPacket::UnwrapEventCount(ev_count, eventCount);
+            sEvent.SetID(static_cast<int>(eventCount));
             eventTime = (double)ts * 1.E-8 + runStartTime;
             sEvent.SetTime(eventTime);
 
@@ -212,28 +218,27 @@ void FEMDAQDCC::EventBuilder() {
                 }
             }
 
-            newEvent = false;
             eventBuffer.clear();
 
             if (sEvent.GetNumberOfSignals() > 0) ++storedEvents;
             sEvent.Initialize();
         }
 
+        idle = newEvent ? 0 : std::min(idle + 1, kDrainIdle);  // bounded: a run of days would overflow it
         if (stopEventBuilder) {
-            if (tC % 100 == 0) {
-                if (runConfig.verboseLevel >= RunConfig::Verbosity::REST_Debug)
-                    std::cout << "FEM " << FEM.femID << " Buffer size " << FEM.buffer.size() << std::endl;
-            }
-            tC++;
-            if (tC >= 500) break;
+            if (idle % 100 == 1 && runConfig.verboseLevel >= RunConfig::Verbosity::REST_Debug)
+                std::cout << "FEM " << FEM.femID << " Buffer size " << FEM.buffer.size() << std::endl;
+            if (idle >= kDrainIdle) break;
         }
 
-        std::this_thread::sleep_for(std::chrono::milliseconds(2));
+        // No pause while events are built
+        if (!newEvent) std::this_thread::sleep_for(std::chrono::milliseconds(2));
+        newEvent = false;
     }
 
     std::cout << TRestTools::GetTimeStampFromUnixTime(runStartTime)
-              << " End of event builder: " << storedEvents << " events stored and " << ev_count
-              << " events triggered" << std::endl;
+              << " End of event builder: " << storedEvents << " events stored, event counter " << eventCount
+              << std::endl;
 
     if (!FEM.buffer.empty()) {
         std::cout << "FEM " << FEM.femID << " Buffer size left " << FEM.buffer.size() << std::endl;
@@ -281,6 +286,11 @@ void FEMDAQDCC::SendCommand(const char* cmd) {
 bool FEMDAQDCC::SendCommand(const char* cmd, FEMProxy& FEM, int pckType) {
     // pckType = -1 ASCII, >=0 Binary
 
+    // A late reply of a previous command (after its timeout) or data left by an aborted request would be
+    // read as the reply of this one
+    if (const int discarded = FEM.Drain())
+        WriteLog(FEM, ">> FEM " + std::to_string(FEM.femID) + ": " + std::to_string(discarded) +
+                          " late datagram(s) discarded before " + cmd);
     FEM.Send(cmd);
 
     const bool logCmd =

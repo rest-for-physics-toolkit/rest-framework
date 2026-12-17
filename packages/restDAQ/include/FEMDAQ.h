@@ -53,7 +53,8 @@ class FEMDAQ {
     /// running. startDAQ calls it when the run ends, so the files can be closed after it.
     void stopDAQ();
     /// \brief Sends a command (a line not handled by CommandFetcher) to the active FEMs (or the TCM) and
-    /// waits for the reply; throws on an error or a timeout
+    /// waits for the reply. An error reply (e.g. an invalid command) is written in stdout and the log, the
+    /// commands go on; no reply in 10 s throws CommandTimeout (it stops a command file)
     virtual void SendCommand(const char* cmd) = 0;
     /// \brief `Pedestals` command (DCC only): pedestal acquisition and thresholds
     virtual void Pedestals(const std::vector<std::string>& flags) {

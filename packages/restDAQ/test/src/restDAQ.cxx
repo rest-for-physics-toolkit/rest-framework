@@ -1,7 +1,8 @@
 /// Unit tests of restDAQ (GoogleTest, BUILD_TESTING), without electronics: a FEMINOS data frame built word
 /// by word, split into events (TryExtractNextEvent, also when it arrives in two parts) and decoded into a
-/// TRestRawSignalEvent (ParseEventFromWords), and the configuration of a run (RunConfig) read from a YAML
-/// file written in the work directory.
+/// TRestRawSignalEvent (ParseEventFromWords); DCC data packets and end-of-event marks, the unwrap of the
+/// 14-bit DCC event counter and the sync vote of the FEMs of the ARC/FEMINOS event builder; and the
+/// configuration of a run (RunConfig) read from a YAML file written in the work directory.
 
 #include <TRestRawSignalEvent.h>
 #include <gtest/gtest.h>
@@ -13,7 +14,11 @@
 #include <string>
 #include <vector>
 
+#include "FEMDAQARCFEM.h"
 #include "FEMINOSPacket.h"
+// DCCPacket.h defines GET_EVENT_TYPE with another layout (DAQ-14); the FEMINOS one is not used here
+#undef GET_EVENT_TYPE
+#include "DCCPacket.h"
 #include "RunConfig.h"
 
 namespace fs = std::filesystem;
@@ -44,6 +49,21 @@ std::vector<uint16_t> FeminosFrame() {
 
 /// Physical channel of the FEMINOS channel: channel + 72 * chip + 288 * card
 constexpr int kChannel = 5 + 2 * 72 + 288;
+
+/// Words of a DCC data packet (network byte order, as received): read-back arguments, event type/count and
+/// samples (the sample count is the number of sample words unless given)
+std::vector<uint16_t> DccPacket(uint16_t args, uint16_t ecnt, const std::vector<uint16_t>& samples,
+                                int sampleCount = -1) {
+    const uint16_t scnt = sampleCount < 0 ? samples.size() : sampleCount;
+    std::vector<uint16_t> words = {
+        static_cast<uint16_t>(2 * (8 + samples.size())), 0, 0, args, 0, 0, ecnt, scnt};
+    words.insert(words.end(), samples.begin(), samples.end());
+    for (auto& word : words) word = htons(word);
+    return words;
+}
+
+/// End-of-event mark added by FEMDAQDCC (host byte order): 0xFFFF and the timestamp 0x000300020001
+const std::vector<uint16_t> kDccEndOfEvent = {0xFFFF, 0x0003, 0x0002, 0x0001};
 
 /// A restDAQ configuration in the work directory (FEMINOS, one FEM) with extra keys of the run
 std::string WriteConfig(const std::string& runKeys) {
@@ -163,4 +183,98 @@ TEST(RunConfig, RunAndDAQFromTheConfiguration) {
     const std::string inDirectory = "  runNumber: incremental\n  outputFileName: \"[runNumber]/file.root\"\n";
     EXPECT_THROW(RunConfig(WriteConfig(inDirectory), {}), std::exception);
     EXPECT_THROW(RunConfig(std::string(TESTS_WORK_DIR) + "/missing.yaml", {}), std::exception);
+}
+
+TEST(DCCPacket, EventExtractedAndDecoded) {
+    // Channel 10 of the ASIC 0 of the FEC 0 (arg1 = 6 * 10, arg2 = 0): physical channel 10 - 3; event count
+    // 5 (type bits above); the samples 100, 200 and 300 from the cell 10
+    const auto packet = DccPacket(60, 0x4005, {0x1000 | 10, 100, 200, 300});
+    std::deque<uint16_t> buffer(packet.begin(), packet.end());
+    size_t index = 0;
+    std::vector<uint16_t> event;
+    // Without the end-of-event mark the event is not complete; the search goes on from the end
+    EXPECT_FALSE(DCCPacket::TryExtractNextEvent(buffer, index, event));
+    EXPECT_EQ(index, packet.size());
+    // The mark without its timestamp yet: not complete
+    buffer.push_back(0xFFFF);
+    EXPECT_FALSE(DCCPacket::TryExtractNextEvent(buffer, index, event));
+    buffer.pop_back();
+    buffer.insert(buffer.end(), kDccEndOfEvent.begin(), kDccEndOfEvent.end());
+    ASSERT_TRUE(DCCPacket::TryExtractNextEvent(buffer, index, event));
+    EXPECT_EQ(event.size(), packet.size() + 4);
+    EXPECT_TRUE(buffer.empty());
+    EXPECT_EQ(index, 0u);
+
+    TRestRawSignalEvent signals;
+    uint64_t timestamp = 0;
+    uint32_t count = 0;
+    DCCPacket::ParseEventFromWords(event, signals, timestamp, count);
+    EXPECT_EQ(timestamp, 0x000300020001ULL);
+    EXPECT_EQ(count, 5u);
+    ASSERT_EQ(signals.GetNumberOfSignals(), 1);
+    const auto& signal = signals.GetSignalByID(7);
+    ASSERT_EQ(signal.GetData().size(), 512u);
+    EXPECT_EQ(signal.GetData()[10], 100);
+    EXPECT_EQ(signal.GetData()[12], 300);
+    EXPECT_EQ(signal.GetData()[13], 0);
+
+    // A packet of size 0 (misaligned data) is skipped word by word, not an endless loop
+    buffer = {0};
+    buffer.insert(buffer.end(), kDccEndOfEvent.begin(), kDccEndOfEvent.end());
+    index = 0;
+    ASSERT_TRUE(DCCPacket::TryExtractNextEvent(buffer, index, event));
+    EXPECT_EQ(event.size(), 5u);
+
+    // A sample count above the words of the event: only the samples present are read
+    event = DccPacket(60, 0x4006, {0x1000 | 10, 100}, 400);
+    event.insert(event.end(), kDccEndOfEvent.begin(), kDccEndOfEvent.end());
+    TRestRawSignalEvent truncated;
+    DCCPacket::ParseEventFromWords(event, truncated, timestamp, count);
+    EXPECT_EQ(count, 6u);
+    ASSERT_EQ(truncated.GetNumberOfSignals(), 1);
+    EXPECT_EQ(truncated.GetSignalByID(7).GetData()[10], 100);
+}
+
+TEST(DCCPacket, EventCountUnwrapped) {
+    // The 14-bit counter of the packets: + 16384 each time it decreases
+    uint64_t count = DCCPacket::UnwrapEventCount(0, 0);
+    EXPECT_EQ(count, 0u);
+    count = DCCPacket::UnwrapEventCount(16383, count);
+    EXPECT_EQ(count, 16383u);
+    count = DCCPacket::UnwrapEventCount(0, count);
+    EXPECT_EQ(count, 16384u);
+    count = DCCPacket::UnwrapEventCount(0, count);  // the same event again (no signals): unchanged
+    EXPECT_EQ(count, 16384u);
+    count = DCCPacket::UnwrapEventCount(5, count);
+    EXPECT_EQ(count, 16389u);
+    count = DCCPacket::UnwrapEventCount(2, count);
+    EXPECT_EQ(count, 32770u);
+}
+
+TEST(FEMDAQARCFEM, SyncVoteOfTheFEMs) {
+    constexpr uint64_t kTolerance = 100;
+    constexpr uint32_t kNoHeader = FEMProxy::kNoEvCount;
+    // All the FEMs within the tolerance (100 ticks included)
+    auto vote = FEMDAQARCFEM::VoteSync({{7, 1000}, {7, 1100}, {7, 1050}}, kTolerance);
+    EXPECT_EQ(vote.reference, 0);
+    EXPECT_TRUE(vote.inSync);
+    EXPECT_TRUE(vote.hasMajority);
+    // One FEM out: the reference is one of the majority
+    vote = FEMDAQARCFEM::VoteSync({{7, 5000}, {7, 1000}, {7, 1010}}, kTolerance);
+    EXPECT_EQ(vote.reference, 1);
+    EXPECT_FALSE(vote.inSync);
+    EXPECT_TRUE(vote.hasMajority);
+    // Two FEMs that disagree: no majority (the first one is the reference)
+    vote = FEMDAQARCFEM::VoteSync({{7, 1000}, {8, 2000}}, kTolerance);
+    EXPECT_EQ(vote.reference, 0);
+    EXPECT_FALSE(vote.inSync);
+    EXPECT_FALSE(vote.hasMajority);
+    // A FEM without event header neither votes nor is voted
+    vote = FEMDAQARCFEM::VoteSync({{kNoHeader, 1000}, {7, 1000}, {7, 1000}}, kTolerance);
+    EXPECT_EQ(vote.reference, 1);
+    EXPECT_FALSE(vote.inSync);
+    EXPECT_TRUE(vote.hasMajority);
+    vote = FEMDAQARCFEM::VoteSync({{kNoHeader, 0}}, kTolerance);
+    EXPECT_EQ(vote.reference, -1);
+    EXPECT_FALSE(vote.hasMajority);
 }

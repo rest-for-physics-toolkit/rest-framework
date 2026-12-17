@@ -170,18 +170,18 @@ void RunConfig::UpdateInfo() {
 
     auto readField = [&](const std::string& prompt) -> std::string {
         if (CommandFetcher::g_shutdown.load()) {
-            throw std::runtime_error("AddMetadata aborted (CTRL-C)");
+            throw SessionAborted("AddMetadata aborted (CTRL-C)");
         }
 
         char* buffer = readline(prompt.c_str());
 
         if (CommandFetcher::g_shutdown.load()) {
             if (buffer) free(buffer);
-            throw std::runtime_error("AddMetadata aborted (CTRL-C)");
+            throw SessionAborted("AddMetadata aborted (CTRL-C)");
         }
 
         if (buffer == nullptr) {
-            throw std::runtime_error("AddMetadata aborted (CTRL-C)");
+            throw SessionAborted("AddMetadata aborted (CTRL-C)");
         }
 
         std::string str(buffer);
