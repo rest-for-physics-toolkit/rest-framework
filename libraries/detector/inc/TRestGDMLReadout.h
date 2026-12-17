@@ -90,8 +90,14 @@ class TRestGDMLReadoutParameters : public TRestMetadata {
 class TRestGDMLReadout : public TRestDetectorReadout {
    private:
     /// Global position of the readout volume of each physical ID, computed at the first GetReadoutPosition
-    /// (navigating the geometry once, not for each hit); each thread has its own readouts
-    mutable std::map<int, ROOT::Math::XYZVector> fReadoutPositions;  //!
+    /// (navigating the geometry once, not for each hit), and the geometry it was computed for (nullptr: not
+    /// computed); then read without the lock by the threads, which share the readout
+    mutable std::map<int, ROOT::Math::XYZVector> fReadoutPositions;        //!
+    mutable std::atomic<const TGeoManager*> fReadoutPositionsOf{nullptr};  //!
+
+   protected:
+    /// \brief Also forgets the positions of the readout volumes.
+    void ClearGeometryCaches() override;
 
    public:
     TRestGDMLReadoutParameters fReadoutParams;  ///< `readoutParameters`

@@ -287,6 +287,25 @@ TEST(DetectorSignalEvent, AddRemoveAndAccess) {
     copy.CopyFrom(&event);
     ASSERT_EQ(copy.GetNumberOfSignals(), 1);
     EXPECT_DOUBLE_EQ(copy.GetSignalByID(20).GetPoint(0).second, 5);
+
+    // The index of the signal IDs (DET-11) follows the removals, the additions and new contents
+    event.AddSignal(10, {{0, 7}});
+    EXPECT_EQ(event.GetSignalByID(10).GetNPoints(), 1);
+    event.AddSignal(10, {{0, 8}});  // repeated after a removal: ignored
+    ASSERT_EQ(event.GetNumberOfSignals(), 2);
+    EXPECT_FALSE(event.HasSignalID(30));
+    event.AddSignal(30, {{0, 1}});
+    EXPECT_EQ(event.GetSignal(2).GetSignalID(), 30);
+    EXPECT_TRUE(event.HasSignalID(30));
+    TRestDetectorSignalEvent other;
+    other.AddSignal(40, {{0, 4}});
+    event.CopyFrom(&other);
+    EXPECT_FALSE(event.HasSignalID(30));
+    EXPECT_TRUE(event.HasSignalID(40));
+    event.Initialize();
+    EXPECT_FALSE(event.HasSignalID(40));
+    event = other;
+    EXPECT_DOUBLE_EQ(event.GetSignalByID(40).GetPoint(0).second, 4);
 }
 
 TEST(DetectorSignalEvent, SignalOperations) {
@@ -611,8 +630,8 @@ TEST(DetectorReadout, ExportAndImportWithManager) {
 TEST(DetectorReadout, PositionToChannelFromSeveralThreads) {
     // One readout shared by the threads (as the threads of restManager share the metadata of the main
     // manager), the channels of positions and the positions of channels looked up at the same time: the
-    // channels of positions searched without the lock (LocateNode), the positions of channels (cd, the
-    // navigator of gGeoManager) with the lock of the geometries (GeometryLock)
+    // channels of positions searched without the lock (LocateNode), the positions of channels computed once
+    // with the lock of the geometries (GeometryLock) and then read without it (DET-12)
     ROOT::EnableThreadSafety();
     const std::string fileName = std::string(TESTS_WORK_DIR) + "/detector_test_readout_threads.root";
     {
@@ -835,6 +854,11 @@ TEST(DetectorReadout, GDMLChannelsAndReadoutVolumes) {
     EXPECT_NEAR((readout->GetReadoutPosition(301) - XYZVector(200, 0, -60)).R(), 0, 1e-9);
     EXPECT_NEAR(readout->GetDistanceToReadout(300, XYZVector(-200, 0, -20)), 80, 1e-9);
     EXPECT_NEAR(readout->GetDistanceToReadout(301, XYZVector(200, 0, 0)), 60, 1e-9);
+    // Computed once per geometry (DET-10, DET-12): a geometry built again computes them again
+    readout->BuildGeometry();
+    EXPECT_NEAR((readout->GetPositionFromChannel(301) - XYZVector(200, 0, 20)).R(), 0, 1e-9);
+    EXPECT_NEAR((readout->GetReadoutPosition(301) - XYZVector(200, 0, -60)).R(), 0, 1e-9);
+    EXPECT_TRUE(std::isnan(readout->GetPositionFromChannel(999).X()));
     // The hits are not drifted
     EXPECT_TRUE(std::isnan(readout->GetDistanceToReadout(XYZVector(-200, 0, -20))));
 

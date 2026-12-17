@@ -25,6 +25,9 @@ const bool kRegistered = []() {
 }  // namespace
 
 int TRestTrackEvent::GetTrackStartIndex(int n) const {
+    // From the views, rebuilt at every change of the layout (a hit added to the last track does not move
+    // the start of any track); summed only if they are not built
+    if (fTrackStart.size() == fData.trackNHits.size()) return fTrackStart[n];
     int start = 0;
     for (int i = 0; i < n; i++) start += fData.trackNHits[i];
     return start;

@@ -238,6 +238,37 @@ class TRestRawSignalEvent : public TRestEvent {
         fSignalsViews.clear();
     }
 
+    /// \brief Removes, in one pass, the signals whose ID satisfies `remove`; the others keep their order.
+    /// Linear in the samples of the event (RemoveSignal on each one moves the samples after it each time).
+    /// \return Number of signals removed.
+    template <class Predicate>
+    int RemoveSignalsIf(Predicate remove) {
+        const int nSignals = static_cast<int>(fSignalData.signalIDs.size());
+        int kept = 0;
+        size_t sample = 0;
+        for (int s = 0; s < nSignals; ++s) {
+            const int id = fSignalData.signalIDs[s];
+            if (remove(id)) continue;
+            const size_t start = static_cast<size_t>(fSignalData.offsets[s]);
+            const size_t end = (s + 1 < nSignals) ? static_cast<size_t>(fSignalData.offsets[s + 1])
+                                                  : fSignalData.allSamples.size();
+            // Moved towards the front (the destination is before the source, or already in place)
+            if (sample != start) {
+                std::copy(fSignalData.allSamples.begin() + start, fSignalData.allSamples.begin() + end,
+                          fSignalData.allSamples.begin() + sample);
+            }
+            fSignalData.signalIDs[kept] = id;
+            fSignalData.offsets[kept] = static_cast<int>(sample);
+            sample += end - start;
+            ++kept;
+        }
+        fSignalData.allSamples.resize(sample);
+        fSignalData.signalIDs.resize(kept);
+        fSignalData.offsets.resize(kept);
+        fSignalsViews.clear();
+        return nSignals - kept;
+    }
+
     /// \brief Removes the first signal matching the given channel ID (nothing if not found).
     inline void RemoveSignalByID(int id) {
         auto it = std::find(fSignalData.signalIDs.begin(), fSignalData.signalIDs.end(), id);

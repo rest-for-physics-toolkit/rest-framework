@@ -100,16 +100,8 @@ bool TRestRawSignalChannelSelectionProcess::ProcessEvent(const TRestEvent& input
     }
 
     outEvent->CopyFrom(&input);
-
-    const int nSignals = outEvent->GetNumberOfSignals();
-    for (int s = nSignals - 1; s >= 0; --s) {
-        const auto& sig = outEvent->GetSignal(s);
-
-        if (IsRemoved(sig.GetSignalID())) {
-            outEvent->RemoveSignal(s);
-        }
-    }
-
+    // In one pass (keeping the veto channels of IAXO removes most of the signals)
+    outEvent->RemoveSignalsIf([this](int signalID) { return IsRemoved(signalID); });
     outEvent->RefreshViews();
 
     if (outEvent->GetNumberOfSignals() == 0) return false;

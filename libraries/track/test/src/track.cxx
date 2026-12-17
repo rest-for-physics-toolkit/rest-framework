@@ -175,12 +175,15 @@ TEST(TrackEvent, RemoveSortAndMerge) {
     event.RemoveTrackHit(0, 0);
     EXPECT_EQ(event.GetNumberOfHits(0), 2);
     EXPECT_NEAR(event.GetTrack(0).GetHits().GetX(0), 1, 1e-6);
+    // The sigmas of the next track follow its first hit, one earlier now (TRACK-8)
+    EXPECT_NEAR(event.GetSigmaZ(1, 1), 0.3, 1e-6);
 
     // Removing the first track keeps the hits of the second one
     event.RemoveTrack(0);
     ASSERT_EQ(event.GetNumberOfTracks(), 1);
     EXPECT_EQ(event.GetTrackID(0), 2);
     EXPECT_EQ(event.GetTotalHits(), 2);
+    EXPECT_NEAR(event.GetSigmaZ(0, 1), 0.3, 1e-6);
     EXPECT_NEAR(event.GetTrackEnergy(0), 6, 1e-6);
 
     event.RemoveTracks();

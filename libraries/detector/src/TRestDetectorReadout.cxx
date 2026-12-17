@@ -90,6 +90,12 @@ void TRestDetectorReadout::ReleaseGeometry() {
     fGeoManager = nullptr;
     fViewGeo = nullptr;
     fLocateChecked.store(nullptr, std::memory_order_release);
+    ClearGeometryCaches();
+}
+
+void TRestDetectorReadout::ClearGeometryCaches() {
+    fChannelPositionsOf.store(nullptr, std::memory_order_release);
+    fChannelPositions.clear();
 }
 
 /// \brief Reads the readout parameters from YAML. The decoding file is only read by BuildGeometry: a
@@ -330,53 +336,49 @@ void TRestDetectorReadout::DrawViewItems(std::vector<ViewItem>& items, TGeoManag
 }
 
 ROOT::Math::XYZVector TRestDetectorReadout::GetPositionFromChannel(int daqID) const {
-    if (!fGeoManager) return ROOT::Math::XYZVector(REST_nan, REST_nan, REST_nan);
-    const GeometryLock lock(fGeoManager);
+    const ROOT::Math::XYZVector nan(REST_nan, REST_nan, REST_nan);
+    if (!fGeoManager) return nan;
 
     const int targetPhysicalID = GetPhysicalID(daqID);
-    if (targetPhysicalID < 0) return ROOT::Math::XYZVector(REST_nan, REST_nan, REST_nan);
+    if (targetPhysicalID < 0) return nan;
 
-    bool usePathNavigation = !fPathToPhysicalIDMap.empty();
-
-    if (usePathNavigation) {
-        std::string targetPath = "";
-        for (const auto& [path, id] : fPathToPhysicalIDMap) {
-            if (id == targetPhysicalID) {
-                targetPath = path;
-                break;
+    // Computed once per geometry with the lock (DET-12), then only read: it was searched (or the whole
+    // geometry walked) under the lock for each call, e.g. each signal of SignalToHits
+    if (fChannelPositionsOf.load(std::memory_order_acquire) != fGeoManager) {
+        const GeometryLock lock(fGeoManager);
+        if (fChannelPositionsOf.load(std::memory_order_acquire) != fGeoManager) {
+            fChannelPositions.clear();
+            const double localOrigin[] = {0.0, 0.0, 0.0};
+            double global[] = {0.0, 0.0, 0.0};
+            if (!fPathToPhysicalIDMap.empty()) {
+                // The first path of each physical ID (in the order of the map), as the search it replaces
+                std::set<int> searched;
+                for (const auto& [path, physicalID] : fPathToPhysicalIDMap) {
+                    if (!searched.insert(physicalID).second) continue;
+                    if (!fGeoManager->cd(path.c_str())) continue;
+                    const TGeoMatrix* matrix = fGeoManager->GetCurrentMatrix();
+                    if (!matrix) continue;
+                    matrix->LocalToMaster(localOrigin, global);
+                    fChannelPositions[physicalID] = {global[0], global[1], global[2]};
+                }
+            } else {
+                // The first node of each unique ID in the walk of the geometry
+                TGeoIterator it(fGeoManager->GetTopVolume());
+                while (const TGeoNode* node = it()) {
+                    const TGeoMatrix* matrix = it.GetCurrentMatrix();
+                    if (!matrix) continue;
+                    const int physicalID = static_cast<int>(node->GetUniqueID());
+                    if (fChannelPositions.count(physicalID) > 0) continue;
+                    matrix->LocalToMaster(localOrigin, global);
+                    fChannelPositions[physicalID] = {global[0], global[1], global[2]};
+                }
             }
-        }
-        if (targetPath.empty()) return ROOT::Math::XYZVector(REST_nan, REST_nan, REST_nan);
-
-        if (!fGeoManager->cd(targetPath.c_str())) {
-            return ROOT::Math::XYZVector(REST_nan, REST_nan, REST_nan);
-        }
-
-        const TGeoMatrix* currentGlobalMatrix = fGeoManager->GetCurrentMatrix();
-        if (!currentGlobalMatrix) return ROOT::Math::XYZVector(REST_nan, REST_nan, REST_nan);
-
-        double localOrigin[] = {0.0, 0.0, 0.0};
-        double globalMasterOrigin[] = {0.0, 0.0, 0.0};
-        currentGlobalMatrix->LocalToMaster(localOrigin, globalMasterOrigin);
-
-        return ROOT::Math::XYZVector(globalMasterOrigin[0], globalMasterOrigin[1], globalMasterOrigin[2]);
-    }
-
-    TGeoIterator it(fGeoManager->GetTopVolume());
-    TGeoNode* node = nullptr;
-    while ((node = it())) {
-        if (static_cast<int>(node->GetUniqueID()) == targetPhysicalID) {
-            const TGeoMatrix* currentGlobalMatrix = it.GetCurrentMatrix();
-            if (!currentGlobalMatrix) continue;
-
-            double localOrigin[] = {0.0, 0.0, 0.0};
-            double globalMasterOrigin[] = {0.0, 0.0, 0.0};
-            currentGlobalMatrix->LocalToMaster(localOrigin, globalMasterOrigin);
-
-            return ROOT::Math::XYZVector(globalMasterOrigin[0], globalMasterOrigin[1], globalMasterOrigin[2]);
+            fChannelPositionsOf.store(fGeoManager, std::memory_order_release);
         }
     }
-    return ROOT::Math::XYZVector(REST_nan, REST_nan, REST_nan);
+
+    const auto found = fChannelPositions.find(targetPhysicalID);
+    return found == fChannelPositions.end() ? nan : found->second;
 }
 
 std::pair<ROOT::Math::XYZVector, ROOT::Math::XYZVector> TRestDetectorReadout::GetChannelsBoundingBox() const {

@@ -104,7 +104,6 @@ void TRestGDMLReadout::BuildGeometry() {
 
     fPathToPhysicalIDMap.clear();
     fPhysicalIDToReadoutPath.clear();
-    fReadoutPositions.clear();
     if (!LoadDecoding(fDecodingFile)) {
         throw std::runtime_error("TRestGDMLReadout::BuildGeometry - cannot load the decoding file '" +
                                  fDecodingFile + "' (not found or without channels)");
@@ -300,12 +299,20 @@ void TRestGDMLReadout::BuildGeometry() {
              << " with readout volume) conserving native geometry structures." << RESTendl;
 }
 
+void TRestGDMLReadout::ClearGeometryCaches() {
+    TRestDetectorReadout::ClearGeometryCaches();
+    fReadoutPositionsOf.store(nullptr, std::memory_order_release);
+    fReadoutPositions.clear();
+}
+
 ROOT::Math::XYZVector TRestGDMLReadout::GetReadoutPosition(int daqID) const {
-    // Filled once, at the first call, with the lock of the geometries (the threads of restManager share the
-    // readout); afterwards it is only read
-    if (fGeoManager) {
+    // Filled once per geometry, at the first call, with the lock of the geometries (the threads of
+    // restManager share the readout); afterwards only read, without the lock (DET-10: it was taken for each
+    // call, i.e. for each hit and channel of LightCollection `attenuation`)
+    if (fGeoManager && fReadoutPositionsOf.load(std::memory_order_acquire) != fGeoManager) {
         const GeometryLock lock(fGeoManager);
-        if (fReadoutPositions.empty()) {
+        if (fReadoutPositionsOf.load(std::memory_order_acquire) != fGeoManager) {
+            fReadoutPositions.clear();
             // Origin of each readout volume in the global frame
             for (const auto& [physicalID, path] : fPhysicalIDToReadoutPath) {
                 if (!fGeoManager->cd(path.c_str())) continue;
@@ -316,6 +323,7 @@ ROOT::Math::XYZVector TRestGDMLReadout::GetReadoutPosition(int daqID) const {
                 matrix->LocalToMaster(local, global);
                 fReadoutPositions[physicalID] = {global[0], global[1], global[2]};
             }
+            fReadoutPositionsOf.store(fGeoManager, std::memory_order_release);
         }
     }
     const auto it = fReadoutPositions.find(GetPhysicalID(daqID));

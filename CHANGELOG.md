@@ -7,6 +7,15 @@ requests.
 
 ## Unreleased
 
+- Faster events: `TRestRawSignalChannelSelectionProcess` removes the signals in one pass
+  (`TRestRawSignalEvent::RemoveSignalsIf`; it moved the samples and rebuilt the views once per removed signal,
+  e.g. keeping the veto of IAXO removes most of them), `TRestDetectorSignalEvent` finds signal IDs with an
+  index (AddSignal searched the whole event for a repeated ID: quadratic with thousands of channels), and
+  `TRestTrackEvent` keeps the first hit of each track (the sigmas of a hit summed the hits of the previous
+  tracks). The positions of the channel volumes of a readout (`GetPositionFromChannel`, e.g. each signal of
+  SignalToHits with a GDML readout) and of the readout volumes of `TRestGDMLReadout` (each hit of
+  LightCollection `attenuation`) are computed once per geometry and read without the lock of the
+  geometries, which serialised the threads. Same results.
 - restManager reads only the event trees of the input file that a process takes (all of them with
   `inputEventStorage: true`): processing the hits of a file with Geant4, hits and raw events no longer reads
   and decompresses the Geant4 and raw events of every entry. `TRestRun::SetInputEventsToRead` restricts

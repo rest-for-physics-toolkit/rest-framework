@@ -184,6 +184,19 @@ TEST(RawSignalEvent, RemoveSignalCompactsStorage) {
     event.AddSignal(4, {4, 5});
     EXPECT_EQ(event.GetSignalByID(4).GetData(), (std::vector<short>{4, 5}));
     EXPECT_EQ(event.GetSignalByID(3).GetNPoints(), 4);
+
+    // Several signals removed in one pass (RAW-10), the others in their order
+    event.AddSignal(5, {5});
+    event.AddSignal(6, {6, 6, 6});
+    EXPECT_EQ(event.RemoveSignalsIf([](int id) { return id == 3 || id == 5; }), 2);
+    ASSERT_EQ(event.GetNumberOfSignals(), 2);
+    EXPECT_EQ(event.GetSignal(0).GetSignalID(), 4);
+    EXPECT_EQ(event.GetSignal(0).GetData(), (std::vector<short>{4, 5}));
+    EXPECT_EQ(event.GetSignal(1).GetSignalID(), 6);
+    EXPECT_EQ(event.GetSignal(1).GetData(), (std::vector<short>{6, 6, 6}));
+    EXPECT_EQ(event.RemoveSignalsIf([](int) { return false; }), 0);
+    EXPECT_EQ(event.RemoveSignalsIf([](int) { return true; }), 2);
+    EXPECT_EQ(event.GetNumberOfSignals(), 0);
 }
 
 TEST(RawSignalEvent, IncreaseBin) {

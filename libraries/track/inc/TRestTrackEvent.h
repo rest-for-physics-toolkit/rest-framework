@@ -79,6 +79,8 @@ class TRestTrackEvent : public TRestEvent {
     /// Lightweight per-track views over fData.hits (full range). Rebuilt
     /// whenever the underlying storage changes.
     mutable std::vector<TRestHits> fTrackHits;  //!
+    /// First hit of each track in fData.hits, rebuilt with the views (GetTrackStartIndex).
+    std::vector<int> fTrackStart;  //!
 
     /// Persisted branch pointers (ROOT requires T** for class/vector branches).
     std::vector<float>* fPtrX = nullptr;         //!
@@ -169,9 +171,12 @@ class TRestTrackEvent : public TRestEvent {
     void RebuildTrackViews() {
         fTrackHits.clear();
         fTrackHits.reserve(fData.trackNHits.size());
+        fTrackStart.clear();
+        fTrackStart.reserve(fData.trackNHits.size());
         int start = 0;
         for (int n : fData.trackNHits) {
             fTrackHits.emplace_back(&fData.hits, start, n);
+            fTrackStart.push_back(start);
             start += n;
         }
     }

@@ -4,6 +4,7 @@
 #include <algorithm>
 #include <numeric>
 #include <stdexcept>
+#include <unordered_map>
 #include <vector>
 
 #include "TGraph.h"
@@ -138,6 +139,23 @@ class TRestDetectorSignalEvent : public TRestEvent {
    protected:
     TRestDetectorSignalData fSignalData;                     ///< Points of all the signals
     mutable std::vector<TRestDetectorSignal> fSignalsViews;  ///< One view per signal (RefreshViews)
+    /// Index of each signal ID in fSignalData (first signal of the ID), built when needed and kept by
+    /// AddSignal; invalidated when the signals change otherwise (RemoveSignal, RefreshViews, Initialize)
+    mutable std::unordered_map<int, int> fIndexOfID;  //!
+    mutable bool fIndexOfIDValid = false;             //!
+
+    /// \brief Index of the first signal of the channel id, -1 if the event does not have it.
+    int FindSignalIndex(int id) const {
+        if (!fIndexOfIDValid) {
+            fIndexOfID.clear();
+            for (int i = 0; i < (int)fSignalData.signalIDs.size(); ++i) {
+                fIndexOfID.emplace(fSignalData.signalIDs[i], i);
+            }
+            fIndexOfIDValid = true;
+        }
+        const auto it = fIndexOfID.find(id);
+        return it == fIndexOfID.end() ? -1 : it->second;
+    }
 
     // Branch addresses: views into the vectors of fSignalData, transient (as in TRestDetectorHitsEvent)
     std::vector<double>* fPtrTime = nullptr;       //!< Branch address of fSigTime
@@ -154,6 +172,7 @@ class TRestDetectorSignalEvent : public TRestEvent {
         TRestEvent::Initialize();
         fSignalData.clear();
         fSignalsViews.clear();
+        fIndexOfIDValid = false;
     }
 
     /// \brief Creates the event branches in a tree: those of TRestEvent and fSigTime, fSigAmplitude,
@@ -182,6 +201,7 @@ class TRestDetectorSignalEvent : public TRestEvent {
 
     /// \brief Rebuilds one TRestDetectorSignal view per stored signal (after reading an entry).
     void RefreshViews() const override {
+        fIndexOfIDValid = false;
         fSignalsViews.clear();
         for (int i = 0; i < (int)fSignalData.signalIDs.size(); ++i) {
             fSignalsViews.emplace_back(const_cast<TRestDetectorSignalData*>(&fSignalData), i);
@@ -203,10 +223,7 @@ class TRestDetectorSignalEvent : public TRestEvent {
     }
 
     /// \brief Whether the event has a signal of the channel id.
-    bool HasSignalID(int id) const {
-        return std::find(fSignalData.signalIDs.begin(), fSignalData.signalIDs.end(), id) !=
-               fSignalData.signalIDs.end();
-    }
+    bool HasSignalID(int id) const { return FindSignalIndex(id) >= 0; }
 
     /// \brief Appends a new signal waveform associated with a detector channel ID.
     /// \param sID Channel (DAQ) ID; if the event already has it, a warning is printed and nothing is added.
@@ -220,6 +237,8 @@ class TRestDetectorSignalEvent : public TRestEvent {
 
         fSignalData.offsets.push_back((int)fSignalData.allSignalsCharge.size());
         fSignalData.signalIDs.push_back(sID);
+        // HasSignalID built the index: the new signal is added to it
+        fIndexOfID.emplace(sID, (int)fSignalData.signalIDs.size() - 1);
 
         fSignalData.allSignalsTime.reserve(fSignalData.allSignalsTime.size() + points.size());
         fSignalData.allSignalsCharge.reserve(fSignalData.allSignalsCharge.size() + points.size());
@@ -272,13 +291,13 @@ class TRestDetectorSignalEvent : public TRestEvent {
             fSignalData.offsets[i] -= sizeToRemove;
         }
         fSignalsViews.clear();
+        fIndexOfIDValid = false;
     }
 
     /// \brief Removes the first signal matching the given channel ID.
     inline void RemoveSignalByID(int id) {
-        auto it = std::find(fSignalData.signalIDs.begin(), fSignalData.signalIDs.end(), id);
-        if (it == fSignalData.signalIDs.end()) return;
-        RemoveSignal(std::distance(fSignalData.signalIDs.begin(), it));
+        const int index = FindSignalIndex(id);
+        if (index >= 0) RemoveSignal(index);
     }
 
     // --- GETTERS ---
@@ -299,16 +318,16 @@ class TRestDetectorSignalEvent : public TRestEvent {
 
     /// \brief Signal of the channel id; throws std::runtime_error if the event does not have it.
     inline TRestDetectorSignal& GetSignalByID(int id) {
-        auto it = std::find(fSignalData.signalIDs.begin(), fSignalData.signalIDs.end(), id);
-        if (it == fSignalData.signalIDs.end()) throw std::runtime_error("Signal ID not found");
-        return GetSignal(std::distance(fSignalData.signalIDs.begin(), it));
+        const int index = FindSignalIndex(id);
+        if (index < 0) throw std::runtime_error("Signal ID not found");
+        return GetSignal(index);
     }
 
     /// \brief Signal of the channel id (const); throws std::runtime_error if the event does not have it.
     inline const TRestDetectorSignal& GetSignalByID(int id) const {
-        auto it = std::find(fSignalData.signalIDs.begin(), fSignalData.signalIDs.end(), id);
-        if (it == fSignalData.signalIDs.end()) throw std::runtime_error("Signal ID not found");
-        return GetSignal(std::distance(fSignalData.signalIDs.begin(), it));
+        const int index = FindSignalIndex(id);
+        if (index < 0) throw std::runtime_error("Signal ID not found");
+        return GetSignal(index);
     }
 
     /// \brief Prints the event header and the points of each signal.
@@ -329,6 +348,7 @@ class TRestDetectorSignalEvent : public TRestEvent {
             TRestEvent::operator=(other);
             fSignalData = other.fSignalData;
             fSignalsViews.clear();
+            fIndexOfIDValid = false;
         }
         return *this;
     }
