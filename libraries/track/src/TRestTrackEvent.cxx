@@ -100,9 +100,11 @@ void TRestTrackEvent::RemoveTrack(int n) {
 }
 
 bool TRestTrackEvent::MatchesOption(int n, const std::string& option) const {
-    if (option == "X") return isXZ(n);
-    if (option == "Y") return isYZ(n);
-    if (option == "" || option == "XYZ") return isXYZ(n);
+    // The type of the hits of the track together, as the track analysis processes
+    const int type = fTrackHits[n].GetType();
+    if (option == "X") return type == TRestHitsData::XZ;
+    if (option == "Y") return type == TRestHitsData::YZ;
+    if (option == "" || option == "XYZ") return type == TRestHitsData::XYZ;
     return false;
 }
 

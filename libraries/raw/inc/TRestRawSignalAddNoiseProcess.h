@@ -83,13 +83,9 @@ class TRestNoiseParameters : public TRestMetadata {
 /// \author JuanAn García <juanangp@unizar.es>
 class TRestRawSignalAddNoiseProcess : public TRestEventProcess {
    private:
-    TRandom3 fRandom;  //!
-
    public:
     /// Noise components added to the signals (YAML `noise`)
     std::vector<TRestNoiseParameters> fNoiseParams;
-    /// Seed of the random generator (YAML `seed`, 0: random seed)
-    unsigned long fSeed = 0;
 
     /// \brief Default constructor (no noise).
     TRestRawSignalAddNoiseProcess();

@@ -99,13 +99,8 @@ void TRestDetectorSignalToHitsProcess::LoadConfig() {
 }
 
 void TRestDetectorSignalToHitsProcess::InitProcess() {
-    auto* readouts = fManager ? dynamic_cast<TRestDetectorReadoutManager*>(
-                                    fManager->GetMetadataClass("TRestDetectorReadoutManager"))
-                              : nullptr;
-    if (!readouts) {
-        throw std::runtime_error("TRestDetectorSignalToHitsProcess: no TRestDetectorReadoutManager found");
-    }
-    fReadout = readouts->SelectReadout(fReadoutName, "TRestDetectorSignalToHitsProcess");
+    fReadout =
+        TRestDetectorReadoutManager::FindReadout(fManager, fReadoutName, "TRestDetectorSignalToHitsProcess");
     RegisterObservable("NSignalsWithoutChannel", fNSignalsWithoutChannel);
 
     // The stored metadata keeps the readout used, not the default of the YAML

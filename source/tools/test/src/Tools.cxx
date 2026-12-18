@@ -12,6 +12,7 @@
 #include <TGeoVolume.h>
 #include <TNamed.h>
 #include <TRestParticles.h>
+#include <TRestStatistics.h>
 #include <TRestTools.h>
 #include <TRestVersion.h>
 #include <gtest/gtest.h>
@@ -356,6 +357,29 @@ TEST(Tools, Particles) {
     EXPECT_TRUE(Matches(11, "e-"));
     EXPECT_FALSE(Matches(-11, "e-"));
     EXPECT_THROW(Matches(11, "unknown"), std::invalid_argument);
+}
+
+TEST(Tools, Statistics) {
+    EXPECT_DOUBLE_EQ(TRestStatistics::Median(std::vector<double>{}), 0);
+    EXPECT_DOUBLE_EQ(TRestStatistics::Median(std::vector<double>{5, 1, 3}), 3);
+    EXPECT_DOUBLE_EQ(TRestStatistics::Median(std::vector<double>{4, 1, 3, 2}), 2.5);
+    // Integer samples: the mean of the two middle ones is not truncated
+    EXPECT_DOUBLE_EQ(TRestStatistics::Median(std::vector<short>{1, 4, 2, 3}), 2.5);
+
+    const std::vector<double> sorted = {1, 2, 3, 4, 5};
+    EXPECT_DOUBLE_EQ(TRestStatistics::Quantile(sorted, 0), 1);
+    EXPECT_DOUBLE_EQ(TRestStatistics::Quantile(sorted, 0.5), 3);
+    EXPECT_DOUBLE_EQ(TRestStatistics::Quantile(sorted, 0.75), 4);
+    EXPECT_DOUBLE_EQ(TRestStatistics::Quantile(sorted, 0.875), 4.5);
+    EXPECT_DOUBLE_EQ(TRestStatistics::Quantile(sorted, 1), 5);
+
+    const std::vector<double> xs = {0, 1, 3};
+    const std::vector<double> ys = {10, 20, 0};
+    EXPECT_DOUBLE_EQ(TRestStatistics::InterpolateLinear(xs, ys, -1), 10);
+    EXPECT_DOUBLE_EQ(TRestStatistics::InterpolateLinear(xs, ys, 0.5), 15);
+    EXPECT_DOUBLE_EQ(TRestStatistics::InterpolateLinear(xs, ys, 2), 10);
+    EXPECT_DOUBLE_EQ(TRestStatistics::InterpolateLinear(xs, ys, 4), 0);
+    EXPECT_DOUBLE_EQ(TRestStatistics::InterpolateLinear({2}, {7}, 0), 7);
 }
 
 TEST(Version, VersionCommitAndSummary) {

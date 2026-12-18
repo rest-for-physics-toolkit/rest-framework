@@ -179,6 +179,20 @@ const TRestDetectorMedium* TRestDetectorMedium::Find(const TRestManager& manager
     return found;
 }
 
+const TRestDetectorMedium& TRestDetectorMedium::FindCharge(const TRestManager* manager,
+                                                           const std::string& name, const std::string& user,
+                                                           const std::string& purpose) {
+    if (!manager) throw std::runtime_error(user + ": no TRestManager");
+    const std::string needs = user + ": " + (purpose.empty() ? "" : purpose + " ") + "needs ";
+    const auto* medium = Find(*manager, name, "charge", user);
+    if (!medium) throw std::runtime_error(needs + "a TRestDetectorMedium with charge");
+    if (medium->GetChargeResponse(user).GetWValue() <= 0) {
+        throw std::runtime_error(needs + "wValue > 0 in the charge of the medium '" + medium->GetName() +
+                                 "'");
+    }
+    return *medium;
+}
+
 YAML::Node TRestDetectorMedium::GetDefinition() const {
     YAML::Node definition;
     definition["name"] = fName;

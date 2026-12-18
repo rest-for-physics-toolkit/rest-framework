@@ -1,11 +1,13 @@
 #ifndef TRESTRAWFEMINOSROOTTOSIGNALPROCESS_H
 #define TRESTRAWFEMINOSROOTTOSIGNALPROCESS_H
 
-class TFile;
-class TTree;
+#include <TFile.h>
 
 #include <limits>
+#include <memory>
 #include <vector>
+
+class TTree;
 
 #include "TRestEventProcess.h"
 
@@ -38,7 +40,7 @@ class TRestRawFeminosRootToSignalProcess : public TRestEventProcess {
    private:
     long long fInputTreeEntry = 0;
 
-    TFile* fInputFile = nullptr;
+    std::unique_ptr<TFile> fInputFile;
     TTree* fInputTree = nullptr;
 
     unsigned long long fTimestamp = 0;

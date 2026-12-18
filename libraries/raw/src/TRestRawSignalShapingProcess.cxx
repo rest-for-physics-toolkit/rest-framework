@@ -51,11 +51,6 @@ TRestRawSignalShapingProcess::TRestRawSignalShapingProcess(const std::string& fi
 void TRestRawSignalShapingProcess::LoadConfig() {
     TRestEventProcess::LoadConfig();
 
-    if (!fNode || fNode.IsNull()) {
-        RESTError << "TRestRawSignalShapingProcess::LoadConfig - YAML node is missing" << RESTendl;
-        return;
-    }
-
     UpdateParamsFromYAML<TRestRawSignalShapingProcess>(fNode);
     fShapingType =
         TRestTools::NormalizeOption("shapingType", fShapingType, TRestPulseShapeAnalysis::kShapingTypes);

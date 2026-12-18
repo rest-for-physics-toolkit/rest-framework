@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <filesystem>
 
+#include "TRestRawInputFile.h"
 #include "TRestRawSignalEvent.h"
 #include "TRestRun.h"
 
@@ -89,11 +90,6 @@ TRestRawMultiFEMINOSToSignalProcess::~TRestRawMultiFEMINOSToSignalProcess() {
 void TRestRawMultiFEMINOSToSignalProcess::LoadConfig() {
     TRestEventProcess::LoadConfig();
 
-    if (!fNode || fNode.IsNull()) {
-        RESTError << "TRestRawMultiFEMINOSToSignalProcess::LoadConfig YAML node is missing" << RESTendl;
-        return;
-    }
-
     UpdateParamsFromYAML<TRestRawMultiFEMINOSToSignalProcess>(fNode);
     UpdateYAMLFromParams<TRestRawMultiFEMINOSToSignalProcess>(fNode);
 }
@@ -105,14 +101,8 @@ bool TRestRawMultiFEMINOSToSignalProcess::ReadWords(unsigned short* words, size_
 }
 
 void TRestRawMultiFEMINOSToSignalProcess::InitProcess() {
-    const std::string inputFileName = fRunInfo ? fRunInfo->GetInputFileName() : "";
-    if (inputFileName.empty() || inputFileName == "Null") {
-        throw std::runtime_error("TRestRawMultiFEMINOSToSignalProcess: the TRestRun has no inputFileName");
-    }
-    if (std::filesystem::path(inputFileName).extension() != ".aqs") {
-        throw std::runtime_error("TRestRawMultiFEMINOSToSignalProcess: the input file is not a .aqs file: " +
-                                 inputFileName);
-    }
+    const std::string inputFileName =
+        TRestRawInputFile::Resolve("TRestRawMultiFEMINOSToSignalProcess", fRunInfo, ".aqs");
 
     fInputBinFile = fopen(inputFileName.c_str(), "rb");
     if (!fInputBinFile) {

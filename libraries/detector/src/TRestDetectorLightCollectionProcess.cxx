@@ -440,10 +440,7 @@ void TRestDetectorLightCollectionProcess::InitProcess() {
     const std::string user = "TRestDetectorLightCollectionProcess";
     if (!fManager) throw std::runtime_error(user + ": no TRestManager");
 
-    auto* readouts =
-        dynamic_cast<TRestDetectorReadoutManager*>(fManager->GetMetadataClass("TRestDetectorReadoutManager"));
-    if (!readouts) throw std::runtime_error(user + ": no TRestDetectorReadoutManager found");
-    fReadout = readouts->SelectReadout(fReadoutName, user);
+    fReadout = TRestDetectorReadoutManager::FindReadout(fManager, fReadoutName, user);
 
     // The light response: scintillation profiles, and the attenuation of the attenuation model
     fLight = nullptr;
@@ -495,7 +492,7 @@ void TRestDetectorLightCollectionProcess::InitProcess() {
     if (fModel == "localCapture") CheckCapturedProbability();
 
     // Seed 0: random seed. Otherwise re-seeded at each event in ProcessEvent
-    fRandom.SetSeed(fSeed);
+    InitRandom();
 
     RegisterObservable("NPhotoelectrons", fNPhotoelectrons);
     RegisterObservable("NHitsWithoutChannel", fNHitsWithoutChannel);
@@ -683,7 +680,7 @@ bool TRestDetectorLightCollectionProcess::ProcessEvent(const TRestEvent& input, 
 
     outputEvent->Initialize();
     outputEvent->SetEventInfo(inputEvent);
-    if (fSeed != 0) fRandom.SetSeed(TRestEvent::EventSeed(fSeed, *inputEvent, GetName()));
+    SeedRandom(*inputEvent);
     fNPhotoelectrons = 0;
     fNHitsWithoutChannel = 0;
 

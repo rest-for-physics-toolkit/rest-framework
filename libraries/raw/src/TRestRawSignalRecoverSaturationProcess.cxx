@@ -50,13 +50,8 @@ static const bool TRestRawSignalRecoverSaturationProcess_FieldsRegistered = []()
     reg.RegisterField<P>("processAllSignals", &P::fProcessAllSignals);
     reg.RegisterField<P>("nBinsIfNotSaturated", &P::fNBinsIfNotSaturated);
     reg.RegisterField<P>("minSaturationValue", &P::fMinSaturationValue);
-    reg.RegisterField<P>("baselineRange", &P::fBaselineRange);
-    reg.RegisterField<P>("baselineOption", &P::fBaselineOption);
-    reg.RegisterField<P>("pointsThreshold", &P::fPointsThreshold);
-    reg.RegisterField<P>("signalThreshold", &P::fSignalThreshold);
-    reg.RegisterField<P>("pointsOverThreshold", &P::fPointsOverThreshold);
+    TRestRawPulseParameters::RegisterFields<P>(&P::fPulse, false);
     reg.RegisterField<P>("fitMargin", &P::fFitMargin);
-    reg.RegisterField<P>("nPointsFlat", &P::fNPointsFlat);
     return true;
 }();
 
@@ -90,14 +85,8 @@ TRestRawSignalRecoverSaturationProcess::TRestRawSignalRecoverSaturationProcess(c
 void TRestRawSignalRecoverSaturationProcess::LoadConfig() {
     TRestEventProcess::LoadConfig();
 
-    if (!fNode || fNode.IsNull()) {
-        RESTError << "TRestRawSignalRecoverSaturationProcess::LoadConfig - YAML node is missing" << RESTendl;
-        return;
-    }
-
     UpdateParamsFromYAML<TRestRawSignalRecoverSaturationProcess>(fNode);
-    fBaselineOption = TRestTools::NormalizeOption("baselineOption", fBaselineOption,
-                                                  TRestPulseShapeAnalysis::kBaselineOptions);
+    fPulse.Normalize();
     UpdateYAMLFromParams<TRestRawSignalRecoverSaturationProcess>(fNode);
 }
 
@@ -120,7 +109,7 @@ bool TRestRawSignalRecoverSaturationProcess::ProcessEvent(const TRestEvent& inpu
 
     fObs.clear();
 
-    const auto thrParams = std::make_pair(fPointsThreshold, fSignalThreshold);
+    const auto thrParams = fPulse.GetThresholds();
     const bool debug = GetVerboseLevel() >= TRestLogManager::REST_Verbose_Level::REST_Debug;
     auto skip = [&](const TRestRawSignal& sig, const std::string& reason) {
         if (debug)
@@ -161,8 +150,8 @@ bool TRestRawSignalRecoverSaturationProcess::ProcessEvent(const TRestEvent& inpu
         }
 
         double baseline = 0, sigma = 0;
-        if (!GetBaselineSigma(data, fBaselineRange.first, fBaselineRange.second, baseline, sigma,
-                              fBaselineOption)) {
+        if (!GetBaselineSigma(data, fPulse.fBaselineRange.first, fPulse.fBaselineRange.second, baseline,
+                              sigma, fPulse.fBaselineOption)) {
             skip(signal, "baseline calculation failed");
             continue;
         }
@@ -170,8 +159,8 @@ bool TRestRawSignalRecoverSaturationProcess::ProcessEvent(const TRestEvent& inpu
         std::vector<float> subtracted(nPoints);
         for (int i = 0; i < nPoints; i++) subtracted[i] = data[i] - baseline;
         std::pair<int, int> range = {0, nPoints};
-        const auto pointsOverThr =
-            GetPointsOverThreshold(subtracted, range, thrParams, fPointsOverThreshold, fNPointsFlat, sigma);
+        const auto pointsOverThr = GetPointsOverThreshold(
+            subtracted, range, thrParams, fPulse.fPointsOverThreshold, fPulse.fNPointsFlat, sigma);
 
         if (pointsOverThr.empty()) {
             skip(signal, "no points over threshold (baseline " + std::to_string(baseline) + ", sigma " +

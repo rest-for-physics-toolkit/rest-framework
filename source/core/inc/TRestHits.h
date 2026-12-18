@@ -72,6 +72,16 @@ struct TRestHitsData {
     /// \brief Whether a hit of the given type defines the coordinate (0, 1, 2 = X, Y, Z).
     static bool IsDefined(int hitType, int axis) { return hitType % kAxisTypes[axis] == 0; }
 
+    /// \brief Type of a name of kTypeNames (e.g. "XZ", as normalised by TRestTools::NormalizeOption);
+    /// throws std::invalid_argument for another name.
+    static REST_HitType TypeFromName(const std::string& name) {
+        static constexpr REST_HitType kTypes[] = {X, Y, Z, XY, XZ, YZ, XYZ};
+        for (size_t i = 0; i < kTypeNames.size(); i++) {
+            if (kTypeNames[i] == name) return kTypes[i];
+        }
+        throw std::invalid_argument("unknown hit type '" + name + "' (X, Y, Z, XY, XZ, YZ or XYZ)");
+    }
+
     /// \brief Type of a hit from the coordinates that are defined (not NaN); unknown if none is.
     static REST_HitType GetHitType(double hitX, double hitY, double hitZ) {
         int type = 1;
@@ -227,6 +237,9 @@ class TRestHits {
     inline TRestHitsData::REST_HitType GetType(int n) const {
         return static_cast<TRestHitsData::REST_HitType>(fData->type[GetGlobalIdx(n)]);
     }
+    /// \brief Type of the hits together: the product of the coordinates any of them defines (e.g. XZ for the
+    /// hits of an X strip track); 1 without hits.
+    int GetType() const;
 
     /// \brief Position of a hit; for XY, XZ and YZ hits the undefined coordinate is 0.
     ROOT::Math::XYZVector GetPosition(int n) const;

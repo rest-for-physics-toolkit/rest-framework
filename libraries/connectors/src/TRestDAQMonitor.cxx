@@ -307,17 +307,17 @@ int TRestDAQMonitor::GetViewOfSignal(int signalID) const {
 }
 
 double TRestDAQMonitor::GetAmplitude(const std::vector<short>& pulse) const {
-    const auto& p = *fPulseParameters;
+    const auto& p = GetPulseParameters();
     double baseline = 0, baselineSigma = 0;
     const auto data = CalculateBaselineAndSigma(pulse, p.fBaselineRange.first, p.fBaselineRange.second,
                                                 baseline, baselineSigma, p.fBaselineOption);
     auto range = p.fIntegralRange;
-    const auto points = GetPointsOverThreshold(data, range, {p.fPointsThreshold, p.fSignalThreshold},
-                                               p.fPointsOverThreshold, p.fNPointsFlat, baselineSigma);
+    const auto points = GetPointsOverThreshold(data, range, p.GetThresholds(), p.fPointsOverThreshold,
+                                               p.fNPointsFlat, baselineSigma);
     // A signal: at least 2 points over threshold (NGoodSignals of TRestRawSignalAnalysisProcess)
     if (points.size() < 2) return 0;
     auto graph = GetGraphPair(points);
-    const auto maxPeak = GetMax(graph, p.fMaxOption);
+    const auto maxPeak = GetMax(graph, fPulseParameters->fMaxOption);
     if (maxPeak.first < 0 || maxPeak.first >= pulse.size()) return 0;
     return maxPeak.second;
 }

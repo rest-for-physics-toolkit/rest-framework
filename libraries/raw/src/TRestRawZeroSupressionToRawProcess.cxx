@@ -36,11 +36,6 @@ TRestRawZeroSupressionToRawProcess::TRestRawZeroSupressionToRawProcess(const std
 void TRestRawZeroSupressionToRawProcess::LoadConfig() {
     TRestEventProcess::LoadConfig();
 
-    if (!fNode || fNode.IsNull()) {
-        RESTError << "TRestRawZeroSupressionToRawProcess::LoadConfig YAML node is missing" << RESTendl;
-        return;
-    }
-
     UpdateParamsFromYAML<TRestRawZeroSupressionToRawProcess>(fNode);
     // Sync resolved parameters to the node
     UpdateYAMLFromParams<TRestRawZeroSupressionToRawProcess>(fNode);

@@ -27,7 +27,6 @@ class TRestDetectorPhotosensorProcess : public TRestEventProcess {
     const TRestDetectorReadout* fReadout = nullptr;
     /// Position of each channel given to its dark counts (dark counts only)
     std::map<int, ROOT::Math::XYZVector> fChannelPositions;  //!
-    TRandom3 fRandom;                                        //!
 
     /// Observables
     int fNAvalanches = 0;        //!
@@ -81,10 +80,6 @@ class TRestDetectorPhotosensorProcess : public TRestEventProcess {
     /// `cellRecoveryTime`: time after an avalanche during which its cell gives no other (0: a cell fires
     /// once per event)
     TRestWithUnits fCellRecoveryTime = 0;  // us
-
-    /// Seed of the random generator (0: random seed). Otherwise the generator is re-seeded at each event
-    /// with TRestEvent::EventSeed (seed, process name, event and subevent IDs): independent of the threads.
-    unsigned long fSeed = 0;
 
     /// \brief Default constructor (no configuration).
     TRestDetectorPhotosensorProcess();

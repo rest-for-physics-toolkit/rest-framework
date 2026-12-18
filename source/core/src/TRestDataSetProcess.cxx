@@ -34,6 +34,18 @@ std::string TRestDataSetProcess::AsDouble(ROOT::RDF::RNode& frame, const std::st
     return name;
 }
 
+void TRestDataSetProcess::CheckFolds(const std::string& context, int folds, const std::string& foldColumn) {
+    if (folds < 1) throw std::runtime_error(context + ": folds " + std::to_string(folds) + " (at least 1)");
+    if (folds > 1 && foldColumn.empty()) throw std::runtime_error(context + ": folds without foldColumn");
+}
+
+std::string TRestDataSetProcess::GetFoldExpression(int folds, const std::string& foldColumn) {
+    if (folds == 1) return "0";
+    const std::string n = std::to_string(folds) + "LL";
+    return "static_cast<int>((static_cast<long long>(" + foldColumn + ") % " + n + " + " + n + ") % " + n +
+           ")";
+}
+
 /// \brief Checks the fields of the base class, called by the LoadConfig of the derived classes:
 /// referenceSelection empty or "closest" (normalised, any case), also without referenceFileName (a typo
 /// would otherwise pass until a reference pattern is given). Throws std::invalid_argument otherwise.

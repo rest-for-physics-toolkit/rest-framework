@@ -151,21 +151,11 @@ void TRestDetectorHitsDriftProcess::InitProcess() {
     if (!fManager) throw std::runtime_error("TRestDetectorHitsDriftProcess: no TRestManager");
     RegisterObservable("NHitsOutside", fNHitsOutside);
 
-    auto* readouts =
-        dynamic_cast<TRestDetectorReadoutManager*>(fManager->GetMetadataClass("TRestDetectorReadoutManager"));
-    if (!readouts) {
-        throw std::runtime_error("TRestDetectorHitsDriftProcess: no TRestDetectorReadoutManager found");
-    }
-    fReadout = readouts->SelectReadout(fReadoutName, "TRestDetectorHitsDriftProcess");
-
     const std::string user = "TRestDetectorHitsDriftProcess";
-    const auto* medium = TRestDetectorMedium::Find(*fManager, fMediumName, "charge", user);
-    if (!medium) throw std::runtime_error(user + ": needs a TRestDetectorMedium with charge");
+    fReadout = TRestDetectorReadoutManager::FindReadout(fManager, fReadoutName, user);
+
+    const auto* medium = &TRestDetectorMedium::FindCharge(fManager, fMediumName, user);
     fCharge = &medium->GetChargeResponse(user);
-    if (fCharge->GetWValue() <= 0) {
-        throw std::runtime_error(user + ": the charge of the medium '" + medium->GetName() +
-                                 "' needs wValue > 0");
-    }
     if (fFluctuations == "fano" && fCharge->GetFanoFactor() <= 0) {
         throw std::runtime_error(user + ": fluctuations 'fano' need fanoFactor > 0 in the charge of '" +
                                  medium->GetName() + "'");
@@ -178,7 +168,7 @@ void TRestDetectorHitsDriftProcess::InitProcess() {
                                  "responseFile, diffusion true)");
     }
     // Seed 0: random seed. Otherwise re-seeded at each event in ProcessEvent
-    fRandom.SetSeed(fSeed);
+    InitRandom();
 
     if (!fResponseFile.empty()) {
         // The drift in a field map: the response replaces the transport of the medium
@@ -228,7 +218,7 @@ bool TRestDetectorHitsDriftProcess::ProcessEvent(const TRestEvent& input, TRestE
 
     outputEvent->Initialize();
     outputEvent->SetEventInfo(inputEvent);
-    if (fSeed != 0) fRandom.SetSeed(TRestEvent::EventSeed(fSeed, *inputEvent, GetName()));
+    SeedRandom(*inputEvent);
     fNHitsOutside = 0;
 
     double totalEnergy = 0;

@@ -5,6 +5,7 @@
 #include <vector>
 
 #include "TRestEventProcess.h"
+#include "TRestRawPulseParameters.h"
 class TRestRawSignalEvent;
 
 /// \class TRestRawSignalRecoverSaturationProcess
@@ -58,26 +59,13 @@ class TRestRawSignalRecoverSaturationProcess : public TRestEventProcess {
     /// Minimum value to consider a signal as saturated (12-bit ADC maximum)
     int fMinSaturationValue = 4095;
 
-    /// Range of bins used to calculate the baseline (fixed in the fit)
-    std::pair<int, int> fBaselineRange = {5, 55};
-
-    /// Option for the baseline calculation, can be set to "robust" or "outliers"
-    std::string fBaselineOption = "";
-
-    /// Number of sigmas over baseline fluctuations to identify a point over threshold
-    double fPointsThreshold = 2;
-
-    /// Minimum signal fluctuation, measured in sigmas
-    double fSignalThreshold = 5;
-
-    /// Minimum number of points over threshold to identify a pulse. The fit range is deduced from them
-    int fPointsOverThreshold = 5;
+    /// Pulse detection parameters, the defaults of TRestRawPulseParameters (no `integralRange`: the
+    /// points over threshold are searched in the whole signal). The baseline is fixed in the fit, and the
+    /// fit range is deduced from the points over threshold
+    TRestRawPulseParameters fPulse;
 
     /// Bins added before the first and after the last point over threshold to define the fit range
     int fFitMargin = 10;
-
-    /// Number of flat points that artificially end a pulse
-    int fNPointsFlat = 512;
 
     /// \brief Default constructor (no configuration).
     TRestRawSignalRecoverSaturationProcess();

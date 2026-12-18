@@ -4,6 +4,7 @@
 #include <vector>
 
 #include "TRestEventProcess.h"
+#include "TRestRawPulseParameters.h"
 class TRestRawSignalEvent;
 
 /// \class TRestRawSignalAnalysisProcess
@@ -132,29 +133,12 @@ class TRestRawSignalAnalysisProcess : public TRestEventProcess {
     SignalObservables fObs;
 
    public:
-    /// The range where the baseline range will be calculated
-    std::pair<int, int> fBaselineRange = {5, 55};
-
-    /// The range where the observables will be calculated
-    std::pair<int, int> fIntegralRange = {10, 500};
-
-    /// Option for calculation of baseline parameters: "" (standard deviation), "robust" or "outliers"
-    std::string fBaselineOption = "";
+    /// Pulse detection parameters (the observables are calculated in integralRange); the defaults of
+    /// TRestRawPulseParameters
+    TRestRawPulseParameters fPulse;
 
     /// Method to find the peak amplitude and time (TRestPulseShapeAnalysis::kMaxOptions)
     std::string fMaxOption = "tripleMaxAverage";
-
-    /// The number of sigmas over baseline fluctuations to identify a point over threshold
-    double fPointsThreshold = 2;
-
-    /// A parameter to define a minimum signal fluctuation. Measured in sigmas.
-    double fSignalThreshold = 5;
-
-    /// The minimum number of consecutive points over threshold to identify a pulse
-    int fPointsOverThreshold = 5;
-
-    /// Number of flat points over threshold that artificially end a pulse
-    int fNPointsFlat = 512;
 
     /// \brief Default constructor (no configuration).
     TRestRawSignalAnalysisProcess();

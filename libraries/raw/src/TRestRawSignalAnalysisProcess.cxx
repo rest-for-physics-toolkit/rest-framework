@@ -12,20 +12,8 @@ using namespace TRestPulseShapeAnalysis;
 
 static const bool TRestRawSignalAnalysisProcess_FieldsRegistered = []() {
     auto& reg = TRestMetadataFieldRegistry::Instance();
-    reg.RegisterField<TRestRawSignalAnalysisProcess>("baselineRange",
-                                                     &TRestRawSignalAnalysisProcess::fBaselineRange);
-    reg.RegisterField<TRestRawSignalAnalysisProcess>("integralRange",
-                                                     &TRestRawSignalAnalysisProcess::fIntegralRange);
-    reg.RegisterField<TRestRawSignalAnalysisProcess>("baselineOption",
-                                                     &TRestRawSignalAnalysisProcess::fBaselineOption);
-    reg.RegisterField<TRestRawSignalAnalysisProcess>("pointsThreshold",
-                                                     &TRestRawSignalAnalysisProcess::fPointsThreshold);
-    reg.RegisterField<TRestRawSignalAnalysisProcess>("signalThreshold",
-                                                     &TRestRawSignalAnalysisProcess::fSignalThreshold);
-    reg.RegisterField<TRestRawSignalAnalysisProcess>("pointsOverThreshold",
-                                                     &TRestRawSignalAnalysisProcess::fPointsOverThreshold);
-    reg.RegisterField<TRestRawSignalAnalysisProcess>("nPointsFlat",
-                                                     &TRestRawSignalAnalysisProcess::fNPointsFlat);
+    TRestRawPulseParameters::RegisterFields<TRestRawSignalAnalysisProcess>(
+        &TRestRawSignalAnalysisProcess::fPulse);
     reg.RegisterField<TRestRawSignalAnalysisProcess>("maxOption", &TRestRawSignalAnalysisProcess::fMaxOption);
 
     return true;
@@ -65,13 +53,8 @@ TRestRawSignalAnalysisProcess::TRestRawSignalAnalysisProcess(const std::string& 
 void TRestRawSignalAnalysisProcess::LoadConfig() {
     TRestEventProcess::LoadConfig();
 
-    if (!fNode || fNode.IsNull()) {
-        RESTError << "TRestRawSignalAnalysisProcess::LoadConfig YAML node is missing" << RESTendl;
-        return;
-    }
-
     UpdateParamsFromYAML<TRestRawSignalAnalysisProcess>(fNode);
-    fBaselineOption = TRestTools::NormalizeOption("baselineOption", fBaselineOption, kBaselineOptions);
+    fPulse.Normalize();
     fMaxOption = TRestTools::NormalizeOption("maxOption", fMaxOption, kMaxOptions);
     // Sync resolved parameters to the node
     UpdateYAMLFromParams<TRestRawSignalAnalysisProcess>(fNode);
@@ -132,7 +115,7 @@ bool TRestRawSignalAnalysisProcess::ProcessEvent(const TRestEvent& input, TRestE
 
     // Reset observable values
     fObs.clear();
-    const auto thrParams = std::make_pair(fPointsThreshold, fSignalThreshold);
+    const auto thrParams = fPulse.GetThresholds();
 
     fObs.MaxPeakAmplitude = 0.0;
     fObs.MinPeakAmplitude = std::numeric_limits<double>::max();
@@ -150,13 +133,14 @@ bool TRestRawSignalAnalysisProcess::ProcessEvent(const TRestEvent& input, TRestE
         const int sID = signal.GetSignalID();
 
         double baseline, baselineSigma;
-        auto data = CalculateBaselineAndSigma(signal.GetData(), fBaselineRange.first, fBaselineRange.second,
-                                              baseline, baselineSigma, fBaselineOption);
+        auto data = CalculateBaselineAndSigma(signal.GetData(), fPulse.fBaselineRange.first,
+                                              fPulse.fBaselineRange.second, baseline, baselineSigma,
+                                              fPulse.fBaselineOption);
 
         // GetPointsOverThreshold clamps the range to the signal length: use a per-signal copy
-        auto range = fIntegralRange;
-        auto pointsOverThr =
-            GetPointsOverThreshold(data, range, thrParams, fPointsOverThreshold, fNPointsFlat, baselineSigma);
+        auto range = fPulse.fIntegralRange;
+        auto pointsOverThr = GetPointsOverThreshold(data, range, thrParams, fPulse.fPointsOverThreshold,
+                                                    fPulse.fNPointsFlat, baselineSigma);
         const bool good = pointsOverThr.size() >= kMinGoodPoints;
 
         fObs.NSignals++;

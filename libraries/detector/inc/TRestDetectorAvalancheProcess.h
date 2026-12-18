@@ -32,7 +32,6 @@ class TRestDetectorAvalancheProcess : public TRestEventProcess {
     bool fCellChecked = false;  //!
     /// A hit without readout normal (no charge sharing) has been reported (once)
     bool fNormalWarned = false;  //!
-    TRandom3 fRandom;            //!
 
     /// \brief Warns once if the cell of the response and the pixel of the readout differ by more than 5 %
     void CheckCell(const TRestDetectorReadout::PixelPosition& pixel);
@@ -55,9 +54,6 @@ class TRestDetectorAvalancheProcess : public TRestEventProcess {
     /// `readout`: name of the readout (in TRestDetectorReadoutManager) locating the hits in its pixels, used
     /// with a response with the map of the cell. It can be omitted if the manager contains a single readout.
     std::string fReadoutName = "";
-    /// Seed of the random generator (0: random seed). Otherwise the generator is re-seeded at each event
-    /// with TRestEvent::EventSeed (seed, process name, event and subevent IDs): independent of the threads.
-    unsigned long fSeed = 0;
 
     /// Mean gain: given (> 0), used instead of the one of the gain table; negative (default), the one of the
     /// table at the field. Written with the value used (with responseFile, the mean of its avalanches)

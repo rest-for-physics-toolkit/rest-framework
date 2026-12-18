@@ -7,6 +7,7 @@
 
 #include <iostream>
 
+#include "TRestRawInputFile.h"
 #include "TRestRawSignalEvent.h"
 #include "TRestRun.h"
 
@@ -59,11 +60,6 @@ TRestRawFemDAQToSignalProcess::TRestRawFemDAQToSignalProcess(const std::string& 
 void TRestRawFemDAQToSignalProcess::LoadConfig() {
     TRestEventProcess::LoadConfig();
 
-    if (!fNode || fNode.IsNull()) {
-        RESTError << "TRestRawFemDAQToSignalProcess::LoadConfig YAML node is missing" << RESTendl;
-        return;
-    }
-
     UpdateParamsFromYAML<TRestRawFemDAQToSignalProcess>(fNode);
     // Sync resolved parameters to the node
     UpdateYAMLFromParams<TRestRawFemDAQToSignalProcess>(fNode);
@@ -71,23 +67,9 @@ void TRestRawFemDAQToSignalProcess::LoadConfig() {
 
 /// \brief Opens input trees, imports run timing metadata, and prepares branch bindings.
 void TRestRawFemDAQToSignalProcess::InitProcess() {
-    std::string inputFilename = fInputFileName;
-    if ((inputFilename.empty() || inputFilename == "Null") && fRunInfo) {
-        inputFilename = fRunInfo->GetInputFileName();
-    }
-    if (inputFilename.empty() || inputFilename == "Null") {
-        throw std::runtime_error(
-            "TRestRawFemDAQToSignalProcess: missing input file in process config and TRestRun");
-    }
-
-    if (inputFilename.size() < 5 || inputFilename.substr(inputFilename.size() - 5) != ".root") {
-        throw std::runtime_error("TRestRawFemDAQToSignalProcess: Input file is not a root file");
-    }
-
-    fInputFile = TFile::Open(inputFilename.c_str(), "READ");
-    if (!fInputFile || fInputFile->IsZombie()) {
-        throw std::runtime_error("TRestRawFemDAQToSignalProcess: Error opening input file " + inputFilename);
-    }
+    const std::string context = "TRestRawFemDAQToSignalProcess";
+    const std::string inputFilename = TRestRawInputFile::Resolve(context, fRunInfo, ".root", fInputFileName);
+    fInputFile = TRestRawInputFile::OpenRoot(context, inputFilename);
     fInputFile->cd();
 
     fInputTree = fInputFile->Get<TTree>("SignalEvent");
@@ -222,9 +204,6 @@ void TRestRawFemDAQToSignalProcess::EndProcess() {
         fRunInfo->SetEndTimeStamp(fEndTimestamp);
     }
 
-    if (fInputFile) {
-        fInputFile->Close();
-        delete fInputFile;
-        fInputFile = nullptr;
-    }
+    fInputTree = nullptr;
+    fInputFile.reset();
 }

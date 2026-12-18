@@ -1,11 +1,13 @@
 #ifndef TRESTRAWFEMDAQTOSIGNALPROCESS_H
 #define TRESTRAWFEMDAQTOSIGNALPROCESS_H
 
-class TFile;
-class TTree;
+#include <TFile.h>
 
 #include <limits>
+#include <memory>
 #include <vector>
+
+class TTree;
 
 #include "TRestEventProcess.h"
 class TRestRawSignalEvent;
@@ -46,7 +48,7 @@ class TRestRawFemDAQToSignalProcess : public TRestEventProcess {
     /// Subevent ID of each entry read: 0, or 1, 2... for an event ID repeated in consecutive entries
     std::vector<int> fSubIDs;
 
-    TFile* fInputFile = nullptr;
+    std::unique_ptr<TFile> fInputFile;
     TTree* fInputTree = nullptr;
 
     double fTimestamp = 0;

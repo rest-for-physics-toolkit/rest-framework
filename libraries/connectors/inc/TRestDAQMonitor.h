@@ -135,8 +135,8 @@ class TRestDAQMonitor {
     const std::vector<ReadoutView>& GetViews() const { return fViews; }
     /// \brief Rate graph (owned).
     const TGraph* GetRateGraph() const { return fRateGraph; }
-    /// \brief Pulse parameters (TRestRawSignalAnalysisProcess) used for the amplitudes.
-    const TRestRawSignalAnalysisProcess& GetPulseParameters() const { return *fPulseParameters; }
+    /// \brief Pulse parameters (of a TRestRawSignalAnalysisProcess) used for the amplitudes.
+    const TRestRawPulseParameters& GetPulseParameters() const { return fPulseParameters->fPulse; }
     /// \brief Whether all the signals of an event are drawn (parameter drawAllPulses).
     bool DrawsAllPulses() const { return fDrawAllPulses; }
 

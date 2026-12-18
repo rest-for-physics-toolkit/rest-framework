@@ -147,17 +147,8 @@ void TRestDataSetSignalSelection::LoadConfig() {
     if (fObservable.empty()) throw std::runtime_error(context + ": no observable");
     if (!(fQuantiles.first >= 0 && fQuantiles.first < fQuantiles.second && fQuantiles.second <= 1))
         throw std::runtime_error(context + ": quantiles [lower, upper] with 0 <= lower < upper <= 1 needed");
-    if (fFolds < 1) throw std::runtime_error(context + ": folds " + std::to_string(fFolds) + " (at least 1)");
-    if (fFolds > 1 && fFoldColumn.empty()) throw std::runtime_error(context + ": folds without foldColumn");
+    CheckFolds(context, fFolds, fFoldColumn);
     UpdateYAMLFromParams<TRestDataSetSignalSelection>(fNode);
-}
-
-std::string TRestDataSetSignalSelection::GetFoldExpression() const {
-    if (fFolds == 1) return "0";
-    // Non-negative also for a negative value of the column (as TRestDataSetTMVA)
-    const std::string n = std::to_string(fFolds) + "LL";
-    return "static_cast<int>((static_cast<long long>(" + fFoldColumn + ") % " + n + " + " + n + ") % " + n +
-           ")";
 }
 
 void TRestDataSetSignalSelection::ComputeParameters(const TRestDataSet& reference, ROOT::RDF::RNode frame) {

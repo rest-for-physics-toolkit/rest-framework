@@ -102,18 +102,13 @@ TRestRawSignalAddNoiseProcess::TRestRawSignalAddNoiseProcess(const std::string& 
 void TRestRawSignalAddNoiseProcess::LoadConfig() {
     TRestEventProcess::LoadConfig();
 
-    if (!fNode || fNode.IsNull()) {
-        RESTError << "TRestRawSignalAddNoiseProcess::LoadConfig - YAML node is missing" << RESTendl;
-        return;
-    }
-
     UpdateParamsFromYAML<TRestRawSignalAddNoiseProcess>(fNode);
     UpdateYAMLFromParams<TRestRawSignalAddNoiseProcess>(fNode);
 }
 
 void TRestRawSignalAddNoiseProcess::InitProcess() {
     // Seed 0: random seed. Otherwise re-seeded at each event in ProcessEvent
-    fRandom.SetSeed(fSeed);
+    InitRandom();
 }
 
 bool TRestRawSignalAddNoiseProcess::ProcessEvent(const TRestEvent& input, TRestEvent& output) {
@@ -124,7 +119,7 @@ bool TRestRawSignalAddNoiseProcess::ProcessEvent(const TRestEvent& input, TRestE
     if (!inEvent || !signalEvent) {
         throw std::runtime_error("TRestRawSignalAddNoiseProcess: input/output is not a TRestRawSignalEvent");
     }
-    if (fSeed != 0) fRandom.SetSeed(TRestEvent::EventSeed(fSeed, *inEvent, GetName()));
+    SeedRandom(*inEvent);
 
     // The noise components of each signal are added up as double and rounded once when added to its samples,
     // as an ADC digitises the analog signal with all its noise: rounding each component would add a variance

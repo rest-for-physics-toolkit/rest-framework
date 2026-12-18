@@ -12,6 +12,7 @@
 
 #include "TRestPulseShapeAnalysis.h"
 #include "TRestRawSignalEvent.h"
+#include "TRestStatistics.h"
 #include "TRestTools.h"
 
 // --- TRestTimeShiftBlock ---
@@ -52,13 +53,7 @@ static const bool TRestRawSignalTimeShiftProcess_FieldsRegistered = []() {
     auto& reg = TRestMetadataFieldRegistry::Instance();
     using P = TRestRawSignalTimeShiftProcess;
     reg.RegisterField<P>("channels", &P::fBlocks);
-    reg.RegisterField<P>("baselineRange", &P::fBaselineRange);
-    reg.RegisterField<P>("baselineOption", &P::fBaselineOption);
-    reg.RegisterField<P>("integralRange", &P::fIntegralRange);
-    reg.RegisterField<P>("pointsThreshold", &P::fPointsThreshold);
-    reg.RegisterField<P>("signalThreshold", &P::fSignalThreshold);
-    reg.RegisterField<P>("pointsOverThreshold", &P::fPointsOverThreshold);
-    reg.RegisterField<P>("nPointsFlat", &P::fNPointsFlat);
+    TRestRawPulseParameters::RegisterFields<P>(&P::fPulse);
     reg.RegisterField<P>("shiftsFile", &P::fShiftsFile);
     reg.RegisterField<P>("shiftsName", &P::fShiftsName);
     reg.RegisterField<P>("shiftsCut", &P::fShiftsCut);
@@ -95,8 +90,7 @@ TRestRawSignalTimeShiftProcess::TRestRawSignalTimeShiftProcess(const std::string
 void TRestRawSignalTimeShiftProcess::LoadConfig() {
     TRestEventProcess::LoadConfig();
     UpdateParamsFromYAML<TRestRawSignalTimeShiftProcess>(fNode);
-    fBaselineOption = TRestTools::NormalizeOption("baselineOption", fBaselineOption,
-                                                  TRestPulseShapeAnalysis::kBaselineOptions);
+    fPulse.Normalize();
 
     const std::string context = "TRestRawSignalTimeShiftProcess '" + fName + "'";
     for (size_t b = 0; b < fBlocks.size(); b++) {
@@ -117,7 +111,7 @@ void TRestRawSignalTimeShiftProcess::LoadConfig() {
             }
         }
     }
-    if (fBaselineRange.first < 0 || fBaselineRange.second <= fBaselineRange.first)
+    if (fPulse.fBaselineRange.first < 0 || fPulse.fBaselineRange.second <= fPulse.fBaselineRange.first)
         throw std::runtime_error(context + ": baselineRange must be [first, second), 0 <= first < second");
     if (fMaxResidual <= 0 || fMaxResidual > 0.5)
         throw std::runtime_error(context + ": maxResidual must be in (0, 0.5]");
@@ -221,11 +215,7 @@ int TRestRawSignalTimeShiftProcess::FitOffsets(const std::vector<std::vector<dou
         for (int b = a + 1; b < nBlocks; b++) {
             auto& values = differences[a][b];
             if (values.empty()) continue;
-            std::sort(values.begin(), values.end());
-            const size_t half = values.size() / 2;
-            const double median =
-                values.size() % 2 == 1 ? values[half] : 0.5 * (values[half - 1] + values[half]);
-            pairs.push_back({a, b, median, static_cast<double>(values.size())});
+            pairs.push_back({a, b, TRestStatistics::Median(values), static_cast<double>(values.size())});
         }
     }
 
@@ -300,11 +290,12 @@ std::vector<double> TRestRawSignalTimeShiftProcess::GetBlockTimes(const TRestRaw
         // The points over threshold as in the zero suppression of TRestRawToDetectorSignalProcess
         double baseline = 0, sigma = 0;
         const std::vector<float> data = TRestPulseShapeAnalysis::CalculateBaselineAndSigma(
-            signal.GetData(), fBaselineRange.first, fBaselineRange.second, baseline, sigma, fBaselineOption);
+            signal.GetData(), fPulse.fBaselineRange.first, fPulse.fBaselineRange.second, baseline, sigma,
+            fPulse.fBaselineOption);
         if (data.empty()) continue;
-        auto range = fIntegralRange;  // clamped to the signal size by GetPointsOverThreshold
+        auto range = fPulse.fIntegralRange;  // clamped to the signal size by GetPointsOverThreshold
         const auto points = TRestPulseShapeAnalysis::GetPointsOverThreshold(
-            data, range, {fPointsThreshold, fSignalThreshold}, fPointsOverThreshold, fNPointsFlat, sigma);
+            data, range, fPulse.GetThresholds(), fPulse.fPointsOverThreshold, fPulse.fNPointsFlat, sigma);
         if (points.empty()) continue;
         const auto peak = std::max_element(points.begin(), points.end(),
                                            [](const auto& x, const auto& y) { return x.second < y.second; });

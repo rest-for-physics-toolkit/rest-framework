@@ -1,6 +1,8 @@
 #ifndef TRESTEVENTPROCESS_H
 #define TRESTEVENTPROCESS_H
 
+#include <TRandom3.h>
+
 #include "TRestEvent.h"
 #include "TRestMetadata.h"
 // RegisterObservable uses TRestRun (TRestRun.h does not include this header): every process gets it
@@ -55,6 +57,10 @@ class TRestEventProcess : public TRestMetadata {
     std::vector<std::string> fObservables = {"none"};
     /// Names of the TRestCut (in the manager) applied to the event after the process
     std::vector<std::string> fCutNames = {};
+    /// Seed of fRandom, the `seed` field of the processes that register it (0: a random seed). Otherwise
+    /// fRandom is re-seeded at each event with TRestEvent::EventSeed (seed, process name, event and
+    /// subevent IDs): independent of the threads and of the events processed before.
+    unsigned long fSeed = 0;
 
     /// \brief Default constructor.
     TRestEventProcess();
@@ -134,6 +140,17 @@ class TRestEventProcess : public TRestMetadata {
     void RegisterObservable(const std::string& name, T& variable) {
         if (!ShouldRegisterObservable(name)) return;
         fRunInfo->SetObservable(GetName() + "_" + name, variable);
+    }
+
+   protected:
+    /// Random generator of the processes with a `seed` field (InitRandom, SeedRandom)
+    TRandom3 fRandom;  //!
+
+    /// \brief Seeds fRandom with fSeed (0: a random seed); called in InitProcess
+    void InitRandom() { fRandom.SetSeed(fSeed); }
+    /// \brief Re-seeds fRandom for the event if fSeed is not 0; called at the start of ProcessEvent
+    void SeedRandom(const TRestEvent& event) {
+        if (fSeed != 0) fRandom.SetSeed(TRestEvent::EventSeed(fSeed, event, GetName()));
     }
 
    private:

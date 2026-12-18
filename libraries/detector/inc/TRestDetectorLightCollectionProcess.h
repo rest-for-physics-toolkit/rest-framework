@@ -70,7 +70,6 @@ class TRestDetectorLightCollectionProcess : public TRestEventProcess {
     /// Entry of fChannelResponses of each physical ID matched by one (InitProcess); the others use
     /// collectionProbability or collectionEfficiency
     std::map<int, size_t> fResponseOfChannel;  //!
-    TRandom3 fRandom;                          //!
 
     /// Observables
     double fNPhotoelectrons = 0;   //!
@@ -156,10 +155,6 @@ class TRestDetectorLightCollectionProcess : public TRestEventProcess {
     /// `quantumEfficiency`: probability that a photon reaching the photosensor (SiPM, PMT) of a channel gives
     /// a photoelectron
     double fQuantumEfficiency = 1;
-
-    /// Seed of the random generator (0: random seed). Otherwise the generator is re-seeded at each event
-    /// with TRestEvent::EventSeed (seed, process name, event and subevent IDs): independent of the threads.
-    unsigned long fSeed = 0;
 
     /// \brief Default constructor (no configuration).
     TRestDetectorLightCollectionProcess();

@@ -30,7 +30,6 @@ class TRestDetectorHitsDriftProcess : public TRestEventProcess {
     const TRestDetectorReadout* fReadout = nullptr;
     const TRestDetectorChargeResponse* fCharge = nullptr;
     std::shared_ptr<const TRestDetectorDriftResponse> fResponse;  //!
-    TRandom3 fRandom;                                             //!
     /// Hits removed in the event: outside the drift volume or the grid of the response (or without a
     /// distance to the readout)
     int fNHitsOutside = 0;  //!
@@ -70,10 +69,6 @@ class TRestDetectorHitsDriftProcess : public TRestEventProcess {
     /// (spread / drift velocity), added to the longitudinal diffusion: e.g. the spread of the times of the
     /// electronics, independent of the drift distance. 0: none
     TRestWithUnits fLongSpread = 0;
-
-    /// Seed of the random generator (0: random seed). Otherwise the generator is re-seeded at each event
-    /// with TRestEvent::EventSeed (seed, process name, event and subevent IDs): independent of the threads.
-    unsigned long fSeed = 0;
 
     /// Transport: given, the value used instead of the one of the medium; negative (default), the one of the
     /// medium at its drift field. Written with the value used (without responseFile, which replaces them).

@@ -116,6 +116,14 @@ class TRestDataSetProcess : public TRestMetadata {
     /// \brief Checks the fields of this base class (referenceSelection); called by the LoadConfig of each
     /// derived class after reading its fields
     void CheckBaseConfig();
+    /// \brief Checks `folds` and `foldColumn` of a process with folds (TRestDataSetTMVA,
+    /// TRestDataSetSignalSelection): throws std::runtime_error with folds < 1, or folds > 1 without
+    /// foldColumn
+    static void CheckFolds(const std::string& context, int folds, const std::string& foldColumn);
+    /// \brief Expression of the fold of an entry: foldColumn modulo folds, non-negative also for a negative
+    /// value of the column (0 to folds - 1); "0" with one fold. One expression for all the processes with
+    /// folds, so that they agree on the fold of each entry
+    static std::string GetFoldExpression(int folds, const std::string& foldColumn);
 
     /// \brief Loads a stored configuration of this process (with its results)
     void LoadStoredConfig(const YAML::Node& config);

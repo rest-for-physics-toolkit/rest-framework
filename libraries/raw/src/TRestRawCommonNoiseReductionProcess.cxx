@@ -125,11 +125,6 @@ TRestRawCommonNoiseReductionProcess::TRestRawCommonNoiseReductionProcess(const s
 void TRestRawCommonNoiseReductionProcess::LoadConfig() {
     TRestEventProcess::LoadConfig();
 
-    if (!fNode || fNode.IsNull()) {
-        RESTError << "TRestRawCommonNoiseReductionProcess::LoadConfig - YAML node is missing" << RESTendl;
-        return;
-    }
-
     UpdateParamsFromYAML<TRestRawCommonNoiseReductionProcess>(fNode);
     UpdateYAMLFromParams<TRestRawCommonNoiseReductionProcess>(fNode);
 }

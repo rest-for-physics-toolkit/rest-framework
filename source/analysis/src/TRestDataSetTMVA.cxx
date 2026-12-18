@@ -435,17 +435,8 @@ void TRestDataSetTMVA::LoadConfig() {
         if (!(range.first < range.second))
             throw std::runtime_error(context + ": range [min, max) of '" + observable + "' with min >= max");
     }
-    if (fFolds < 1) throw std::runtime_error(context + ": folds " + std::to_string(fFolds) + " (at least 1)");
-    if (fFolds > 1 && fFoldColumn.empty()) throw std::runtime_error(context + ": folds without foldColumn");
+    CheckFolds(context, fFolds, fFoldColumn);
     UpdateYAMLFromParams<TRestDataSetTMVA>(fNode);
-}
-
-std::string TRestDataSetTMVA::GetFoldExpression() const {
-    if (fFolds == 1) return "0";
-    // Non-negative also for a negative value of the column
-    const std::string n = std::to_string(fFolds) + "LL";
-    return "static_cast<int>((static_cast<long long>(" + fFoldColumn + ") % " + n + " + " + n + ") % " + n +
-           ")";
 }
 
 std::vector<std::pair<double, double>> TRestDataSetTMVA::GetObservableRanges() const {

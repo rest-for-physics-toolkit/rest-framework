@@ -55,7 +55,12 @@ Analysis (observables in the analysis tree):
 | `TRestRawSignalAnalysisProcess` | Baseline, amplitude, integral, peak time, rise time, width and saturation of each signal, and event-level sums, extrema and averages over the good signals. |
 
 The configuration keys, the observables and a YAML example of each process are given in its class
-documentation.
+documentation. The pulse detection keys (`baselineRange`, `baselineOption`, `integralRange`,
+`pointsThreshold`, `signalThreshold`, `pointsOverThreshold`, `nPointsFlat`) are the same in
+`TRestRawSignalAnalysisProcess`, `TRestRawSignalTimeShiftProcess`, `TRestRawSignalRecoverSaturationProcess`
+(without `integralRange`: the whole signal) and `TRestRawToDetectorSignalProcess` (`TRestRawPulseParameters`);
+each process keeps its own defaults (`integralRange` [100, 500] and `pointsThreshold` 3 in the time shift and
+the zero suppression, [10, 500] and 2 otherwise).
 
 ## Viewers and macros
 

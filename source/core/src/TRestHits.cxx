@@ -14,8 +14,10 @@
 #include <array>
 #include <map>
 #include <tuple>
+#include <utility>
 
 #include "TRestEvent.h"
+#include "TRestStatistics.h"
 
 using REST_HitType = TRestHitsData::REST_HitType;
 
@@ -116,6 +118,18 @@ ROOT::Math::XYZVector TRestHits::GetPosition(int n) const {
     if (type == TRestHitsData::XZ) return {x, 0, z};
     if (type == TRestHitsData::YZ) return {0, y, z};
     return {x, y, z};
+}
+
+int TRestHits::GetType() const {
+    bool defined[3] = {false, false, false};
+    for (int n = 0; n < fNHits; n++) {
+        for (int a = 0; a < 3; a++) defined[a] |= TRestHitsData::IsDefined(fData->type[GetGlobalIdx(n)], a);
+    }
+    int type = 1;
+    for (int a = 0; a < 3; a++) {
+        if (defined[a]) type *= TRestHitsData::kAxisTypes[a];
+    }
+    return type;
 }
 
 int TRestHits::GetNumberOfHitsByType(const REST_HitType type) const {
@@ -407,7 +421,8 @@ void Draw3D(const TRestHits& hits, const double min[3], const double max[3], con
 
 /// Z spacing of the samples of a pulse: the median of the distances between consecutive Z values of the
 /// hits in the same channel (same type and X/Y position), i.e. the sampling (or integration window) times
-/// the drift velocity. 0 if no channel has two different Z values (e.g. simulated hits)
+/// the drift velocity (TRestStatistics::Median). 0 if no channel has two different Z values (e.g. simulated
+/// hits)
 double GetZStep(const TRestHits& hits) {
     std::map<std::tuple<int, double, double>, std::vector<double>> channels;
     for (size_t n = 0; n < hits.GetNumberOfHits(); n++) {
@@ -425,9 +440,7 @@ double GetZStep(const TRestHits& hits) {
             if (z[i] > z[i - 1]) steps.push_back(z[i] - z[i - 1]);
         }
     }
-    if (steps.empty()) return 0;
-    std::nth_element(steps.begin(), steps.begin() + steps.size() / 2, steps.end());
-    return steps[steps.size() / 2];
+    return TRestStatistics::Median(std::move(steps));
 }
 
 /// Number of energy bands of the 3D view with markers, one TPolyMarker3D (one palette color) each

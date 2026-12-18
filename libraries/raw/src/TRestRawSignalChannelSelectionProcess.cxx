@@ -62,11 +62,6 @@ TRestRawSignalChannelSelectionProcess::TRestRawSignalChannelSelectionProcess(con
 void TRestRawSignalChannelSelectionProcess::LoadConfig() {
     TRestEventProcess::LoadConfig();
 
-    if (!fNode || fNode.IsNull()) {
-        RESTError << "TRestRawSignalChannelSelectionProcess::LoadConfig - YAML node is missing" << RESTendl;
-        return;
-    }
-
     UpdateParamsFromYAML<TRestRawSignalChannelSelectionProcess>(fNode);
 
     // An inverted range throws: dropping it could leave the keep list empty, which keeps every channel

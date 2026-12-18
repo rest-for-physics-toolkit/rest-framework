@@ -6,6 +6,7 @@
 
 #include "TFile.h"
 #include "TRestDetectorReadout.h"
+#include "TRestManager.h"
 #include "TRestRun.h"
 #include "TRestTools.h"
 
@@ -224,6 +225,16 @@ TRestDetectorReadout* TRestDetectorReadoutManager::GetReadout(const std::string&
 std::string TRestDetectorReadoutManager::GetDataReadoutName() const {
     if (!fDataReadoutName.empty()) return fDataReadoutName;
     return fReadoutMap.size() == 1 ? fReadoutMap.begin()->first : "";
+}
+
+TRestDetectorReadout* TRestDetectorReadoutManager::FindReadout(const TRestManager* manager, std::string& name,
+                                                               const std::string& user,
+                                                               const std::string& reason) {
+    auto* readouts = manager ? dynamic_cast<TRestDetectorReadoutManager*>(
+                                   manager->GetMetadataClass("TRestDetectorReadoutManager"))
+                             : nullptr;
+    if (!readouts) throw std::runtime_error(user + ": no TRestDetectorReadoutManager found" + reason);
+    return readouts->SelectReadout(name, user);
 }
 
 TRestDetectorReadout* TRestDetectorReadoutManager::SelectReadout(std::string& name,

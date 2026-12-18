@@ -6,6 +6,7 @@
 
 #include "TRestEventProcess.h"
 #include "TRestMetadata.h"
+#include "TRestRawPulseParameters.h"
 
 /// \class TRestTimeShiftBlock
 /// \brief One group of signals delayed by the same number of samples (e.g. an AGET chip): an entry of the
@@ -105,26 +106,8 @@ class TRestRawSignalTimeShiftProcess : public TRestEventProcess {
     /// shifted.
     std::vector<TRestTimeShiftBlock> fBlocks;
 
-    /// Bins [first, second) of the baseline of the signals (measurement).
-    std::pair<int, int> fBaselineRange = {5, 55};
-
-    /// Baseline calculation option (measurement), see TRestPulseShapeAnalysis.
-    std::string fBaselineOption = "";
-
-    /// Bin range where the points over threshold are searched (measurement).
-    std::pair<int, int> fIntegralRange = {100, 500};
-
-    /// Number of baseline sigmas for a point to be over threshold (measurement).
-    double fPointsThreshold = 3;
-
-    /// Number of baseline sigmas for a pulse to be accepted (measurement).
-    double fSignalThreshold = 5;
-
-    /// Number of consecutive points over threshold to accept a pulse (measurement).
-    int fPointsOverThreshold = 5;
-
-    /// Number of flat points that end a pulse over threshold (measurement).
-    int fNPointsFlat = 512;
+    /// Pulse detection parameters of the measurement (defaults: integralRange {100, 500}, pointsThreshold 3).
+    TRestRawPulseParameters fPulse = {{5, 55}, "", {100, 500}, 3, 5, 5, 512};
 
     /// Run processed by this process (observable BlockTimes) where the shifts are measured; empty: the
     /// `shift` of the blocks.

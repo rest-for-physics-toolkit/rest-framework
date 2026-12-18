@@ -465,6 +465,27 @@ TEST(RawProcesses, UnknownKeyThrows) {
         "bl", YAML::Load("class: TRestRawBaseLineCorrectionProcess\nsmoothingWindw: 5")));
 }
 
+// The pulse parameters (TRestRawPulseParameters) share their keys, each process its defaults; the saturation
+// recovery searches the whole signal (no integralRange)
+TEST(RawProcesses, PulseParameters) {
+    const auto analysis = MakeProcess<TRestRawSignalAnalysisProcess>("rawAna", "baselineOption: Robust");
+    EXPECT_EQ(analysis->fPulse.fIntegralRange, std::make_pair(10, 500));
+    EXPECT_DOUBLE_EQ(analysis->fPulse.fPointsThreshold, 2);
+    EXPECT_EQ(analysis->fPulse.fBaselineOption, "robust");
+
+    const auto shift = MakeProcess<TRestRawSignalTimeShiftProcess>(
+        "shift", "integralRange: [20, 400]\npointsThreshold: 4\nnPointsFlat: 10\n");
+    EXPECT_EQ(shift->fPulse.fIntegralRange, std::make_pair(20, 400));
+    EXPECT_DOUBLE_EQ(shift->fPulse.fPointsThreshold, 4);
+    EXPECT_EQ(shift->fPulse.fNPointsFlat, 10);
+    EXPECT_EQ(shift->GetYAMLNode()["pointsThreshold"].as<double>(), 4);
+    EXPECT_EQ(MakeProcess<TRestRawSignalTimeShiftProcess>("shift", "")->fPulse.fIntegralRange,
+              std::make_pair(100, 500));
+
+    EXPECT_ANY_THROW(MetadataClassRegistry::Instance().Create(
+        "recSat", YAML::Load("class: TRestRawSignalRecoverSaturationProcess\nintegralRange: [10, 500]")));
+}
+
 // ---------------------------------------------------------------------------------------------------------
 // TRestRawSignalChannelSelectionProcess
 // ---------------------------------------------------------------------------------------------------------

@@ -41,11 +41,6 @@ TRestRawBaseLineCorrectionProcess::TRestRawBaseLineCorrectionProcess(const std::
 void TRestRawBaseLineCorrectionProcess::LoadConfig() {
     TRestEventProcess::LoadConfig();
 
-    if (!fNode || fNode.IsNull()) {
-        RESTError << "TRestRawBaseLineCorrectionProcess::LoadConfig - YAML node is missing" << RESTendl;
-        return;
-    }
-
     UpdateParamsFromYAML<TRestRawBaseLineCorrectionProcess>(fNode);
 
     if (fSmoothingWindow < 1) {

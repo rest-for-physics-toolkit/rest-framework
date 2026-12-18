@@ -440,6 +440,11 @@ class TRestDetectorMedium : public TRestMetadata {
     static const TRestDetectorMedium* Find(const TRestManager& manager, const std::string& name,
                                            const std::string& response, const std::string& user,
                                            const std::string& field = "medium");
+    /// \brief The medium with the charge response of a process that needs its wValue (Find with "charge").
+    /// Throws without manager, without such a medium or with wValue <= 0; `purpose` (e.g. a field of the
+    /// process) prefixes the messages.
+    static const TRestDetectorMedium& FindCharge(const TRestManager* manager, const std::string& name,
+                                                 const std::string& user, const std::string& purpose = "");
 
     /// \brief YAML of the medium stored in its file (name, state, components)
     YAML::Node GetDefinition() const;

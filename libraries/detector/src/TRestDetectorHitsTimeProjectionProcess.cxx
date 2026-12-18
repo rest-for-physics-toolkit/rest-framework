@@ -90,10 +90,7 @@ void TRestDetectorHitsTimeProjectionProcess::InitProcess() {
     const std::string user = "TRestDetectorHitsTimeProjectionProcess";
     if (!fManager) throw std::runtime_error(user + ": no TRestManager");
 
-    auto* readouts =
-        dynamic_cast<TRestDetectorReadoutManager*>(fManager->GetMetadataClass("TRestDetectorReadoutManager"));
-    if (!readouts) throw std::runtime_error(user + ": no TRestDetectorReadoutManager found");
-    fReadout = readouts->SelectReadout(fReadoutName, user);
+    fReadout = TRestDetectorReadoutManager::FindReadout(fManager, fReadoutName, user);
 
     if (fDriftVelocity <= 0) {
         const auto* medium = TRestDetectorMedium::Find(*fManager, fMediumName, "charge", user);

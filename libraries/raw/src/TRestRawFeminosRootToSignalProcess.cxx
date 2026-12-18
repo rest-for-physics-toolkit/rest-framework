@@ -5,6 +5,7 @@
 
 #include <sstream>
 
+#include "TRestRawInputFile.h"
 #include "TRestRawSignalEvent.h"
 #include "TRestRun.h"
 
@@ -48,11 +49,6 @@ TRestRawFeminosRootToSignalProcess::TRestRawFeminosRootToSignalProcess(const std
 
 void TRestRawFeminosRootToSignalProcess::LoadConfig() {
     TRestEventProcess::LoadConfig();
-
-    if (!fNode || fNode.IsNull()) {
-        RESTError << "TRestRawFeminosRootToSignalProcess::LoadConfig YAML node is missing" << RESTendl;
-        return;
-    }
 
     UpdateParamsFromYAML<TRestRawFeminosRootToSignalProcess>(fNode);
     UpdateYAMLFromParams<TRestRawFeminosRootToSignalProcess>(fNode);
@@ -118,20 +114,9 @@ bool TRestRawFeminosRootToSignalProcess::ReadRunInfo(TTree* runTree) {
 }
 
 void TRestRawFeminosRootToSignalProcess::InitProcess() {
-    const std::string inputFileName = fRunInfo ? fRunInfo->GetInputFileName() : "";
-    if (inputFileName.empty() || inputFileName == "Null") {
-        throw std::runtime_error("TRestRawFeminosRootToSignalProcess: the TRestRun has no inputFileName");
-    }
-    if (inputFileName.size() < 5 || inputFileName.substr(inputFileName.size() - 5) != ".root") {
-        throw std::runtime_error("TRestRawFeminosRootToSignalProcess: the input file is not a root file: " +
-                                 inputFileName);
-    }
-
-    fInputFile = TFile::Open(inputFileName.c_str(), "READ");
-    if (!fInputFile || fInputFile->IsZombie()) {
-        throw std::runtime_error("TRestRawFeminosRootToSignalProcess: error opening the input file " +
-                                 inputFileName);
-    }
+    const std::string context = "TRestRawFeminosRootToSignalProcess";
+    const std::string inputFileName = TRestRawInputFile::Resolve(context, fRunInfo, ".root");
+    fInputFile = TRestRawInputFile::OpenRoot(context, inputFileName);
 
     TTree* runTree = fInputFile->Get<TTree>("run");
     fInputTree = fInputFile->Get<TTree>("events");
@@ -190,10 +175,6 @@ void TRestRawFeminosRootToSignalProcess::EndProcess() {
         fRunInfo->SetEndTimeStamp(fEndTimestamp / 1000.0);
     }
 
-    if (fInputFile) {
-        fInputFile->Close();
-        delete fInputFile;
-        fInputFile = nullptr;
-        fInputTree = nullptr;
-    }
+    fInputTree = nullptr;
+    fInputFile.reset();
 }

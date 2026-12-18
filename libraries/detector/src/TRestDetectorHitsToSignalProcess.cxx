@@ -110,12 +110,8 @@ void TRestDetectorHitsToSignalProcess::InitProcess() {
     if (fSampling < 0) throw std::runtime_error("TRestDetectorHitsToSignalProcess: sampling must be >= 0");
     if (!fManager) throw std::runtime_error("TRestDetectorHitsToSignalProcess: no TRestManager");
 
-    auto* readouts =
-        dynamic_cast<TRestDetectorReadoutManager*>(fManager->GetMetadataClass("TRestDetectorReadoutManager"));
-    if (!readouts) {
-        throw std::runtime_error("TRestDetectorHitsToSignalProcess: no TRestDetectorReadoutManager found");
-    }
-    fReadout = readouts->SelectReadout(fReadoutName, "TRestDetectorHitsToSignalProcess");
+    fReadout =
+        TRestDetectorReadoutManager::FindReadout(fManager, fReadoutName, "TRestDetectorHitsToSignalProcess");
     // The stored metadata keeps the readout used
     UpdateYAMLFromParams<TRestDetectorHitsToSignalProcess>(fNode);
 

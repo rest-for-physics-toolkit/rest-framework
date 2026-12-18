@@ -7,6 +7,15 @@ requests.
 
 ## Unreleased
 
+- Shared helpers instead of copies: `TRestStatistics` (median, quantile, linear interpolation),
+  `TRestRawPulseParameters` (the pulse detection keys of `TRestRawSignalAnalysisProcess`,
+  `TRestRawSignalTimeShiftProcess`, `TRestRawSignalRecoverSaturationProcess` and
+  `TRestRawToDetectorSignalProcess`, the same keys and defaults; `TRestDAQMonitor::GetPulseParameters`
+  returns it), `TRestHitsData::TypeFromName` and `TRestHits::GetType()` (the hit type of a track),
+  `TRestDataSetProcess::GetFoldExpression`, `TRestDetectorReadoutManager::FindReadout`,
+  `TRestDetectorMedium::FindCharge`, and the `seed` of the processes with `fRandom` in `TRestEventProcess`
+  (`InitRandom`, `SeedRandom`). The Z spacing of the 3D drawing of hits takes the median of an even number
+  of steps as the mean of the two middle ones. Same results.
 - Unused legacy API removed (not used by the framework, its examples nor the projects): `TRestHits`
   `Translate`, `RotateIn3D`, `MergeHits`, `SwapHits`, `RemoveHits` (`ClearHits` for a single view), `isNaN`,
   `GetVector`, `GetHitsPathLength`, `GetDistanceToNode`, `isSortedByEnergy`, `GetClosestHit`,

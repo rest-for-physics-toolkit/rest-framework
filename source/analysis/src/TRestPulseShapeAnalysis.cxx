@@ -16,6 +16,8 @@
 #include <stdexcept>
 #include <type_traits>
 
+#include "TRestStatistics.h"
+
 namespace {
 
 constexpr double kAgetPeakU = 1.1664;  // u where u^3 e^{-3u} sin(u) is maximum
@@ -204,7 +206,7 @@ bool BaselineSigmaIQR(const std::vector<T>& signal, int startBin, int endBin, do
 
     std::vector<T> v(signal.begin() + startBin, signal.begin() + endBin);
 
-    baseLine = TMath::Median((int)v.size(), v.data());
+    baseLine = TRestStatistics::Median(v);
 
     std::sort(v.begin(), v.end());
     const size_t q1 = static_cast<size_t>(0.25 * (v.size() - 1));
@@ -238,7 +240,7 @@ bool BaselineSigmaExcludeOutliers(const std::vector<T>& signal, int startBin, in
 
     if (filteredData.empty()) return false;
 
-    baseLine = TMath::Median(filteredData.size(), filteredData.data());
+    baseLine = TRestStatistics::Median(filteredData);
 
     double mean = std::accumulate(filteredData.begin(), filteredData.end(), 0.0) / filteredData.size();
     double variance = 0.0;

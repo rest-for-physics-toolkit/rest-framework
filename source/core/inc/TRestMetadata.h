@@ -385,6 +385,23 @@ class TRestMetadataFieldRegistry {
         Add<Class>(yamlKey, readFunc, writeFunc);
     }
 
+    /// \brief A member of a plain struct member of the class, read and written with its own key in the
+    /// section of the class (parameters shared by several classes, e.g. TRestRawPulseParameters)
+    template <typename Class, typename Struct, typename T>
+    void RegisterField(const std::string& yamlKey, Struct Class::* structPtr, T Struct::* memberPtr) {
+        auto readFunc = [yamlKey, structPtr, memberPtr](TRestMetadata* base, const YAML::Node& n) {
+            auto* object = dynamic_cast<Class*>(base);
+            if (object && n && n[yamlKey]) (object->*structPtr).*memberPtr = n[yamlKey].as<T>();
+        };
+
+        auto writeFunc = [yamlKey, structPtr, memberPtr](TRestMetadata* base, YAML::Node& n) {
+            auto* object = dynamic_cast<Class*>(base);
+            if (object) n[yamlKey] = (object->*structPtr).*memberPtr;
+        };
+
+        Add<Class>(yamlKey, readFunc, writeFunc);
+    }
+
     /// \brief The configuration of Class may contain metadata (maps with `class`, e.g. the processes of a
     /// TRestEventProcessManager), created by Class itself
     template <typename Class>

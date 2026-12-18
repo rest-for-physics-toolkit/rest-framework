@@ -186,10 +186,7 @@ void TRestDetectorPhotosensorProcess::LoadConfig() {
 void TRestDetectorPhotosensorProcess::InitProcess() {
     const std::string user = "TRestDetectorPhotosensorProcess";
     if (!fManager) throw std::runtime_error(user + ": no TRestManager");
-    auto* readouts =
-        dynamic_cast<TRestDetectorReadoutManager*>(fManager->GetMetadataClass("TRestDetectorReadoutManager"));
-    if (!readouts) throw std::runtime_error(user + ": no TRestDetectorReadoutManager found");
-    fReadout = readouts->SelectReadout(fReadoutName, user);
+    fReadout = TRestDetectorReadoutManager::FindReadout(fManager, fReadoutName, user);
     // The stored metadata keeps the readout used
     UpdateYAMLFromParams<TRestDetectorPhotosensorProcess>(fNode);
 
@@ -220,7 +217,7 @@ void TRestDetectorPhotosensorProcess::InitProcess() {
     }
 
     // Seed 0: random seed. Otherwise re-seeded at each event in ProcessEvent
-    fRandom.SetSeed(fSeed);
+    InitRandom();
 
     RegisterObservable("NAvalanches", fNAvalanches);
     RegisterObservable("NDarkCounts", fNDarkCounts);
@@ -244,7 +241,7 @@ bool TRestDetectorPhotosensorProcess::ProcessEvent(const TRestEvent& input, TRes
 
     outputEvent->Initialize();
     outputEvent->SetEventInfo(inputEvent);
-    if (fSeed != 0) fRandom.SetSeed(TRestEvent::EventSeed(fSeed, *inputEvent, GetName()));
+    SeedRandom(*inputEvent);
     fNAvalanches = 0;
     fNDarkCounts = 0;
     fNCrosstalk = 0;

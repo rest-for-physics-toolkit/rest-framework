@@ -63,13 +63,8 @@ void TRestDetectorSignalRecoveryProcess::LoadConfig() {
 }
 
 void TRestDetectorSignalRecoveryProcess::InitProcess() {
-    auto* readouts = fManager ? dynamic_cast<TRestDetectorReadoutManager*>(
-                                    fManager->GetMetadataClass("TRestDetectorReadoutManager"))
-                              : nullptr;
-    if (!readouts) {
-        throw std::runtime_error("TRestDetectorSignalRecoveryProcess: no TRestDetectorReadoutManager found");
-    }
-    fReadout = readouts->SelectReadout(fReadoutName, "TRestDetectorSignalRecoveryProcess");
+    fReadout = TRestDetectorReadoutManager::FindReadout(fManager, fReadoutName,
+                                                        "TRestDetectorSignalRecoveryProcess");
     // The stored metadata keeps the readout used
     UpdateYAMLFromParams<TRestDetectorSignalRecoveryProcess>(fNode);
 

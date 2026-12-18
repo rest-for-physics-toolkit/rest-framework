@@ -1051,6 +1051,23 @@ TEST(DetectorMedium, FixedChargeResponse) {
     EXPECT_THROW(noCharge.GetChargeResponse("test"), std::runtime_error);
 }
 
+// The readout and the charge medium of a process, found in its manager (FindReadout, FindCharge)
+TEST(DetectorMedium, FindReadoutAndCharge) {
+    auto detector = MakeDetector();
+    std::string name;
+    EXPECT_EQ(TRestDetectorReadoutManager::FindReadout(detector.manager.get(), name, "test"),
+              detector.readout);
+    EXPECT_EQ(name, "mmTest");  // the readout of the data, stored by the process
+    EXPECT_THROW(TRestDetectorReadoutManager::FindReadout(nullptr, name, "test"), std::runtime_error);
+    EXPECT_EQ(TRestDetectorMedium::FindCharge(detector.manager.get(), "", "test").GetName(), "ArIso");
+    EXPECT_THROW(TRestDetectorMedium::FindCharge(nullptr, "", "test"), std::runtime_error);
+    EXPECT_THROW(TRestDetectorMedium::FindCharge(detector.manager.get(), "Other", "test"),
+                 std::runtime_error);
+    // Without wValue
+    auto noWValue = MakeDetector("{driftVelocity: 10}");
+    EXPECT_THROW(TRestDetectorMedium::FindCharge(noWValue.manager.get(), "", "test"), std::runtime_error);
+}
+
 TEST(DetectorMedium, DiffuseElectron) {
     TRandom3 random(5);
     // Without diffusion and attachment the electron stays where it is

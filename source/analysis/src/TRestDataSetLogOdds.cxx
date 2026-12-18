@@ -7,6 +7,7 @@
 #include <stdexcept>
 
 #include "TRestDataSet.h"
+#include "TRestStatistics.h"
 
 /// \class TRestDataSetLogOdds
 ///
@@ -91,14 +92,6 @@ double LogOdds(double density) {
     return -std::log(density);
 }
 
-/// Quantile of sorted values (not empty), linear interpolation between the closest ones
-double Quantile(const std::vector<double>& sorted, double fraction) {
-    const double position = fraction * static_cast<double>(sorted.size() - 1);
-    const auto index = static_cast<size_t>(std::floor(position));
-    if (index + 1 >= sorted.size()) return sorted.back();
-    const double weight = position - static_cast<double>(index);
-    return sorted[index] + weight * (sorted[index + 1] - sorted[index]);
-}
 }  // namespace
 
 TRestDataSetLogOddsObservable::TRestDataSetLogOddsObservable() : TRestMetadata() {
@@ -130,7 +123,8 @@ int TRestDataSetLogOddsObservable::GetAutomaticBins(std::vector<double>& values,
     std::sort(values.begin(), values.end());
     if (values.front() == values.back()) return 1;
     const double n = static_cast<double>(values.size());
-    double width = 2 * (Quantile(values, 0.75) - Quantile(values, 0.25)) / std::cbrt(n);
+    const double iqr = TRestStatistics::Quantile(values, 0.75) - TRestStatistics::Quantile(values, 0.25);
+    double width = 2 * iqr / std::cbrt(n);
     if (!(width > 0)) {
         // Scott: the standard deviation (more than half of the entries at one value)
         double mean = 0;

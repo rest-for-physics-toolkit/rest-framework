@@ -176,17 +176,11 @@ void TRestDetectorAvalancheProcess::InitProcess() {
     if (fResponseFile.empty() && responseValues) {
         throw std::runtime_error(user + ": transparency and sharingSigma are only used with responseFile");
     }
-    if (!fManager) throw std::runtime_error(user + ": no TRestManager");
-    const auto* medium = TRestDetectorMedium::Find(*fManager, fMediumName, "charge", user);
-    if (!medium) throw std::runtime_error(user + ": needs a TRestDetectorMedium with charge");
+    const auto* medium = &TRestDetectorMedium::FindCharge(fManager, fMediumName, user);
     fCharge = &medium->GetChargeResponse(user);
-    if (fCharge->GetWValue() <= 0) {
-        throw std::runtime_error(user + ": the charge of the medium '" + medium->GetName() +
-                                 "' needs wValue > 0");
-    }
 
     // Seed 0: random seed. Otherwise re-seeded at each event in ProcessEvent
-    fRandom.SetSeed(fSeed);
+    InitRandom();
     fMediumName = medium->GetName();
 
     if (!fResponseFile.empty()) {
@@ -226,14 +220,10 @@ void TRestDetectorAvalancheProcess::InitProcess() {
         fCellChecked = fNormalWarned = false;
         if (fResponse->HasCellMap() || fSharingSigma > 0) {
             // The hits located in the pixels of the readout, displaced in its plane
-            auto* readouts = dynamic_cast<TRestDetectorReadoutManager*>(
-                fManager->GetMetadataClass("TRestDetectorReadoutManager"));
-            if (!readouts) {
-                throw std::runtime_error(user + ": the amplification response of " + fResponseFile +
-                                         " has the map of the cell or charge sharing: a "
-                                         "TRestDetectorReadoutManager is needed");
-            }
-            fReadout = readouts->SelectReadout(fReadoutName, user);
+            fReadout =
+                TRestDetectorReadoutManager::FindReadout(fManager, fReadoutName, user,
+                                                         " (the amplification response of " + fResponseFile +
+                                                             " has the map of the cell or charge sharing)");
         }
         UpdateYAMLFromParams<TRestDetectorAvalancheProcess>(fNode);
         return;
@@ -305,7 +295,7 @@ bool TRestDetectorAvalancheProcess::ProcessEvent(const TRestEvent& input, TRestE
 
     outputEvent->Initialize();
     outputEvent->SetEventInfo(inputEvent);
-    if (fSeed != 0) fRandom.SetSeed(TRestEvent::EventSeed(fSeed, *inputEvent, GetName()));
+    SeedRandom(*inputEvent);
 
     const double wValue = fCharge->GetWValue();
     for (size_t n = 0; n < inputEvent->GetNumberOfHits(); n++) {

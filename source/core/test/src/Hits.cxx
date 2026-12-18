@@ -190,6 +190,10 @@ TEST(Hits, StatisticsByType) {
     EXPECT_NEAR(hits.GetSigmaX(), std::sqrt(18.75), 1e-6);
 
     EXPECT_FALSE(hits.areXZ());  // not all of them
+    // The type of the hits together: X and Z of the XZ hits, Y of the YZ one
+    EXPECT_EQ(hits.GetType(), TRestHitsData::XYZ);
+    EXPECT_EQ(TRestHitsData::TypeFromName("XZ"), TRestHitsData::XZ);
+    EXPECT_THROW(TRestHitsData::TypeFromName("W"), std::invalid_argument);
     // The undefined coordinate of a 2D hit is 0 in its position
     EXPECT_DOUBLE_EQ(hits.GetPosition(0).Y(), 0);
     EXPECT_DOUBLE_EQ(hits.GetPosition(2).X(), 0);
