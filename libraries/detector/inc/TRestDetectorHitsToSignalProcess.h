@@ -33,8 +33,8 @@ class TRestDetectorHitsToSignalProcess : public TRestEventProcess {
     std::map<int, double> fChannelGainOf;  //!
 
     /// \brief The live channels around a position on a dead channel: the channels of 8 points in the plane of
-    /// the readout at the smallest distance (steps of a tenth of the pixel) where any of them is live, a
-    /// channel repeated once per point (its share of the transferred charge). Empty if none is found.
+    /// the readout at the smallest distance (steps of 1/20 of the pixel, up to 5 pixels) where any of them is
+    /// live, a channel repeated once per point (its share of the transferred charge). Empty if none is found.
     std::vector<int> GetLiveChannelsAround(const ROOT::Math::XYZVector& position) const;
 
    public:

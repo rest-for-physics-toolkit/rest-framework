@@ -3,8 +3,9 @@
 This library is used to define the detector: the readout topology (Micromegas planes or GDML volumes) that
 maps positions to channels, and the medium with its charge and light response. It also implements the
 processes of event reconstruction from real detector data (signal shaping, recovery, peak finding, signals
-to hits, drift coordinate from the time) and of emulation of the physical response of the detector (electron drift and diffusion,
-avalanche, smearing, light attenuation, spatial transformations, hits to signals).
+to hits, drift coordinate from the time) and of emulation of the physical response of the detector
+(electron drift and diffusion, avalanche, smearing, scintillation, light collection, photosensors, spatial
+transformations, hits to signals).
 
 The detector library (`RestDetector`) describes the detector of rest-for-physics-toolkit and the processing of
 its events in physical units: the hits (energy deposits, drifted electrons or reconstructed positions) and the
@@ -48,6 +49,9 @@ A readout gives the channel of a position and the position of a channel, the dis
 | --- | --- |
 | `TRestDetectorMedium` | A material (gas, liquid or solid) at its pressure and temperature, with its medium file (tables of restGarfield) and its responses (`charge`, `light`, `wls`: wavelength shifting with `attenuationLength`, `lightSpeed`, `decayTime` and `endReflectivity` of the ends not read, e.g. WLS fibres). |
 | `TRestDetectorChargeResponse` | Ionisation (W-value, Fano factor), electron transport at the drift field (from the tables or fixed parameters) and avalanche gain tables of a medium. |
+| `TRestDetectorScintillationProfile` | One entry of the `scintillation` list of a light response: the particles it applies to (`particles`, REST_Particles names or `ion`; none: the default profile) and its `components`. |
+| `TRestDetectorScintillationComponent` | One component of a scintillation profile: `fraction` of the photons, `riseTime` and `decayTime` of their emission. |
+| `TRestDetectorWLSResponse` | The `wls` response of a medium (wavelength shifter, e.g. the fibres of LiquidO): `attenuationLength` and `lightSpeed` of the guided light, `decayTime` of the re-emission and `endReflectivity` of the ends not read; used by `TRestDetectorLightCollectionProcess` (`wlsMedium`). |
 | `TRestDetectorLightResponse` | Scintillation light of a medium: light yield (photons per keV), `scintillation` time profiles per particle (components with `fraction`, `riseTime`, `decayTime`; the one without `particles` is the default) and propagation to the readout in a transparent scintillator (attenuation length and effective light speed). |
 | `TRestDetectorTransportTable` | Drift velocity, diffusion, Townsend and attachment coefficients versus the field (configuration of restGarfield and one table of the medium file), scaled with E/p for gases. |
 | `TRestDetectorGainTable` | Mean avalanche gain and Polya parameter versus the amplification field for a gap (configuration of restGarfield and one table of the medium file). |
@@ -95,7 +99,7 @@ unless two media have the same response.
 | Detector | Simulation (Geant4 hits → signals) | Analysis (signals → hits; data and simulated raw signals) |
 | --- | --- | --- |
 | Charge (TPC, Micromegas) | `TRestDetectorHitsDriftProcess` (electrons on the readout plane at their arrival time), `TRestDetectorHitsSmearingProcess` or `TRestDetectorAvalancheProcess`, `TRestDetectorHitsToSignalProcess`, `TRestDetectorSignalShapingProcess` | `TRestDetectorSignalToHitsProcess`, `TRestDetectorHitsTimeProjectionProcess` (drift coordinate from the time) |
-| Light (scintillators, fibres) | `TRestDetectorScintillationProcess`, `TRestDetectorLightCollectionProcess` (photoelectrons with their time and charge), `TRestDetectorHitsToSignalProcess`, `TRestDetectorSignalShapingProcess` | `TRestDetectorSignalToHitsProcess` (e.g. `integral` or `onlyMax`) |
+| Light (scintillators, fibres) | `TRestDetectorScintillationProcess`, `TRestDetectorLightCollectionProcess` (photoelectrons with their time), `TRestDetectorPhotosensorProcess` (time jitter and charge of the avalanche), `TRestDetectorHitsToSignalProcess`, `TRestDetectorSignalShapingProcess` | `TRestDetectorSignalToHitsProcess` (e.g. `integral` or `onlyMax`) |
 
 The conversions to raw signals and back (`TRestDetectorSignalToRawSignalProcess`,
 `TRestRawToDetectorSignalProcess`) are in the [connectors library](../connectors/README.md).

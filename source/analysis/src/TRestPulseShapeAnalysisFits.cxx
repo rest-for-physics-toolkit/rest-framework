@@ -118,10 +118,11 @@ std::pair<int, int> WindowAroundMaximum(const TGraph& signal, int maxBin, double
 /// over half the maximum around it and one more on each side. The initial values come from the pulse (the
 /// amplitude is the maximum value times amplitudeScale, the position the time of the maximum, the width from
 /// the width at half maximum) and the position is limited to the window, so the fit does not depend on where
-/// the pulse is in the time window. Returns {position, amplitude}; the maximum point if the top has less
-/// than 4 points or the fit fails (with a warning); {-1, -1} for an empty graph.
+/// the pulse is in the time window. Returns the maximum of the fitted model, {time, value}, with the time
+/// position + peakOffset * width; the maximum point if the top has less than 4 points or the fit fails (with
+/// a warning); {-1, -1} for an empty graph.
 std::pair<double, double> FitAroundMaximum(TGraph& signal, const char* label, double amplitudeScale,
-                                           const Model& model) {
+                                           double peakOffset, const Model& model) {
     const int n = signal.GetN();
     if (n == 0) return {-1, -1};
 
@@ -143,7 +144,9 @@ std::pair<double, double> FitAroundMaximum(TGraph& signal, const char* label, do
         std::cout << ". The maximum point is used" << std::endl;
         return {maxTime, maxValue};
     }
-    return {parameters[1].value, parameters[0].value};
+    const double p[3] = {parameters[0].value, parameters[1].value, parameters[2].value};
+    const double peakTime = p[1] + peakOffset * p[2];
+    return {peakTime, model(peakTime, p)};
 }
 
 }  // namespace
@@ -158,7 +161,7 @@ std::pair<double, double> FitAroundMaximum(TGraph& signal, const char* label, do
 std::pair<double, double> TRestPulseShapeAnalysis::GetMaxGauss(TGraph& signal) {
     // The function of ROOT's "gaus" as C++ code, without TF1: a TF1 of a formula is parsed by TFormula and
     // listed in gROOT under the global lock of ROOT, which serialized the threads of restManager
-    return FitAroundMaximum(signal, "gaussian", 1.0, [](double x, const double* p) {
+    return FitAroundMaximum(signal, "gaussian", 1.0, 0.0, [](double x, const double* p) {
         const double u = (x - p[1]) / p[2];
         return p[0] * std::exp(-0.5 * u * u);
     });
@@ -167,15 +170,17 @@ std::pair<double, double> TRestPulseShapeAnalysis::GetMaxGauss(TGraph& signal) {
 ///////////////////////////////////////////////
 /// \brief It performs a landau fit to the top of the signal
 /// which is stored inside a TGraph (the points over half its
-/// maximum and one more on each side). It returns (most probable
-/// value, constant) of the landau fit (the constant is ~5.5 times the
-/// maximum); the maximum point if the top has less than 4 points or
-/// the fit fails; (-1, -1) for an empty graph.
+/// maximum and one more on each side). It returns (time, value) of
+/// the maximum of the fitted function, as the other options of
+/// GetMax: not the location parameter and the constant of ROOT's
+/// landau (its maximum is at location - 0.22278 sigma and ~0.18
+/// times the constant); the maximum point if the top has less than
+/// 4 points or the fit fails; (-1, -1) for an empty graph.
 ///
 std::pair<double, double> TRestPulseShapeAnalysis::GetMaxLandau(TGraph& signal) {
-    // landau(mpv, sigma) has its maximum ~0.18 times the constant
+    // landau(location, sigma) has its maximum at location - 0.22278 sigma, ~0.18 times the constant
     // ROOT's "landau" as C++ code (GetMaxGauss)
-    return FitAroundMaximum(signal, "landau", 1 / 0.1806,
+    return FitAroundMaximum(signal, "landau", 1 / 0.1806, -0.22278298,
                             [](double x, const double* p) { return p[0] * TMath::Landau(x, p[1], p[2]); });
 }
 

@@ -276,9 +276,9 @@ In C++: `GetID()`, `GetSubID()`, `GetSubEventTag()`, `GetRunOrigin()`, `GetSubRu
 ### 3.2 Hits and their type (`REST_HitType`)
 
 The hits of `TRestDetectorHitsEvent`, `TRestTrackEvent` and `TRestGeant4Event` share the same storage
-(`TRestHitsData`): parallel vectors of `float` x, y, z (mm), time and energy, and an `int` type. The type
-tells which coordinates the hit defines; it is the product of the primes of its coordinates (X = 2, Y = 3,
-Z = 5):
+(`TRestHitsData`): parallel vectors of `float` x, y, z (mm) and energy, `double` time and an `int` type.
+The type tells which coordinates the hit defines; it is the product of the primes of its coordinates
+(X = 2, Y = 3, Z = 5):
 
 | Type | `unknown` | `X` | `Y` | `Z` | `XY` | `XZ` | `YZ` | `XYZ` |
 |---|---|---|---|---|---|---|---|---|
@@ -612,8 +612,9 @@ How each parameter is obtained:
    `[experimentName]` instead of `AlphaCAMM` the `_` could be in the tag or in the type, and nothing is taken
    (a warning). Write the known parts literally.
 3. Otherwise, with `inheritInputRun: true`, from the `TRestRun` of the input file.
-4. `startTime`, `endTime`, `mergedSubRuns` and `runInfo` always come from the input run (the `runInfo` keys of
-   the configuration are added to it or replace its values); a process reading raw data sets the times again.
+4. `startTime`, `endTime`, `mergedSubRuns`, `exposureTime` and `runInfo` always come from the input run,
+   unless the configuration gives them (its `runInfo` keys are added to those of the input run or replace
+   their values); a process reading raw data sets the times again.
 
 ### 5.2 File names
 

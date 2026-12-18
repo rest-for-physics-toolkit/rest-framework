@@ -1,6 +1,8 @@
 
 #include "TRestGeant4ParticleState.h"
 
+#include <iostream>
+
 using namespace std;
 
 TRestGeant4ParticleState::TRestGeant4ParticleState() {
@@ -25,8 +27,8 @@ void TRestGeant4ParticleState::SetParticle(const TRestGeant4ParticleState& parti
 }
 
 ///////////////////////////////////////////////
-/// \brief Prints on screen the details about the Geant4 simulation
-/// conditions, stored in TRestGeant4Metadata.
+/// \brief Prints on screen the particle: name, charge, energy, excitation level, origin, time and
+/// momentum direction.
 ///
 void TRestGeant4ParticleState::Print() const {
     std::cout << "Particle name : " << GetParticleName() << std::endl;

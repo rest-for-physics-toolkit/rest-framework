@@ -77,7 +77,7 @@ class TRestGeant4ActiveVolumeMetadata : public TRestMetadata {
 ///       nRequestedEntries: 0       # stop when this number of events is stored (0: no limit)
 ///       simulationMaxTimeSeconds: 0  # stop after this wall time (0: no limit)
 ///       seed: 17021981             # 0: a random one, written back
-///       subEventTimeDelay: 100 us  # a hit later than this starts a new sub-event
+///       subEventTimeDelay: 100 us  # decays of nuclei with a longer mean lifetime start a sub-event
 ///       fullChain: true            # full radioactive decay chain or a single decay
 ///       fullChainStopIsotopes: ["Pb210"]  # the chain stops at these isotopes
 ///       resetGlobalTime: true      # reset the global time after a long radioactive decay
@@ -88,7 +88,7 @@ class TRestGeant4ActiveVolumeMetadata : public TRestMetadata {
 ///       storeHadronicTargetInfo: false  # target nucleus of the hadronic processes in the hits
 ///       removeUnwantedTracks: false     # keep only the tracks with energy in the active volumes
 ///       removeUnwantedTracksKeepZeroEnergyTracks: false
-///       printProgress: false
+///       printProgress: false     # progress also with verbose silent or error
 ///       magneticField: [0, 0, 0]   # world magnetic field (T)
 ///       activeVolumes:             # TRestGeant4ActiveVolumeMetadata
 ///         - name: "gas"
@@ -190,8 +190,8 @@ class TRestGeant4Metadata : public TRestMetadata {
     /// k, in its energy range (N values); empty without biasing
     std::vector<int64_t> fBiasingStageParticles;
 
-    /// A time gap, in us, determining if an energy hit should be considered (and stored) as an independent
-    /// event
+    /// Mean lifetime (PDG) of an unstable nucleus, in us, above which its decay starts a new sub-event (full
+    /// chain) or is not simulated (as legacy: the lifetime of the nucleus, not the time of the hits)
     TRestWithUnits fSubEventTimeDelay = 100.0;
 
     /// Defines if a radioactive isotope decay is simulated in full chain (true) or just a single decay
@@ -254,7 +254,8 @@ class TRestGeant4Metadata : public TRestMetadata {
     /// Option for removeUnwantedTracks to keep zero energy tracks such as neutron captures
     bool fRemoveUnwantedTracksKeepZeroEnergyTracks = false;
 
-    /// If set to true it will print out on screen every time 10k events are reached
+    /// `printProgress`: restG4 prints the progress every 2 s also at the verbose levels silent and error (it
+    /// prints it at the levels warning and above)
     bool fPrintProgress = false;  //!
 
     /// `registerEmptyTracks`: if false the tracks without hits in the stored volumes are removed from the

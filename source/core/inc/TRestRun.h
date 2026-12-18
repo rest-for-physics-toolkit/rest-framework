@@ -51,9 +51,10 @@
 ///
 /// The run parameters not given in the configuration are taken from the name of the input file
 /// (inputFormat), otherwise from the run of the input file if inheritInputRun is true; startTime, endTime,
-/// mergedSubRuns and runInfo always come from the input run (the keys of the configuration replace those
-/// of runInfo). Input files that are not REST run files (e.g. DAQ files) are not opened: they are read
-/// by a process. A pattern with wildcards (`*`, `?`) is not opened either (used by TRestAnalysisPlot).
+/// mergedSubRuns, exposureTime and runInfo always come from the input run unless the configuration gives
+/// them (the keys of the configuration replace those of runInfo). Input files that are not REST run files
+/// (e.g. DAQ files) are not opened: they are read by a process. A pattern with wildcards (`*`, `?`) is not
+/// opened either (used by TRestAnalysisPlot).
 ///
 /// A REST run file contains the `AnalysisTree` (event info and observables), one tree per saved event
 /// type (named as the event class) and the `RESTMetadataStore` directory with the configurations.

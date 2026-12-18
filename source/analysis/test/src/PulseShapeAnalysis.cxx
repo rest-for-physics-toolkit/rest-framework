@@ -4,6 +4,7 @@
 
 #include <TF1.h>
 #include <TGraph.h>
+#include <TMath.h>
 #include <TRandom.h>
 #include <gtest/gtest.h>
 
@@ -256,6 +257,19 @@ TEST(PulseShapeAnalysis, GaussianFitOfTheMaximum) {
     // Too few points for a fit: the maximum point
     TGraph few = MakeGraph({{1, 5}, {2, 10}, {3, 4}});
     EXPECT_EQ(PSA::GetMaxGauss(few), std::make_pair(2., 10.));
+}
+
+TEST(PulseShapeAnalysis, LandauFitOfTheMaximum) {
+    // Landau pulse of ROOT (location 100, sigma 5, constant 1000): the fit gives the time and value of its
+    // maximum, as the other options of GetMax, not the location and the constant
+    std::vector<std::pair<double, double>> points;
+    for (int i = 0; i < 400; i++) points.emplace_back(0.5 * i, 1000 * TMath::Landau(0.5 * i, 100, 5));
+    TGraph graph = MakeGraph(points);
+    const double peakTime = 100 - 0.22278298 * 5, peakValue = 1000 * TMath::Landau(peakTime, 100, 5);
+    const auto [time, amplitude] = PSA::GetMaxLandau(graph);
+    EXPECT_NEAR(time, peakTime, 0.05);
+    EXPECT_NEAR(amplitude, peakValue, 0.005 * peakValue);
+    EXPECT_EQ(PSA::GetMax(graph, "landauFit"), std::make_pair(time, amplitude));
 }
 
 TEST(PulseShapeAnalysis, AgetFit) {

@@ -247,8 +247,9 @@
 /// TRestGeant4PrimaryGeneratorInfo::LoadDistributions loads the formulas, histograms and Decay0 files
 /// and starts CRY once (restG4 master thread) to report any error before the simulation. Each thread has
 /// its own TRestGeant4PrimaryGenerator, with its own random generator and copies (Clone) of the spatial
-/// generator and of the sources, which load their own distributions, so no locks are needed, except for the
-/// totals of the CRY generators. restG4 re-seeds it at every event (SeedEvent: the metadata seed mixed
+/// generator and of the sources, which load their own distributions, so no locks are needed while
+/// generating (the CRY of each copy is created under a lock, at its first shower, and the totals of the CRY
+/// generators are atomic). restG4 re-seeds it at every event (SeedEvent: the metadata seed mixed
 /// with the event ID), and the CRY of the thread too: the primaries of an event are the same whatever the
 /// thread or the number of threads, and jobs with consecutive seeds draw independent primaries. The GDML
 /// positions need the Geant4 geometry: restG4 implements SampleGdmlPosition; everything else does not

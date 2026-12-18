@@ -47,8 +47,8 @@ constexpr auto banner =
     "888    Y8b.          X88 Y88b.  Y88b  d88P       888 \n"
     "888     \"Y8888   88888P'  \"Y888  \"Y8888P88       888 \n"
     "\n"
-    "🔍 Source code: https://github.com/rest-for-physics/restG4\n"
-    "🐞 Bug reports: https://github.com/rest-for-physics/restG4/issues\n";
+    "🔍 Source code: https://github.com/rest-for-physics-toolkit/rest-framework\n"
+    "🐞 Bug reports: https://github.com/rest-for-physics-toolkit/rest-framework/issues\n";
 
 int main(int argc, char* argv[]) {
     REST_Units::SetGeoManagerDefaultUnits();

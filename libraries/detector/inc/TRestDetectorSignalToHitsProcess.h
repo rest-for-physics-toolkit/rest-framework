@@ -48,7 +48,8 @@ class TRestDetectorSignalToHitsProcess : public TRestEventProcess {
     /// Time window to integrate when method is intWindow
     TRestWithUnits fIntWindow = 5;
 
-    /// Minimum integral of a window to create a hit when method is intWindow
+    /// Minimum mean value of the points of a window to create a hit when method is intWindow (the energy of
+    /// the hit is that mean)
     double fThreshold = 100;
 
     /// Time range integrated when method is integral. An empty range (first >= second) integrates the

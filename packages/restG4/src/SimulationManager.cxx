@@ -48,7 +48,7 @@ void PeriodicPrint(SimulationManager* simulationManager) {
         std::this_thread::sleep_for(std::chrono::seconds(2));
 
         if (!restG4Metadata->PrintProgress() &&
-            restG4Metadata->GetVerboseLevel() < TRestLogManager::REST_Verbose_Level::REST_Silent) {
+            restG4Metadata->GetVerboseLevel() < TRestLogManager::REST_Verbose_Level::REST_Warning) {
             continue;
         }
 
@@ -139,8 +139,9 @@ void SimulationManager::BeginOfRunAction() {
     fPeriodicPrintThreadEndFlag = false;
 #ifndef GEANT4_WITHOUT_G4RunManagerFactory
     // gives segfault in old Geant4 versions such as 10.4.3, didn't look into it
+    // The progress every 2 s: at the verbose levels warning and above, or with printProgress at any level
     if (GetRestMetadata()->PrintProgress() ||
-        GetRestMetadata()->GetVerboseLevel() >= TRestLogManager::REST_Verbose_Level::REST_Silent) {
+        GetRestMetadata()->GetVerboseLevel() >= TRestLogManager::REST_Verbose_Level::REST_Warning) {
         fPeriodicPrintThread = make_unique<thread>(&PeriodicPrint, this);
     }
 #endif

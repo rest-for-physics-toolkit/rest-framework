@@ -10,8 +10,9 @@
 /// nChannels, pitch, thickness, gasThickness, normal and checkOverlaps.
 class TRestMicromegasReadoutParameters : public TRestMetadata {
    public:
-    /// Translation of the readout plane (its centre, global coordinates); its component along the normal
-    /// axis is the position of the plane
+    /// Translation of the readout plane (global coordinates; the strips are not exactly centred at it nor is
+    /// the in-plane part kept with globalRotation, see TRestMicromegasReadout); its component along the
+    /// normal axis is the position of the plane
     std::array<TRestWithUnits, 3> fPositionRelative = {0.0, 0.0, 0.0};
     /// Rotation of the plane about its normal axis, applied to the geometry (GetChannelFromPosition works
     /// with global positions). The positions of the channels (GetPositionFromChannel, strips: a single
@@ -67,10 +68,14 @@ class TRestMicromegasReadoutParameters : public TRestMetadata {
 /// 45 degrees): the Y strips have the physical IDs 0 to nChannels - 1 and the X strips nChannels to
 /// 2 nChannels - 1 (the UniqueID of the pixel nodes). The normal of the plane is along an axis (X, Y or Z,
 /// `normal`), the X and Y strips measure the two other axes in cyclic order (normal Z: X and Y; normal X:
-/// Y and Z; normal Y: Z and X). The plane is centred at positionRelative and rotated by globalRotation
-/// about its normal; with gasThickness > 0 a gas volume (the drift volume) is added on the side of the
-/// normal, which gives the cathode (GetMaxDistanceToReadout). The positions of the channels are those of the
-/// strips (only their axis defined, the others NaN), in the frame of the plane.
+/// Y and Z; normal Y: Z and X). The plane is placed at positionRelative and rotated by globalRotation about
+/// its normal. Two details of the geometry (to be corrected): the strips are not centred at positionRelative,
+/// the X strips are centred 1 pitch below it along their axis and the Y strips 0.375 pitch above it; the
+/// in-plane components of positionRelative are rotated with the plane (the centre is at the rotated
+/// positionRelative, so give them only without rotation). With gasThickness > 0 a gas volume (the drift
+/// volume) is added on the side of the normal, which gives the cathode (GetMaxDistanceToReadout). The
+/// positions of the channels are those of the strips (only their axis defined, the others NaN), in the frame
+/// of the plane.
 ///
 /// Parameters: decodingFile and, in `readoutParameters`, nChannels, pitch, thickness, gasThickness,
 /// positionRelative, globalRotation, normal (along an axis, e.g. [0, 0, 1], [0, -1, 0]) and

@@ -16,7 +16,8 @@
 ///   of the maximum in that range. For pulses without drift (scintillators, solid state, bolometers).
 /// - qCenter: one hit at the charge-weighted mean time, energy = mean charge per point (as legacy).
 /// - all: one hit per signal point.
-/// - intWindow: one hit per integration window of intWindow, if the mean charge is over threshold.
+/// - intWindow: one hit per integration window of intWindow, with the mean value of its points as energy,
+///   if it is over threshold.
 ///
 /// Differences with legacy: no driftVelocity (TRestDetectorHitsTimeProjectionProcess).
 ///

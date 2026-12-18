@@ -110,10 +110,10 @@
 ///            - {name: "trackLineAnalysis_OriginX", range: [0, 250 mm], nBins: 125}
 ///            - {name: "trackLineAnalysis_OriginY", range: [0, 250 mm], nBins: 125}
 ///
-/// Migrated from legacy TRestDataSetPlot (JuanAn Garcia, Álvaro Ezquerro), without TRestDataSet: it reads
-/// the analysis trees of the files. Differences: the cuts are TRestCut of the manager referenced by name;
-/// the panel keys variable, metadata, observable and expression are a single label text with
-/// {expressions} (observables with mean(...) etc. instead of names with '_', metadata by instance and
+/// Migrated from legacy TRestDataSetPlot (JuanAn Garcia, Álvaro Ezquerro), without a TRestDataSet section:
+/// it generates one in memory from its inputFileName. Differences: the cuts are TRestCut of the manager
+/// referenced by name; the panel keys variable, metadata, observable and expression are a single label text
+/// with {expressions} (observables with mean(...) etc. instead of names with '_', metadata by instance and
 /// key, also the runInfo of the run as run.runInfo.key); YAML lists instead of elements; the TApplication
 /// preview waits for Enter.
 

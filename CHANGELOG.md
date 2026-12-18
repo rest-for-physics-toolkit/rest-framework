@@ -7,6 +7,15 @@ requests.
 
 ## Unreleased
 
+- `landauFit` (`TRestPulseShapeAnalysis::GetMaxLandau`) gives the time and value of the maximum of the
+  fitted Landau, as the other options of `maxOption` and `method`, instead of its location parameter and
+  constant (about 5.5 times the peak). restG4 no longer prints the progress with `verbose: silent`
+  (`printProgress` still prints it at any level). Documentation corrected: hit times are double, the
+  inherited run keys include `exposureTime`, `subEventTimeDelay` compares the mean lifetime of the nuclei,
+  the sigma of the `outliers` baseline option (about 0.38 sigma of gaussian noise, as legacy), the
+  centring of the Micromegas strips, the search of live channels around a dead one, the `intWindow`
+  threshold, the light chain of the detector library with `TRestDetectorPhotosensorProcess`, the generator
+  files of the restG4 examples relative to the YAML, and the links of the restG4 banner.
 - Long functions and files split, same behaviour: restG4 `Application::Run` (configuration, output file,
   run manager, simulation, report; the working directory restored also on errors),
   `TRestAnalysisPlot::DrawFrame` (booking, panels, plots, preview, saving, output file; the expression

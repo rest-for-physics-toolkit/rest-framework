@@ -11,8 +11,9 @@
 /// \class TRestDetectorHitsEvent
 /// \brief Event container holding a flat list of 3D hits (position + energy + time + type + particle).
 ///
-/// The hits are stored in a TRestHitsData (one vector per quantity, stored as float) and accessed through a
-/// TRestHits view (GetHits), which provides the hit analysis methods (mean position, sigma, skewness...).
+/// The hits are stored in a TRestHitsData (one vector per quantity: float positions and energies, double
+/// times) and accessed through a TRestHits view (GetHits), which provides the hit analysis methods (mean
+/// position, sigma, skewness...).
 /// The type of each hit (TRestHitsData::REST_HitType: X, Y, XY, XZ, YZ, XYZ...) tells which coordinates it
 /// defines (e.g. XZ and YZ for the hits of strip readouts; the others are NaN).
 ///
@@ -131,7 +132,7 @@ class TRestDetectorHitsEvent : public TRestEvent {
         }
     }
 
-    /// \brief Appends a hit (stored as float).
+    /// \brief Appends a hit (position and energy stored as float, time as double).
     /// \param x, y, z Position (mm); the coordinates the type does not define are stored as NaN.
     /// \param en Energy (keV).
     /// \param t Time (us).

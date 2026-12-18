@@ -92,7 +92,7 @@ class TRestDetectorChargeResponse : public TRestMetadata {
 
     /// \brief Returns the class name, "TRestDetectorChargeResponse".
     std::string GetClassName() const override { return "TRestDetectorChargeResponse"; }
-    /// \brief Reads the parameters; throws if one of them is negative or endReflectivity is above 1.
+    /// \brief Reads the parameters; throws if one of them is negative.
     void LoadConfig() override;
     /// \brief Nothing to initialise.
     void Initialize() override {}
@@ -315,7 +315,7 @@ class TRestDetectorWLSResponse : public TRestMetadata {
 
     /// \brief Returns the class name, "TRestDetectorWLSResponse".
     std::string GetClassName() const override { return "TRestDetectorWLSResponse"; }
-    /// \brief Reads the parameters; throws if one of them is negative.
+    /// \brief Reads the parameters; throws if one of them is negative or endReflectivity is above 1.
     void LoadConfig() override;
     /// \brief Nothing to initialise.
     void Initialize() override {}

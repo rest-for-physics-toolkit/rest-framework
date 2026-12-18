@@ -19,7 +19,8 @@ struct TRestRawPulseParameters {
     std::pair<int, int> fBaselineRange = {5, 55};
 
     /// Baseline calculation option (`baselineOption`): "" (mean and standard deviation), "robust" or
-    /// "outliers" (TRestPulseShapeAnalysis::kBaselineOptions)
+    /// "outliers" (TRestPulseShapeAnalysis::kBaselineOptions; the sigma of "outliers" is about 0.38 times
+    /// that of gaussian noise, so pointsThreshold and signalThreshold are about 2.6 times tighter)
     std::string fBaselineOption = "";
 
     /// Bin range where the points over threshold are searched (`integralRange`)

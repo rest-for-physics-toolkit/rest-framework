@@ -28,7 +28,8 @@ class TF1;
 namespace TRestPulseShapeAnalysis {
 
 /// Options of CalculateBaselineAndSigma ("": mean and standard deviation, robust: median and IQR, outliers:
-/// excluding the outliers), for TRestTools::NormalizeOption
+/// median and standard deviation of the central 50 %, about 0.38 sigma for gaussian noise, as legacy), for
+/// TRestTools::NormalizeOption
 inline const std::vector<std::string> kBaselineOptions = {"", "robust", "outliers"};
 
 /// Options of GetMax, for TRestTools::NormalizeOption
@@ -89,7 +90,9 @@ std::vector<float> CalculateBaselineAndSigmaIQR(const std::vector<T>& signal, in
                                                 double& baseLine, double& baseLineSigma);
 
 /// \brief Baseline as the median and sigma as the standard deviation of the values of the bins [startBin,
-/// endBin) between the first and third quartiles, and the signal with the baseline subtracted
+/// endBin) between the first and third quartiles, and the signal with the baseline subtracted. Not rescaled
+/// (as legacy): about 0.38 times the sigma of gaussian noise, so thresholds in sigmas are about 2.6 times
+/// tighter than with the other options
 template <typename T>
 std::vector<float> CalculateBaselineAndSigmaExcludeOutliers(const std::vector<T>& signal, int startBin,
                                                             int endBin, double& baseLine,
@@ -253,8 +256,9 @@ std::pair<double, double> GetTripleMaxIntegral(TGraph& signal);
 /// each side), with initial values from the pulse: (mean, amplitude); the maximum point if the top has less
 /// than 4 points or the fit fails, (-1, -1) for an empty graph
 std::pair<double, double> GetMaxGauss(TGraph& signal);
-/// \brief Landau fit of the top of the pulse (as GetMaxGauss): (most probable value, constant); the maximum
-/// point if the top has less than 4 points or the fit fails, (-1, -1) for an empty graph
+/// \brief Landau fit of the top of the pulse (as GetMaxGauss): (time, value) of the maximum of the fitted
+/// function (not its location parameter and constant); the maximum point if the top has less than 4 points
+/// or the fit fails, (-1, -1) for an empty graph
 std::pair<double, double> GetMaxLandau(TGraph& signal);
 /// \brief AGET response fit (FitAget, with sine, baseline fixed to 0) to the points around the maximum over
 /// 20 % of it and one more on each side: (time of the maximum, amplitude); the maximum point if the window
