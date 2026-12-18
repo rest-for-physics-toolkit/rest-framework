@@ -328,30 +328,53 @@ void CheckSourceParticles(const TRestGeant4Metadata& metadata) {
     }
 }
 
+/// The current directory changed for a scope (none for an empty path), restored at its end, also on an
+/// exception
+class ScopedCurrentPath {
+   public:
+    explicit ScopedCurrentPath(const filesystem::path& path) : fPrevious(filesystem::current_path()) {
+        if (!path.empty()) filesystem::current_path(path);
+    }
+    ~ScopedCurrentPath() {
+        std::error_code error;
+        filesystem::current_path(fPrevious, error);
+    }
+    ScopedCurrentPath(const ScopedCurrentPath&) = delete;
+    ScopedCurrentPath& operator=(const ScopedCurrentPath&) = delete;
+
+   private:
+    filesystem::path fPrevious;
+};
+
 }  // namespace
 
 void Application::Run(const CommandLineOptions::Options& options) {
-    const auto originalDirectory = filesystem::current_path();
-
     cout << REST_Version::GetSummary() << endl;
-    cout << "Current working directory: " << originalDirectory << endl;
+    cout << "Current working directory: " << filesystem::current_path() << endl;
 
     CommandLineOptions::PrintOptions(options);
 
-    // Separating relative path and pure configuration filename
-    std::string inputConfigFile = options.configFile;
+    // --update-gdml: only the parameters written in the GDML files
+    if (!ResolveConfiguration(options)) return;
+    OpenOutputFile();
+    G4RunManager* runManager = CreateRunManager(options.nThreads);
+    const long long entries = Simulate(runManager);
+    Report(entries);
+}
 
+bool Application::ResolveConfiguration(const CommandLineOptions::Options& options) {
+    const std::string& inputConfigFile = options.configFile;
     if (!TRestTools::fileExists(inputConfigFile)) {
         throw runtime_error("Input configuration file " +
                             filesystem::weakly_canonical(inputConfigFile).string() +
                             " not found, please check file name!");
     }
 
+    // Separating relative path and pure configuration filename: the configuration, its GDML and the files
+    // they refer to are read from its directory
     const auto [inputConfigPath, inputConfigClean] = TRestTools::SeparatePathAndName(inputConfigFile);
-
-    if (!filesystem::path(inputConfigPath).empty()) {
-        filesystem::current_path(inputConfigPath);
-    }
+    fConfigDirectory = inputConfigPath;
+    const ScopedCurrentPath configDirectory(fConfigDirectory);
 
     auto fConfig = TRestYAMLUtils::OpenConfigFile(inputConfigClean, options.parameters);
     auto findNode = TRestYAMLUtils::GetMetadataClass(fConfig, "TRestGeant4Manager");
@@ -449,7 +472,7 @@ void Application::Run(const CommandLineOptions::Options& options) {
         for (const auto& name : applied) TRestYAMLUtils::MarkParameterUsed(name);
         TRestYAMLUtils::CheckParametersUsed();
         cout << "Parameters written in " << gdmlPath << " and its local files, no simulation" << endl;
-        return;
+        return false;
     }
 
     fSimulationManager.SetRestPhysicsLists(g4Manager->GetPhysicsLists());
@@ -464,9 +487,11 @@ void Application::Run(const CommandLineOptions::Options& options) {
     if (!options.outputFile.empty()) {
         run->SetOutputFileName(options.outputFile);
     }
+    return true;
+}
 
-    filesystem::current_path(originalDirectory);
-
+void Application::OpenOutputFile() {
+    auto* run = fSimulationManager.GetRestRun();
     auto runTag = run->GetRunTag();
     if (runTag == "Null" || runTag == "") {
         run->SetRunTag(run->GetName());
@@ -480,31 +505,33 @@ void Application::Run(const CommandLineOptions::Options& options) {
                             "'. Perhaps location does not exist or is not writable?");
     }
     run->RegisterEvent<TRestGeant4Event>("TRestGeant4Event", fSimulationManager.fEvent);
+}
 
+G4RunManager* Application::CreateRunManager(int nThreads) {
     // The random engine of Geant4: MixMax (the Geant4 default) takes the whole seed; RanecuEngine (used
     // before) took only seed % 215, so seeds differing by a multiple of 215 gave the same Geant4 numbers
     CLHEP::HepRandom::setTheEngine(new CLHEP::MixMaxRng);
-    const long seed = metadata->GetSeed();
+    const long seed = fSimulationManager.GetRestMetadata()->GetSeed();
     CLHEP::HepRandom::setTheSeed(seed);
 
     G4VSteppingVerbose::SetInstance(new SteppingVerbose(&fSimulationManager));
 
 #ifndef GEANT4_WITHOUT_G4RunManagerFactory
     auto runManagerType = G4RunManagerType::Default;
-    const bool serialMode = options.nThreads == 0;
+    const bool serialMode = nThreads == 0;
     if (serialMode) {
         runManagerType = G4RunManagerType::SerialOnly;
         cout << "Using serial run manager" << endl;
     } else {
         runManagerType = G4RunManagerType::MTOnly;
-        cout << "Using MT run manager with " << options.nThreads << " threads" << endl;
+        cout << "Using MT run manager with " << nThreads << " threads" << endl;
     }
 
     auto runManager = G4RunManagerFactory::CreateRunManager(runManagerType);
 
     if (!serialMode) {
         ROOT::EnableThreadSafety();
-        runManager->SetNumberOfThreads(options.nThreads);
+        runManager->SetNumberOfThreads(nThreads);
         // One event per request of a worker: the events are written in event ID order, so a worker holding
         // a block of IDs would keep the stored events of the other workers in memory until it ends it
         if (auto* mtRunManager = dynamic_cast<G4MTRunManager*>(runManager)) mtRunManager->SetEventModulo(1);
@@ -516,9 +543,10 @@ void Application::Run(const CommandLineOptions::Options& options) {
 
     // The files of the generator (histograms, Decay0) are relative to the configuration, as the GDML; the
     // output file to the launch directory
-    if (!filesystem::path(inputConfigPath).empty()) filesystem::current_path(inputConfigPath);
-    fSimulationManager.InitializeUserDistributions();
-    filesystem::current_path(originalDirectory);
+    {
+        const ScopedCurrentPath configDirectory(fConfigDirectory);
+        fSimulationManager.InitializeUserDistributions();
+    }
 
     runManager->SetUserInitialization(new DetectorConstruction(&fSimulationManager));
     runManager->SetUserInitialization(
@@ -527,13 +555,19 @@ void Application::Run(const CommandLineOptions::Options& options) {
     runManager->SetUserInitialization(new ActionInitialization(&fSimulationManager));
 
     runManager->Initialize();
+    return runManager;
+}
+
+long long Application::Simulate(G4RunManager* runManager) {
+    auto* metadata = fSimulationManager.GetRestMetadata();
+    auto* run = fSimulationManager.GetRestRun();
 
     // The TGeo geometry of the GDML (entities and parameters resolved), imported by DetectorConstruction
     // (TRestGeant4GeometryInfo::LoadGeometryFromGdml) and owned by the metadata: the one written, whatever
     // gGeoManager is
     TGeoManager* geometry = metadata->fGeant4GeometryInfo.GetGeometry();
     if (!geometry) {
-        throw runtime_error("ROOT failed to read the GDML file " + gdmlPath);
+        throw runtime_error("ROOT failed to read the GDML file " + metadata->GetGdmlFilename());
     }
 
     // The configuration and the geometry read: a parameter used by none of them is an error (a typo)
@@ -584,7 +618,6 @@ void Application::Run(const CommandLineOptions::Options& options) {
     const double lastEventTime = fSimulationManager.GetLastEventGeneratedTime();
     if (firstEventTime > 0) run->SetStartTimeStamp(firstEventTime);
     run->SetEndTimeStamp(lastEventTime > 0 ? lastEventTime : static_cast<double>(time(nullptr)));
-    const string filename = TRestTools::GetFullPath(run->GetOutputFileName());
 
     const auto nEntries = run->GetSavedEntries();
 
@@ -592,10 +625,17 @@ void Application::Run(const CommandLineOptions::Options& options) {
     // The time the simulation represents (cosmic and cry generators), kept by the runs processed from it
     run->SetExposureTime(metadata->GetEquivalentExposureTime() / 1e6);
 
-    g4Manager->SaveMetadata();
+    fG4Manager->SaveMetadata();
     run->CloseFiles();
+    return nEntries;
+}
 
-    g4Manager->PrintMetadata();
+void Application::Report(long long nEntries) {
+    auto* metadata = fSimulationManager.GetRestMetadata();
+    auto* run = fSimulationManager.GetRestRun();
+    const string filename = TRestTools::GetFullPath(run->GetOutputFileName());
+
+    fG4Manager->PrintMetadata();
 
     const auto nEventsAtEnd =
         metadata->GetNumberOfEvents();  // This could be different from original if exit early

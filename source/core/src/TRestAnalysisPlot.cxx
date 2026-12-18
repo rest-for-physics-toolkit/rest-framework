@@ -150,6 +150,7 @@
 #include <stdexcept>
 #include <thread>
 
+#include "TRestAnalysisPlotTools.h"
 #include "TRestCut.h"
 #include "TRestDataSet.h"
 #include "TRestManager.h"
@@ -158,6 +159,13 @@
 #include "TRestTools.h"
 #include "TRestYAMLUtils.h"
 
+using TRestAnalysisPlotTools::Evaluator;
+using TRestAnalysisPlotTools::kFillStyles;
+using TRestAnalysisPlotTools::kLineStyles;
+using TRestAnalysisPlotTools::kScalarTypes;
+using TRestAnalysisPlotTools::kStatistic;
+using TRestAnalysisPlotTools::ParseColor;
+using TRestAnalysisPlotTools::ParseStyle;
 using TRestTools::Trim;
 using TRestYAMLUtils::CheckKeys;
 using TRestYAMLUtils::GetList;
@@ -189,210 +197,6 @@ const bool kRegistered = []() {
         });
     return true;
 }();
-
-/// EColor of Rtypes.h
-const std::map<std::string, int> kColors = {
-    {"white", kWhite},   {"black", kBlack},   {"gray", kGray},       {"red", kRed},       {"green", kGreen},
-    {"blue", kBlue},     {"yellow", kYellow}, {"magenta", kMagenta}, {"cyan", kCyan},     {"orange", kOrange},
-    {"spring", kSpring}, {"teal", kTeal},     {"azure", kAzure},     {"violet", kViolet}, {"pink", kPink}};
-
-/// ELineStyle of TAttLine.h
-const std::map<std::string, int> kLineStyles = {
-    {"solid", kSolid}, {"dashed", kDashed}, {"dotted", kDotted}, {"dashDotted", kDashDotted}};
-
-/// EFillStyle of TAttFill.h
-const std::map<std::string, int> kFillStyles = {
-    {"empty", kFEmpty},       {"solid", kFSolid},           {"dotted", kFDotted1},    {"dotted1", kFDotted1},
-    {"dotted2", kFDotted2},   {"dotted3", kFDotted3},       {"hatched1", kFHatched1}, {"hatched2", kHatched2},
-    {"hatched3", kFHatched3}, {"hatched4", kFHatched4},     {"wicker", kFWicker},     {"scales", kFScales},
-    {"bricks", kFBricks},     {"snowflakes", kFSnowflakes}, {"circles", kFCircles},   {"tiles", kFTiles},
-    {"mondrian", kFMondrian}, {"diamonds", kFDiamonds},     {"waves1", kFWaves1},     {"dashed", kFDashed1},
-    {"dashed1", kFDashed1},   {"dashed2", kFDashed2},       {"alhambra", kFAlhambra}, {"waves2", kFWaves2},
-    {"stars1", kFStars1},     {"stars2", kFStars2},         {"pyramids", kFPyramids}, {"frieze", kFFrieze},
-    {"metopes", kFMetopes}};
-
-/// Identifier, possibly with dots (metadata reference, e.g. run.runTag)
-const std::string kReferencePattern = R"([A-Za-z_]\w*(?:\.[A-Za-z_]\w*)*)";
-const std::regex kReference(kReferencePattern);
-/// Statistic of an observable, e.g. mean(trackLineAnalysis_Angle)
-const std::regex kStatistic(R"((mean|sigma|min|max)\s*\(\s*([A-Za-z_]\w*)\s*\))");
-/// printf format of a single floating point conversion (flags, width, precision), with text around it
-/// (%% for a percent sign): any other conversion (%s, %d, two of them) is undefined behaviour with a double
-const std::regex kDoubleFormat(R"((?:[^%]|%%)*%[-+ #0]*\d*(?:\.\d*)?[eEfFgGaA](?:[^%]|%%)*)");
-/// Column types of the statistics (Mean, StdDev, Min, Max of a scalar number)
-const std::set<std::string> kScalarTypes = {"double",  "Double_t",  "float",          "Float_t",
-                                            "int",     "Int_t",     "unsigned int",   "UInt_t",
-                                            "long",    "Long_t",    "Long64_t",       "unsigned long",
-                                            "ULong_t", "ULong64_t", "long long",      "unsigned long long",
-                                            "short",   "Short_t",   "unsigned short", "UShort_t",
-                                            "bool",    "Bool_t",    "char",           "Char_t"};
-
-/// Number, name of the map or default (with a warning)
-int ParseStyle(const std::string& value, const std::map<std::string, int>& names, int defaultValue) {
-    if (value.empty()) return defaultValue;
-    if (TRestTools::isANumber(value)) return std::stoi(value);
-    const auto it = names.find(value);
-    if (it != names.end()) return it->second;
-    RESTWarning << "TRestAnalysisPlot: unknown style " << value << RESTendl;
-    return defaultValue;
-}
-
-/// Number, #rrggbb or name (red, kRed) with an optional offset (kRed+2)
-int ParseColor(const std::string& value, int defaultValue) {
-    if (value.empty()) return defaultValue;
-    if (value[0] == '#') return TColor::GetColor(value.c_str());
-    if (TRestTools::isANumber(value)) return std::stoi(value);
-    const size_t sign = value.find_first_of("+-");
-    std::string name = TRestTools::ToLower(Trim(value.substr(0, sign)));
-    if (name.size() > 1 && name[0] == 'k') name = name.substr(1);
-    const auto it = kColors.find(name);
-    if (it == kColors.end()) {
-        RESTWarning << "TRestAnalysisPlot: unknown color " << value << RESTendl;
-        return defaultValue;
-    }
-    if (sign == std::string::npos) return it->second;
-    return it->second + std::stoi(value.substr(sign));
-}
-
-/// Values of the {expression|format} of the labels, output file names and scales
-class Evaluator {
-   public:
-    /// Metadata of the first file by instance name, and its TRestRun
-    const std::map<std::string, YAML::Node>* metadata = nullptr;
-    YAML::Node run;
-    std::map<std::string, double> numbers;
-    std::map<std::string, std::string> texts;
-    /// Statistics of the observables, e.g. "mean(trackLineAnalysis_Angle)"
-    std::map<std::string, double> statistics;
-    int precision = 3;
-
-    /// \brief The text with its {expression|format} replaced.
-    std::string Replace(const std::string& text) const {
-        return TRestTools::ReplaceDelimited(text, '{', '}', [this](const std::string& content) {
-            std::string expression = content;
-            std::string format;
-            // The last '|' that is not part of ||
-            const size_t bar = expression.rfind('|');
-            if (bar != std::string::npos && (bar == 0 || expression[bar - 1] != '|')) {
-                format = Trim(expression.substr(bar + 1));
-                expression = expression.substr(0, bar);
-            }
-            return std::optional<std::string>(Value(Trim(expression), format));
-        });
-    }
-
-    /// \brief Numerical value of an expression, nullopt if it cannot be evaluated.
-    std::optional<double> Evaluate(const std::string& expression) const {
-        // Statistics first: their observable is not a reference
-        std::string withStatistics;
-        size_t last = 0;
-        for (auto it = std::sregex_iterator(expression.begin(), expression.end(), kStatistic);
-             it != std::sregex_iterator(); ++it) {
-            const auto value = statistics.find((*it)[1].str() + "(" + (*it)[2].str() + ")");
-            if (value == statistics.end()) return std::nullopt;
-            withStatistics += expression.substr(last, it->position() - last) + Number(value->second);
-            last = it->position() + it->length();
-        }
-        withStatistics += expression.substr(last);
-
-        // References with a value; the rest (functions, e.g. sqrt or TMath::Pi) are left to TFormula
-        bool valid = true;
-        const std::string formula =
-            TRestTools::ReplaceIdentifiers(withStatistics, kReferencePattern,
-                                           [&](const std::string& reference) -> std::optional<std::string> {
-                                               const auto number = numbers.find(reference);
-                                               if (number != numbers.end()) return Number(number->second);
-                                               const auto text = Lookup(reference);
-                                               // A metadata reference (instance.key) not found: not
-                                               // evaluated (TFormula would fail with errors of cling)
-                                               if (!text && reference.find('.') != std::string::npos)
-                                                   valid = false;
-                                               if (!text) return std::nullopt;
-                                               const auto value = REST_Units::ParseValueWithUnits(*text);
-                                               if (!value) valid = false;
-                                               return value ? Number(*value) : *text;
-                                           });
-        if (!valid) return std::nullopt;
-
-        TFormula function("TRestAnalysisPlot", formula.c_str(), false);
-        if (!function.IsValid()) return std::nullopt;
-        return function.Eval(0);
-    }
-
-   private:
-    static std::string Number(double value) {
-        char buffer[64];
-        std::snprintf(buffer, sizeof(buffer), "%.17g", value);
-        std::string number = buffer;
-        // A double literal: TFormula compiles the expression as C++, (3)/(5) would be an integer division
-        if (std::isfinite(value) && number.find_first_of(".e") == std::string::npos) number += ".";
-        return "(" + number + ")";
-    }
-
-    /// Text of a variable or a metadata reference (instance.key...), nullopt if none
-    std::optional<std::string> Lookup(const std::string& reference) const {
-        const auto text = texts.find(reference);
-        if (text != texts.end()) return text->second;
-        const size_t dot = reference.find('.');
-        if (dot == std::string::npos) return std::nullopt;
-
-        // The run of the file whatever its instance name (run.runInfo.key: its runInfo)
-        const std::string instance = reference.substr(0, dot);
-        YAML::Node node;
-        if (instance == "run") {
-            node.reset(run);
-        } else if (metadata && metadata->count(instance)) {
-            node.reset(metadata->at(instance));
-        }
-        if (!node) return std::nullopt;
-        node.reset(TRestYAMLUtils::GetNodeAtPath(node, reference.substr(dot + 1)));
-        if (!node || !node.IsScalar()) return std::nullopt;
-        return node.as<std::string>();
-    }
-
-    std::string Format(double value, const std::string& format) const {
-        char buffer[128];
-        const bool printfFormat = format.find('%') != std::string::npos;
-        if (printfFormat && std::regex_match(format, kDoubleFormat)) {
-            std::snprintf(buffer, sizeof(buffer), format.c_str(), value);
-        } else if (printfFormat) {
-            // Taken from the YAML: only a conversion of a double is safe
-            RESTWarning << "TRestAnalysisPlot: format " << format
-                        << " is not a single conversion of a number (%e, %f, %g or %a with flags, width "
-                           "and precision), the default used"
-                        << RESTendl;
-            std::snprintf(buffer, sizeof(buffer), "%.*g", precision, value);
-        } else if (format.empty() && value == std::round(value) && std::abs(value) < 1e15) {
-            // Integers (e.g. entries) without exponent
-            std::snprintf(buffer, sizeof(buffer), "%.0f", value);
-        } else {
-            int digits = precision;
-            if (!format.empty()) {
-                if (TRestTools::isANumber(format)) {
-                    // Significant digits of a double: 1 to 17 (more than two characters: 17)
-                    digits = format.size() > 2 ? 17 : std::clamp(std::stoi(format), 1, 17);
-                } else {
-                    RESTWarning << "TRestAnalysisPlot: unknown format " << format << RESTendl;
-                }
-            }
-            std::snprintf(buffer, sizeof(buffer), "%.*g", digits, value);
-        }
-        return buffer;
-    }
-
-    std::string Value(const std::string& expression, const std::string& format) const {
-        // A single reference to a text is written as it is (formatted if it is a number and has format)
-        if (std::regex_match(expression, kReference) && !numbers.count(expression)) {
-            if (const auto text = Lookup(expression)) {
-                const auto number = format.empty() ? std::nullopt : REST_Units::ParseValueWithUnits(*text);
-                return number ? Format(*number, format) : *text;
-            }
-        }
-        if (const auto value = Evaluate(expression)) return Format(*value, format);
-        RESTWarning << "TRestAnalysisPlot: cannot evaluate {" << expression << "}" << RESTendl;
-        return "?";
-    }
-};
 
 /// Pad style, histograms (or stack), axis titles and legend of a plot in `pad`
 void DrawPlot(TVirtualPad* pad, TRestAnalysisPlot::Plot& plot) {
@@ -634,10 +438,82 @@ void TRestAnalysisPlot::PlotCombinedCanvas(TRestDataSet& dataSet, const TRestMan
               dataSet.GetTotalExposureTime(), manager);
 }
 
+/// The results of DrawFrame: booked before the loop over the data (run once, when the first one is read)
+/// and the values of the expressions without panel
+struct TRestAnalysisPlot::Results {
+    /// Entries and statistics of the labels of a panel, with its cuts
+    struct PanelResult {
+        ROOT::RDF::RResultPtr<unsigned long long> entries;
+        std::map<std::string, ROOT::RDF::RResultPtr<double>> statistics;
+        std::string cuts;
+    };
+    /// The histogram of a plot (1D or 2D)
+    struct HistoResult {
+        ROOT::RDF::RResultPtr<TH1D> histo1D;
+        ROOT::RDF::RResultPtr<TH2D> histo2D;
+    };
+
+    /// The global cuts (fCutNames) and the entries after them
+    std::string globalCuts;
+    ROOT::RDF::RResultPtr<unsigned long long> totalEntries;
+    /// Files without start and end times (e.g. not from raw data): time of the first and last event
+    bool eventTimes = false;
+    ROOT::RDF::RResultPtr<double> firstEventTime, lastEventTime;
+    std::vector<PanelResult> panels;
+    /// Per plot, per histogram
+    std::vector<std::vector<HistoResult>> histos;
+    /// Values of the expressions without panel (output file names, scales)
+    Evaluator global;
+};
+
 void TRestAnalysisPlot::DrawFrame(const TRestDataSet& dataSet,
                                   const std::map<std::string, YAML::Node>& metadata, const YAML::Node& run,
                                   double startTime, double endTime, double duration, double exposureTime,
                                   const TRestManager* manager) {
+    Results results;
+    BookResults(dataSet, manager, startTime, endTime, duration, results);
+
+    // The loop over the data runs here
+    RESTInfo << "TRestAnalysisPlot '" << fName << "': " << *results.totalEntries << " entries"
+             << (results.globalCuts.empty() ? "" : " after the cuts " + results.globalCuts) << RESTendl;
+
+    if (results.eventTimes && *results.lastEventTime > *results.firstEventTime) {
+        startTime = *results.firstEventTime;
+        endTime = *results.lastEventTime;
+        duration = endTime - startTime;
+        RESTWarning << "TRestAnalysisPlot: no start and end times in the files, runLength from timeSeconds"
+                    << RESTendl;
+    }
+
+    Evaluator& global = results.global;
+    global.metadata = &metadata;
+    global.run.reset(run);
+    global.numbers["entries"] = *results.totalEntries;
+    global.numbers["allEntries"] = *results.totalEntries;
+    global.numbers["runLength"] = duration / 3600.;
+    global.numbers["exposureTime"] = exposureTime / 3600.;
+    global.numbers["meanRate"] = duration > 0 ? *results.totalEntries / duration : 0;
+    global.texts["startTime"] = TRestTools::GetTimeStampFromUnixTime(startTime);
+    global.texts["endTime"] = TRestTools::GetTimeStampFromUnixTime(endTime);
+    global.texts["cuts"] = results.globalCuts;
+
+    const int nPads = fCanvasDivisions[0] * fCanvasDivisions[1];
+    if (fPanels.size() + fPlots.size() > static_cast<size_t>(nPads)) {
+        RESTWarning << "TRestAnalysisPlot '" << fName << "': more panels and plots than pads, the last ones "
+                    << "are not drawn" << RESTendl;
+    }
+
+    BuildPanels(results, duration);
+    BuildPlots(results);
+
+    gStyle->SetPalette(fPaletteStyle);
+    Preview();
+    Save(results, run, manager);
+}
+
+void TRestAnalysisPlot::BookResults(const TRestDataSet& dataSet, const TRestManager* manager,
+                                    double startTime, double endTime, double duration,
+                                    Results& results) const {
     ROOT::RDF::RNode frame = dataSet.GetDataFrame();
     const std::vector<TRestCut*> managerCuts =
         manager ? manager->GetMetadataOfType<TRestCut>() : std::vector<TRestCut*>{};
@@ -654,38 +530,30 @@ void TRestAnalysisPlot::DrawFrame(const TRestDataSet& dataSet,
     };
 
     // All the results are booked before the loop, run once when the first one is read
-    const std::string globalCuts = cutExpression(fCutNames);
+    results.globalCuts = cutExpression(fCutNames);
     ROOT::RDF::RNode all = filter(frame, fCutNames);
     auto withCuts = [&](const std::vector<std::string>& names) { return filter(all, names); };
-    auto totalEntries = all.Count();
-    // Files without start and end times (e.g. not from raw data): time of the first and last event
-    const bool eventTimes = duration <= 0 && frame.HasColumn("timeSeconds");
-    ROOT::RDF::RResultPtr<double> firstEventTime, lastEventTime;
-    if (eventTimes) {
-        firstEventTime = frame.Min("timeSeconds");
-        lastEventTime = frame.Max("timeSeconds");
+    results.totalEntries = all.Count();
+    results.eventTimes = duration <= 0 && frame.HasColumn("timeSeconds");
+    if (results.eventTimes) {
+        results.firstEventTime = frame.Min("timeSeconds");
+        results.lastEventTime = frame.Max("timeSeconds");
     }
 
-    struct PanelResults {
-        ROOT::RDF::RResultPtr<unsigned long long> entries;
-        std::map<std::string, ROOT::RDF::RResultPtr<double>> statistics;
-        std::string cuts;
-    };
-    std::vector<PanelResults> panelResults;
     for (const auto& panel : fPanels) {
         auto node = withCuts(panel.cuts);
-        PanelResults results;
-        results.entries = node.Count();
+        Results::PanelResult panelResults;
+        panelResults.entries = node.Count();
         std::vector<std::string> cuts = fCutNames;
         cuts.insert(cuts.end(), panel.cuts.begin(), panel.cuts.end());
-        results.cuts = cutExpression(cuts);
+        panelResults.cuts = cutExpression(cuts);
         for (const auto& label : panel.labels) {
             for (auto it = std::sregex_iterator(label.text.begin(), label.text.end(), kStatistic);
                  it != std::sregex_iterator(); ++it) {
                 const std::string function = (*it)[1].str();
                 const std::string column = (*it)[2].str();
                 const std::string key = function + "(" + column + ")";
-                if (results.statistics.count(key)) continue;
+                if (panelResults.statistics.count(key)) continue;
                 // Checked before booking: a jitted filter fails at the event loop, for every plot
                 if (!node.HasColumn(column) || !kScalarTypes.count(node.GetColumnType(column))) {
                     RESTWarning << "TRestAnalysisPlot: " << key << ": "
@@ -698,26 +566,21 @@ void TRestAnalysisPlot::DrawFrame(const TRestDataSet& dataSet,
                 try {
                     // Only the defined values (e.g. the line observables are NaN when not defined)
                     auto finite = node.Filter("std::isfinite(" + column + ")");
-                    if (function == "mean") results.statistics[key] = finite.Mean(column);
-                    if (function == "sigma") results.statistics[key] = finite.StdDev(column);
-                    if (function == "min") results.statistics[key] = finite.Min(column);
-                    if (function == "max") results.statistics[key] = finite.Max(column);
+                    if (function == "mean") panelResults.statistics[key] = finite.Mean(column);
+                    if (function == "sigma") panelResults.statistics[key] = finite.StdDev(column);
+                    if (function == "min") panelResults.statistics[key] = finite.Min(column);
+                    if (function == "max") panelResults.statistics[key] = finite.Max(column);
                 } catch (const std::exception& error) {
                     RESTWarning << "TRestAnalysisPlot: " << key << ": " << error.what() << RESTendl;
                 }
             }
         }
-        panelResults.push_back(std::move(results));
+        results.panels.push_back(std::move(panelResults));
     }
 
-    struct HistoResult {
-        ROOT::RDF::RResultPtr<TH1D> histo1D;
-        ROOT::RDF::RResultPtr<TH2D> histo2D;
-    };
-    std::vector<std::vector<HistoResult>> histoResults;
     int nExpressions = 0;
     for (const auto& plot : fPlots) {
-        auto& results = histoResults.emplace_back();
+        auto& plotResults = results.histos.emplace_back();
         for (const auto& histo : plot.histos) {
             auto node = withCuts(histo.cuts);
             // A variable that is not a column is an expression of the columns, defined as a new one
@@ -734,7 +597,7 @@ void TRestAnalysisPlot::DrawFrame(const TRestDataSet& dataSet,
                 x.min = startTime;
                 x.max = std::nextafter(endTime, std::numeric_limits<double>::infinity());
             }
-            HistoResult result;
+            Results::HistoResult result;
             if (histo.variables.size() == 1) {
                 const ROOT::RDF::TH1DModel model(histo.name.c_str(), plot.title.c_str(), x.nBins, x.min,
                                                  x.max);
@@ -746,49 +609,21 @@ void TRestAnalysisPlot::DrawFrame(const TRestDataSet& dataSet,
                 const std::string xColumn = column(x.name);
                 result.histo2D = node.Histo2D(model, xColumn, column(y.name));
             }
-            results.push_back(result);
+            plotResults.push_back(result);
         }
     }
+}
 
-    RESTInfo << "TRestAnalysisPlot '" << fName << "': " << *totalEntries << " entries"
-             << (globalCuts.empty() ? "" : " after the cuts " + globalCuts) << RESTendl;
-
-    if (eventTimes && *lastEventTime > *firstEventTime) {
-        startTime = *firstEventTime;
-        endTime = *lastEventTime;
-        duration = endTime - startTime;
-        RESTWarning << "TRestAnalysisPlot: no start and end times in the files, runLength from timeSeconds"
-                    << RESTendl;
-    }
-
-    // Values of the expressions without panel (output file names, scales)
-    Evaluator global;
-    global.metadata = &metadata;
-    global.run.reset(run);
-    global.numbers["entries"] = *totalEntries;
-    global.numbers["allEntries"] = *totalEntries;
-    global.numbers["runLength"] = duration / 3600.;
-    global.numbers["exposureTime"] = exposureTime / 3600.;
-    global.numbers["meanRate"] = duration > 0 ? *totalEntries / duration : 0;
-    global.texts["startTime"] = TRestTools::GetTimeStampFromUnixTime(startTime);
-    global.texts["endTime"] = TRestTools::GetTimeStampFromUnixTime(endTime);
-    global.texts["cuts"] = globalCuts;
-
-    const int nPads = fCanvasDivisions[0] * fCanvasDivisions[1];
-    if (fPanels.size() + fPlots.size() > static_cast<size_t>(nPads)) {
-        RESTWarning << "TRestAnalysisPlot '" << fName << "': more panels and plots than pads, the last ones "
-                    << "are not drawn" << RESTendl;
-    }
-
+void TRestAnalysisPlot::BuildPanels(Results& results, double duration) {
     for (size_t p = 0; p < fPanels.size(); p++) {
         auto& panel = fPanels[p];
-        Evaluator evaluator = global;
+        Evaluator evaluator = results.global;
         evaluator.precision = panel.precision;
-        const double entries = *panelResults[p].entries;
+        const double entries = *results.panels[p].entries;
         evaluator.numbers["entries"] = entries;
         evaluator.numbers["meanRate"] = duration > 0 ? entries / duration : 0;
-        evaluator.texts["cuts"] = panelResults[p].cuts;
-        for (auto& [key, value] : panelResults[p].statistics) evaluator.statistics[key] = *value;
+        evaluator.texts["cuts"] = results.panels[p].cuts;
+        for (auto& [key, value] : results.panels[p].statistics) evaluator.statistics[key] = *value;
 
         panel.texts.clear();
         for (const auto& label : panel.labels) {
@@ -797,7 +632,9 @@ void TRestAnalysisPlot::DrawFrame(const TRestDataSet& dataSet,
             panel.texts.push_back(std::move(text));
         }
     }
+}
 
+void TRestAnalysisPlot::BuildPlots(Results& results) {
     for (size_t p = 0; p < fPlots.size(); p++) {
         auto& plot = fPlots[p];
         plot.stack.reset();
@@ -811,7 +648,7 @@ void TRestAnalysisPlot::DrawFrame(const TRestDataSet& dataSet,
         }
         for (size_t h = 0; h < plot.histos.size(); h++) {
             auto& histo = plot.histos[h];
-            auto& result = histoResults[p][h];
+            auto& result = results.histos[p][h];
             TH1* source = histo.variables.size() == 1 ? static_cast<TH1*>(result.histo1D.GetPtr())
                                                       : static_cast<TH1*>(result.histo2D.GetPtr());
             histo.histo.reset(static_cast<TH1*>(source->Clone(histo.name.c_str())));
@@ -837,7 +674,7 @@ void TRestAnalysisPlot::DrawFrame(const TRestDataSet& dataSet,
                 if (integral > 0) histo.histo->Scale(plot.normalize / integral);
             }
             if (!plot.scale.empty() && !empty) {
-                Evaluator evaluator = global;
+                Evaluator evaluator = results.global;
                 evaluator.numbers["binSize"] = histo.histo->GetXaxis()->GetBinWidth(1);
                 evaluator.numbers["entries"] = histo.histo->GetEntries();
                 evaluator.numbers["integral"] = histo.histo->Integral("width");
@@ -860,49 +697,52 @@ void TRestAnalysisPlot::DrawFrame(const TRestDataSet& dataSet,
                         << ", stats only for plots of a single histogram" << RESTendl;
         }
     }
+}
 
+void TRestAnalysisPlot::DrawCanvas(TCanvas* canvas) {
     // Panels first, then plots, one per pad
-    gStyle->SetPalette(fPaletteStyle);
-    auto drawCanvas = [this, nPads](TCanvas* canvas) {
-        canvas->Divide(fCanvasDivisions[0], fCanvasDivisions[1], fCanvasDivisionMargins[0],
-                       fCanvasDivisionMargins[1]);
-        int padIndex = 1;
-        for (auto& panel : fPanels) {
-            if (padIndex > nPads) break;
-            canvas->cd(padIndex++);
-            for (auto& text : panel.texts) text->Draw();
-        }
-        for (auto& plot : fPlots) {
-            if (padIndex > nPads) break;
-            DrawPlot(canvas->cd(padIndex++), plot);
-        }
-        canvas->cd();
-        canvas->Modified();
-        canvas->Update();
-    };
+    const int nPads = fCanvasDivisions[0] * fCanvasDivisions[1];
+    canvas->Divide(fCanvasDivisions[0], fCanvasDivisions[1], fCanvasDivisionMargins[0],
+                   fCanvasDivisionMargins[1]);
+    int padIndex = 1;
+    for (auto& panel : fPanels) {
+        if (padIndex > nPads) break;
+        canvas->cd(padIndex++);
+        for (auto& text : panel.texts) text->Draw();
+    }
+    for (auto& plot : fPlots) {
+        if (padIndex > nPads) break;
+        DrawPlot(canvas->cd(padIndex++), plot);
+    }
+    canvas->cd();
+    canvas->Modified();
+    canvas->Update();
+}
 
+void TRestAnalysisPlot::Preview() {
     const bool batch = gROOT->IsBatch();
     if (fCanvas && gROOT->GetListOfCanvases()->FindObject(fCanvas)) delete fCanvas;
     fCanvas = nullptr;
-    if (fPreviewPlot && !batch) {
-        if (!gApplication) new TApplication("TRestAnalysisPlot", nullptr, nullptr);
-        // The window is scaled (same aspect ratio) to fit in the screen, so all the pads are visible
-        double factor = 1;
-        if (gVirtualX) {
-            int screenX = 0, screenY = 0;
-            unsigned int screenWidth = 0, screenHeight = 0;
-            gVirtualX->GetGeometry(-1, screenX, screenY, screenWidth, screenHeight);
-            if (screenWidth > 0 && screenHeight > 0) {
-                factor =
-                    std::min({1., 0.9 * screenWidth / fCanvasSize[0], 0.9 * screenHeight / fCanvasSize[1]});
-            }
+    if (!fPreviewPlot || batch) return;
+    if (!gApplication) new TApplication("TRestAnalysisPlot", nullptr, nullptr);
+    // The window is scaled (same aspect ratio) to fit in the screen, so all the pads are visible
+    double factor = 1;
+    if (gVirtualX) {
+        int screenX = 0, screenY = 0;
+        unsigned int screenWidth = 0, screenHeight = 0;
+        gVirtualX->GetGeometry(-1, screenX, screenY, screenWidth, screenHeight);
+        if (screenWidth > 0 && screenHeight > 0) {
+            factor = std::min({1., 0.9 * screenWidth / fCanvasSize[0], 0.9 * screenHeight / fCanvasSize[1]});
         }
-        fCanvas = new TCanvas(fName.c_str(), fName.c_str(), static_cast<int>(factor * fCanvasSize[0]),
-                              static_cast<int>(factor * fCanvasSize[1]));
-        drawCanvas(fCanvas);
-        WaitForEnter();
     }
+    fCanvas = new TCanvas(fName.c_str(), fName.c_str(), static_cast<int>(factor * fCanvasSize[0]),
+                          static_cast<int>(factor * fCanvasSize[1]));
+    DrawCanvas(fCanvas);
+    WaitForEnter();
+}
 
+void TRestAnalysisPlot::Save(const Results& results, const YAML::Node& run, const TRestManager* manager) {
+    const Evaluator& global = results.global;
     // Files are drawn without window, at canvasSize; the batch mode is restored also on exceptions
     struct BatchGuard {
         bool previous;
@@ -930,53 +770,56 @@ void TRestAnalysisPlot::DrawFrame(const TRestDataSet& dataSet,
     if (!fSave.empty() || !outputFileName.empty()) {
         TCanvas canvas(("save_" + fName).c_str(), fName.c_str(), fCanvasSize[0], fCanvasSize[1]);
         canvas.SetName(fName.c_str());  // name in a root file; no clash with the preview canvas when built
-        drawCanvas(&canvas);
+        DrawCanvas(&canvas);
         if (!fSave.empty()) {
             const std::string saveFileName = global.Replace(fSave);
             canvas.Print(saveFileName.c_str());
             RESTInfo << "TRestAnalysisPlot '" << fName << "': saved " << saveFileName << RESTendl;
         }
-        // A data file (e.g. the output of the pipeline or the input file) or a file already written by a
-        // plot of this execution is updated; otherwise a new file with the metadata of the manager
-        if (!outputFileName.empty()) {
-            static std::set<std::string> createdFiles;
-            bool update = createdFiles.count(outputFileName) > 0;
-            if (!update && !gSystem->AccessPathName(outputFileName.c_str())) {
-                std::unique_ptr<TFile> existing(TFile::Open(outputFileName.c_str()));
-                update = existing && !existing->IsZombie() && existing->Get<TTree>("AnalysisTree");
+        if (!outputFileName.empty()) WriteOutput(canvas, outputFileName, manager);
+    }
+}
+
+void TRestAnalysisPlot::WriteOutput(TCanvas& canvas, const std::string& outputFileName,
+                                    const TRestManager* manager) {
+    // A data file (e.g. the output of the pipeline or the input file) or a file already written by a plot of
+    // this execution is updated; otherwise a new file with the metadata of the manager
+    static std::set<std::string> createdFiles;
+    bool update = createdFiles.count(outputFileName) > 0;
+    if (!update && !gSystem->AccessPathName(outputFileName.c_str())) {
+        std::unique_ptr<TFile> existing(TFile::Open(outputFileName.c_str()));
+        update = existing && !existing->IsZombie() && existing->Get<TTree>("AnalysisTree");
+    }
+    std::unique_ptr<TFile> file(TFile::Open(outputFileName.c_str(), update ? "UPDATE" : "RECREATE"));
+    if (!file || file->IsZombie()) {
+        throw std::runtime_error("TRestAnalysisPlot '" + fName + "': cannot open " + outputFileName);
+    }
+    if (!update) {
+        createdFiles.insert(outputFileName);
+        if (manager) {
+            for (auto* meta : manager->GetMetadataOfType<TRestMetadata>()) {
+                meta->WriteMetadata(file.get());
             }
-            std::unique_ptr<TFile> file(TFile::Open(outputFileName.c_str(), update ? "UPDATE" : "RECREATE"));
-            if (!file || file->IsZombie()) {
-                throw std::runtime_error("TRestAnalysisPlot '" + fName + "': cannot open " + outputFileName);
-            }
-            if (!update) {
-                createdFiles.insert(outputFileName);
-                if (manager) {
-                    for (auto* meta : manager->GetMetadataOfType<TRestMetadata>()) {
-                        meta->WriteMetadata(file.get());
-                    }
-                }
-            }
-            file->cd();
-            canvas.Write("", TObject::kOverwrite);
-            // Each histogram with its name, or plotName_name if several have the same name
-            // (plotName_name_index if they are in the same plot), so they do not overwrite each other
-            std::map<std::string, int> nameCount;
-            for (const auto& plot : fPlots) {
-                for (const auto& histo : plot.histos) nameCount[histo.name]++;
-            }
-            std::set<std::string> written;
-            for (auto& plot : fPlots) {
-                for (size_t h = 0; h < plot.histos.size(); h++) {
-                    auto& histo = plot.histos[h];
-                    std::string name = histo.name;
-                    if (nameCount[name] > 1) name = plot.name + "_" + histo.name;
-                    if (written.count(name)) name += "_" + std::to_string(h);
-                    written.insert(name);
-                    histo.histo->Write(name.c_str(), TObject::kOverwrite);
-                }
-            }
-            RESTInfo << "TRestAnalysisPlot '" << fName << "': written in " << outputFileName << RESTendl;
         }
     }
+    file->cd();
+    canvas.Write("", TObject::kOverwrite);
+    // Each histogram with its name, or plotName_name if several have the same name
+    // (plotName_name_index if they are in the same plot), so they do not overwrite each other
+    std::map<std::string, int> nameCount;
+    for (const auto& plot : fPlots) {
+        for (const auto& histo : plot.histos) nameCount[histo.name]++;
+    }
+    std::set<std::string> written;
+    for (auto& plot : fPlots) {
+        for (size_t h = 0; h < plot.histos.size(); h++) {
+            auto& histo = plot.histos[h];
+            std::string name = histo.name;
+            if (nameCount[name] > 1) name = plot.name + "_" + histo.name;
+            if (written.count(name)) name += "_" + std::to_string(h);
+            written.insert(name);
+            histo.histo->Write(name.c_str(), TObject::kOverwrite);
+        }
+    }
+    RESTInfo << "TRestAnalysisPlot '" << fName << "': written in " << outputFileName << RESTendl;
 }

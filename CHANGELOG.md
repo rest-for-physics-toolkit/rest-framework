@@ -7,6 +7,11 @@ requests.
 
 ## Unreleased
 
+- Long functions and files split, same behaviour: restG4 `Application::Run` (configuration, output file,
+  run manager, simulation, report; the working directory restored also on errors),
+  `TRestAnalysisPlot::DrawFrame` (booking, panels, plots, preview, saving, output file; the expression
+  evaluator and the style names in their own internal unit) and `TRestPulseShapeAnalysis` (baseline, pulse
+  features, fits, noise and shaping in four files).
 - Ownership and state: the I/O state of `TRestRun` is private, read with accessors (`GetOutputFile`,
   `GetAnalysisTree`, `GetOutputAnalysisTree`, `GetOutputEventTree`, `HasInputEventTrees`, `AutoSave`;
   `SetOutputAnalysisTree` for the tests of the processes), and `CloseFiles` clears it: the input events are

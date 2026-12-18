@@ -128,6 +128,28 @@ class TRestAnalysisPlot : public TRestMetadata {
                    const YAML::Node& run, double startTime, double endTime, double duration,
                    double exposureTime, const TRestManager* manager);
 
+    /// The results of DrawFrame (TRestAnalysisPlot.cxx)
+    struct Results;
+    /// \brief Books the results with the cuts, before the single loop over the data: the entries, the times
+    /// of the first and last events (without run duration), the statistics of the labels of the panels and
+    /// the histograms of the plots (a time axis without range: the run)
+    void BookResults(const TRestDataSet& dataSet, const TRestManager* manager, double startTime,
+                     double endTime, double duration, Results& results) const;
+    /// \brief The texts of the panels, their labels with the values of the results
+    void BuildPanels(Results& results, double duration);
+    /// \brief The histograms of the plots from the results: style, normalization, scale, stack and legend
+    void BuildPlots(Results& results);
+    /// \brief Draws the panels and then the plots in the pads of a canvas
+    void DrawCanvas(TCanvas* canvas);
+    /// \brief With previewPlot (not in batch mode): the canvas in a window scaled to the screen, until Enter
+    void Preview();
+    /// \brief Saves the images of the plots and of the canvas (`save`) and writes outputFileName
+    /// (WriteOutput), drawn in batch mode at canvasSize
+    void Save(const Results& results, const YAML::Node& run, const TRestManager* manager);
+    /// \brief Writes the canvas and the histograms in the output file: a data file or a file written by a
+    /// plot of this execution is updated, otherwise created with the metadata of the manager
+    void WriteOutput(TCanvas& canvas, const std::string& outputFileName, const TRestManager* manager);
+
    public:
     /// Input: a run file, a dataset or a pattern of them (e.g. R*_ANA.root). Empty: the output of the
     /// pipeline of the manager
