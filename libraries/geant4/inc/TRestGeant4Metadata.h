@@ -270,8 +270,8 @@ class TRestGeant4Metadata : public TRestMetadata {
     /// The world magnetic field (`magneticField`) in Tesla
     std::array<TRestWithUnits, 3> fMagneticField = {0.0, 0.0, 0.0};
 
-    /// Used for faster lookup (non-persisted)
-    std::set<std::string> fActiveVolumesSet = {};  //!
+    /// Index of each active volume in fActiveVolumes, for the lookups by name (non-persisted)
+    std::map<std::string, int> fActiveVolumeIndex = {};  //!
 
     // --- Constructors and Destructors ---
     /// \brief Metadata with the default values.
@@ -472,7 +472,7 @@ class TRestGeant4Metadata : public TRestMetadata {
     }
     /// \brief True if the physical volume is active (its hits are stored)
     inline bool IsActiveVolume(const std::string& volumeName) const {
-        return fActiveVolumesSet.count(volumeName) > 0;
+        return fActiveVolumeIndex.count(volumeName) > 0;
     }  //!
     /// \brief True if the tracks with hits in the volume are kept by removeUnwantedTracks
     inline bool IsKeepTracksVolume(const std::string& volumeName) const {
@@ -541,7 +541,7 @@ class TRestGeant4Metadata : public TRestMetadata {
     void SetComputingTime(double time);
 
     /// \brief Index of an active physical volume in the active volume list (-1 if not active)
-    int GetActiveVolumeID(const std::string& name);
+    int GetActiveVolumeID(const std::string& name) const;
     /// \brief True if the volume is active (IsActiveVolume)
     bool isVolumeStored(const std::string& volume) const;
     /// \brief Adds an active physical volume, or updates its chance and maximum step (mm)

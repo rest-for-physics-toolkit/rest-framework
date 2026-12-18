@@ -154,7 +154,7 @@ void TRestGeant4Metadata::Clear() {
     fRemoveUnwantedTracksVolumesToKeep.clear();
     fKillVolumes.clear();
     fKillVolumesRegistry.clear();
-    fActiveVolumesSet.clear();
+    fActiveVolumeIndex.clear();
     fGeant4PrimaryGeneratorInfo = TRestGeant4PrimaryGeneratorInfo();
 }
 
@@ -200,7 +200,7 @@ void TRestGeant4Metadata::SyncActiveVolumesFromMetadata() {
     fActiveVolumes.clear();
     fChance.clear();
     fMaxStepSize.clear();
-    fActiveVolumesSet.clear();
+    fActiveVolumeIndex.clear();
     const auto& geometryInfo = GetGeant4GeometryInfo();
 
     for (const auto& volume : fActiveVolumesMetadata) {
@@ -338,7 +338,7 @@ void TRestGeant4Metadata::Merge(const TRestGeant4Metadata& other) {
     fPrintProgress = other.fPrintProgress;
     fRegisterEmptyTracks = other.fRegisterEmptyTracks;
     fMagneticField = other.fMagneticField;
-    fActiveVolumesSet = other.fActiveVolumesSet;
+    fActiveVolumeIndex = other.fActiveVolumeIndex;
 }
 
 void TRestGeant4Metadata::CheckBiasingVolumes() const {
@@ -404,12 +404,9 @@ size_t TRestGeant4Metadata::GetGeant4VersionMajor() const {
 }
 
 /// \brief Returns the active ID for an active geometric element volume.
-int TRestGeant4Metadata::GetActiveVolumeID(const std::string& name) {
-    auto it = std::find(fActiveVolumes.begin(), fActiveVolumes.end(), name);
-    if (it != fActiveVolumes.end()) {
-        return std::distance(fActiveVolumes.begin(), it);
-    }
-    return -1;
+int TRestGeant4Metadata::GetActiveVolumeID(const std::string& name) const {
+    const auto it = fActiveVolumeIndex.find(name);
+    return it != fActiveVolumeIndex.end() ? it->second : -1;
 }
 
 /// \brief Checks whether a given volume layout exists inside storage tracking.
@@ -422,29 +419,24 @@ void TRestGeant4Metadata::SetActiveVolume(const std::string& name, double chance
         fChance[id] = chance;
         fMaxStepSize[id] = maxStep;
     } else {
+        fActiveVolumeIndex[name] = static_cast<int>(fActiveVolumes.size());
         fActiveVolumes.push_back(name);
         fChance.push_back(chance);
         fMaxStepSize.push_back(maxStep);
-        fActiveVolumesSet.insert(name);
     }
 }
 
 /// \brief Extracts the tracking interaction registration probability chance.
 double TRestGeant4Metadata::GetStorageChance(const std::string& volume) const {
-    auto it = std::find(fActiveVolumes.begin(), fActiveVolumes.end(), volume);
-    if (it != fActiveVolumes.end()) {
-        return fChance.at(std::distance(fActiveVolumes.begin(), it));
-    }
-    return 0.0;
+    const int id = GetActiveVolumeID(volume);
+    return id >= 0 ? fChance.at(id) : 0.0;
 }
 
 /// \brief Extracts the target max tracking step length limit size constraint.
 double TRestGeant4Metadata::GetMaxStepSize(const std::string& volume) const {
-    auto it = std::find(fActiveVolumes.begin(), fActiveVolumes.end(), volume);
-    if (it != fActiveVolumes.end()) {
-        return fMaxStepSize.at(std::distance(fActiveVolumes.begin(), it));
-    }
-    return 0.0;
+    const int id = GetActiveVolumeID(volume);
+    if (id < 0) return 0.0;
+    return fMaxStepSize.at(id);
 }
 
 void TRestGeant4Metadata::WriteMetadata(TFile* file) {

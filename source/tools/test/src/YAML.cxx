@@ -307,6 +307,9 @@ TEST(YAML, EnvironmentAndPathReferences) {
 
     EXPECT_TRUE(
         ThrowsWith([] { TRestYAMLUtils::ResolveRefs(YAML::Load("a: \"${b.c}\"")); }, "key not found"));
+    // A key below a scalar is not found either (the configuration is only read)
+    EXPECT_TRUE(
+        ThrowsWith([] { TRestYAMLUtils::ResolveRefs(YAML::Load("a: \"${b.c}\"\nb: 1")); }, "key not found"));
     EXPECT_TRUE(
         ThrowsWith([] { TRestYAMLUtils::ResolveRefs(YAML::Load("a: \"${b}\"\nb: {c: 1}")); }, "non-scalar"));
     // A reference to itself never ends

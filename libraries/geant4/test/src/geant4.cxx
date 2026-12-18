@@ -544,6 +544,10 @@ TEST(Geant4Metadata, FromYAML) {
     EXPECT_DOUBLE_EQ(metadata.GetStorageChance("gas"), 0.5);
     EXPECT_DOUBLE_EQ(metadata.GetStorageChance("vessel"), 1);
     EXPECT_DOUBLE_EQ(metadata.GetMaxStepSize("gas"), 1);
+    EXPECT_EQ(metadata.GetActiveVolumeID("vessel"), 1);
+    EXPECT_EQ(metadata.GetActiveVolumeID("shield"), -1);
+    EXPECT_DOUBLE_EQ(metadata.GetStorageChance("shield"), 0);
+    EXPECT_DOUBLE_EQ(metadata.GetMaxStepSize("shield"), 0);
     EXPECT_EQ(metadata.GetSensitiveVolumes(), (std::vector<std::string>{"gas"}));
     EXPECT_EQ(metadata.GetSensitiveVolumeExpressions(), (std::vector<std::string>{"gas"}));
     EXPECT_TRUE(metadata.IsKeepTracksVolume("vessel"));
@@ -565,6 +569,15 @@ TEST(Geant4Metadata, FromYAML) {
     EXPECT_EQ(physics.GetProcessID("Init"), 0);
     EXPECT_EQ(physics.GetProcessID("unknown"), -1);
     EXPECT_EQ(physics.GetAllParticles(), (std::set<std::string>{"e-", "neutron"}));
+
+    // An active volume updated in place, a new one added after the others
+    metadata.SetActiveVolume("vessel", 0.25, 2);
+    metadata.SetActiveVolume("window", 1);
+    EXPECT_EQ(metadata.GetActiveVolumes(), (std::vector<std::string>{"gas", "vessel", "window"}));
+    EXPECT_DOUBLE_EQ(metadata.GetStorageChance("vessel"), 0.25);
+    EXPECT_DOUBLE_EQ(metadata.GetMaxStepSize("vessel"), 2);
+    EXPECT_EQ(metadata.GetActiveVolumeID("window"), 2);
+    EXPECT_TRUE(metadata.IsActiveVolume("window"));
 
     EXPECT_THROW(TRestGeant4Metadata("m", YAML::Load("{seed: 1, activeVolumes: [{name: gas, chance: 1.5}]}")),
                  std::runtime_error);

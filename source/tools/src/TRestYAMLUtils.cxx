@@ -25,7 +25,7 @@ namespace {
 YAML::Node ResolveEnvVars(const YAML::Node& node) {
     if (node.IsScalar()) {
         std::string str = node.as<std::string>();
-        std::regex re(R"(\$\{ENV:([^}]+)\})");
+        static const std::regex re(R"(\$\{ENV:([^}]+)\})");
         std::smatch match;
         std::string::const_iterator searchStart(str.cbegin());
 
@@ -84,7 +84,7 @@ YAML::Node ResolveParameters(const YAML::Node& node) {
     if (node.IsScalar()) {
         std::string str = node.as<std::string>();
         const std::string original = str;
-        const std::regex re(R"(\$\{PARAM:([^}]+)\})");
+        static const std::regex re(R"(\$\{PARAM:([^}]+)\})");
         std::smatch match;
         bool replaced = false;
         int substitutions = 0;
@@ -122,17 +122,14 @@ YAML::Node ResolveYamlRefs(const YAML::Node& root, const YAML::Node& node) {
         std::smatch match;
         int substitutions = 0;
 
-        std::regex yamlRe(R"(\$\{([^}]+)\})");
+        static const std::regex yamlRe(R"(\$\{([^}]+)\})");
         while (std::regex_search(str, match, yamlRe)) {
             CheckSubstitutions(substitutions, original);
             std::string keyPath = match[1].str();
 
-            YAML::Node refNode = YAML::Clone(root);
-            for (auto key : TRestTools::Split(keyPath, '.')) {
-                if (!refNode[key]) throw std::runtime_error("key not found: " + keyPath);
-                refNode = refNode[key];
-            }
-
+            // Read through const nodes: the root is not modified, nor copied for each reference
+            const YAML::Node refNode = TRestYAMLUtils::GetNodeAtPath(root, keyPath);
+            if (!refNode) throw std::runtime_error("key not found: " + keyPath);
             if (!refNode.IsScalar())
                 throw std::runtime_error("Cannot substitute non-scalar node: " + keyPath);
 

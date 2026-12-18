@@ -385,11 +385,7 @@ const OutputManager::VolumeInfo& OutputManager::GetVolumeInfo(const G4VPhysicalV
     VolumeInfo info;
     info.id = metadata->GetGeant4GeometryInfo().GetIDFromVolume(name);
     info.kill = metadata->IsKillVolume(name);
-    if (metadata->IsActiveVolume(name)) {
-        const auto activeVolumes = metadata->GetActiveVolumes();
-        const auto active = std::find(activeVolumes.begin(), activeVolumes.end(), name);
-        info.activeIndex = static_cast<int>(active - activeVolumes.begin());
-    }
+    info.activeIndex = metadata->GetActiveVolumeID(name);  // -1 if not active
     return fVolumeInfo.emplace(volume, info).first->second;
 }
 

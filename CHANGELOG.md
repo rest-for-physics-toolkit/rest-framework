@@ -7,6 +7,14 @@ requests.
 
 ## Unreleased
 
+- Faster initialization and dataset processes: the YAML references `${a.b}` read the configuration instead of
+  copying it for each reference, and the regular expressions of `${ENV:...}`, `${PARAM:...}` and `${a.b}`
+  are built once; `activateAllVolumes` (tens of thousands of fibres in rest-LO) finds the active volumes by
+  name with a map instead of a search per volume, also in restG4; `TRestDataSetSignalSelection` and
+  `TRestDataSetTMVA` no longer copy the values of the reference for each fold;
+  `TRestDetectorSignalShapingProcess` sums at each sample only the points whose response reaches it
+  (quadratic with many points per channel in the light chain); `TRestTrackReductionProcess`
+  (`TRestHitsAnalysis::MergePoints`) removes the merged groups once per sweep. Same results.
 - `TRestGeant4QuenchingProcess` resolves its volumes to volume IDs at initialization, as
   `TRestGeant4AnalysisProcess`: the volumes inside an assembly (Geant4 name `av_1_impr_1_<logical>_pv_0`)
   matched by their logical volume are now quenched (they were left unquenched without warning, e.g. the gas

@@ -193,23 +193,6 @@ std::unique_ptr<TH1D> MakeHistogram(const std::string& name, const std::string& 
     return histogram;
 }
 
-/// Tree in memory (not attached to any directory) with a double branch per observable
-std::unique_ptr<TTree> MakeTree(const std::string& name, const std::vector<std::string>& observables,
-                                const std::vector<std::vector<double>>& values) {
-    TDirectory::TContext context(nullptr);
-    auto tree = std::make_unique<TTree>(name.c_str(), name.c_str());
-    std::vector<double> row(observables.size());
-    for (size_t i = 0; i < observables.size(); i++)
-        tree->Branch(observables[i].c_str(), &row[i], (observables[i] + "/D").c_str());
-    const size_t entries = values.empty() ? 0 : values.front().size();
-    for (size_t entry = 0; entry < entries; entry++) {
-        for (size_t i = 0; i < observables.size(); i++) row[i] = values[i][entry];
-        tree->Fill();
-    }
-    tree->ResetBranchAddresses();
-    return tree;
-}
-
 /// True if all the values are finite and in their range [min, max)
 bool InRanges(const ROOT::RVecD& values, const std::vector<std::pair<double, double>>& ranges) {
     for (size_t i = 0; i < values.size(); i++) {
@@ -227,6 +210,31 @@ struct Sample {
     size_t Size() const { return folds.size(); }
 };
 
+/// Some entries of a sample (their indices, in order), those of a training or a test
+struct SampleEntries {
+    const Sample* sample = nullptr;
+    std::vector<size_t> indices;
+    size_t Size() const { return indices.size(); }
+};
+
+/// Tree in memory (not attached to any directory) with a double branch per observable, filled with some
+/// entries of a sample
+std::unique_ptr<TTree> MakeTree(const std::string& name, const std::vector<std::string>& observables,
+                                const SampleEntries& entries) {
+    TDirectory::TContext context(nullptr);
+    auto tree = std::make_unique<TTree>(name.c_str(), name.c_str());
+    std::vector<double> row(observables.size());
+    for (size_t i = 0; i < observables.size(); i++)
+        tree->Branch(observables[i].c_str(), &row[i], (observables[i] + "/D").c_str());
+    const auto& values = entries.sample->values;
+    for (size_t entry : entries.indices) {
+        for (size_t i = 0; i < observables.size(); i++) row[i] = values[i][entry];
+        tree->Fill();
+    }
+    tree->ResetBranchAddresses();
+    return tree;
+}
+
 /// The entries of a data frame (the values of the observables and the folds), without those with a value
 /// that is not finite (e.g. NaN, the first entry of TRestDataSetTardis) or out of its range in some
 /// observable: their numbers in `notFinite` and `outOfRange`
@@ -234,15 +242,16 @@ Sample TakeValues(std::vector<ROOT::RDF::RResultPtr<std::vector<double>>>& resul
                   ROOT::RDF::RResultPtr<std::vector<int>>& folds,
                   const std::vector<std::pair<double, double>>& ranges, size_t& notFinite,
                   size_t& outOfRange) {
-    std::vector<std::vector<double>> values;
-    for (auto& result : results) values.push_back(*result);
+    // Read in place (not copied): only the entries kept are copied
+    std::vector<const std::vector<double>*> values;
+    for (auto& result : results) values.push_back(&*result);
     const std::vector<int>& entryFolds = *folds;
     notFinite = outOfRange = 0;
     Sample kept;
     kept.values.resize(values.size());
     ROOT::RVecD entryValues(values.size());
     for (size_t entry = 0; entry < entryFolds.size(); entry++) {
-        for (size_t i = 0; i < values.size(); i++) entryValues[i] = values[i][entry];
+        for (size_t i = 0; i < values.size(); i++) entryValues[i] = (*values[i])[entry];
         if (!InRanges(entryValues, ranges)) {
             const bool finite = std::all_of(entryValues.begin(), entryValues.end(),
                                             [](double value) { return std::isfinite(value); });
@@ -255,15 +264,12 @@ Sample TakeValues(std::vector<ROOT::RDF::RResultPtr<std::vector<double>>>& resul
     return kept;
 }
 
-/// The entries of a sample in a fold (inFold) or out of it
-Sample FoldEntries(const Sample& sample, int fold, bool inFold) {
-    Sample selected;
-    selected.values.resize(sample.values.size());
+/// The entries of a sample in a fold (inFold) or out of it (indices: the values are not copied)
+SampleEntries FoldEntries(const Sample& sample, int fold, bool inFold) {
+    SampleEntries selected;
+    selected.sample = &sample;
     for (size_t entry = 0; entry < sample.Size(); entry++) {
-        if ((sample.folds[entry] == fold) != inFold) continue;
-        for (size_t i = 0; i < sample.values.size(); i++)
-            selected.values[i].push_back(sample.values[i][entry]);
-        selected.folds.push_back(sample.folds[entry]);
+        if ((sample.folds[entry] == fold) == inFold) selected.indices.push_back(entry);
     }
     return selected;
 }
@@ -329,8 +335,9 @@ struct TrainingSetup {
 /// Trains and tests a method. Without test samples (nullptr), the training samples are split by the split
 /// options; with them, the training samples are used whole for the training and the test samples for the
 /// test.
-TrainedMethod TrainMethod(const TrainingSetup& setup, const Sample& signal, const Sample& background,
-                          const Sample* signalTest, const Sample* backgroundTest) {
+TrainedMethod TrainMethod(const TrainingSetup& setup, const SampleEntries& signal,
+                          const SampleEntries& background, const SampleEntries* signalTest,
+                          const SampleEntries* backgroundTest) {
     // Training and evaluation, the files of TMVA in memory and in a temporary directory. Without model
     // persistence: with it, the factory destroys the trained method and reads it again from its weight file
     // before the test, and the trees read lose the importance of the observables (accumulated while they
@@ -345,9 +352,9 @@ TrainedMethod TrainMethod(const TrainingSetup& setup, const Sample& signal, cons
                           std::string(setup.debug ? "!V:!Silent" : "!V:Silent") +
                               ":!Color:!DrawProgressBar:ModelPersistence=False:AnalysisType=Classification");
     for (const auto& observable : setup.observables) loader.AddVariable(observable.c_str());
-    const auto add = [&](const std::string& name, const Sample& sample, bool isSignal,
+    const auto add = [&](const std::string& name, const SampleEntries& sample, bool isSignal,
                          TMVA::Types::ETreeType type) {
-        trees.push_back(MakeTree(name, setup.observables, sample.values));
+        trees.push_back(MakeTree(name, setup.observables, sample));
         if (isSignal) {
             loader.AddSignalTree(trees.back().get(), 1.0, type);
         } else {
@@ -519,13 +526,15 @@ void TRestDataSetTMVA::ComputeParameters(const TRestDataSet&, ROOT::RDF::RNode f
     setup.debug = fVerboseLevel >= TRestLogManager::REST_Verbose_Level::REST_Debug;
     std::vector<TrainedMethod> methods;
     if (fFolds == 1) {
-        methods.push_back(TrainMethod(setup, signal, background, nullptr, nullptr));
+        // One fold: all the entries are in the fold 0
+        methods.push_back(TrainMethod(setup, FoldEntries(signal, 0, true), FoldEntries(background, 0, true),
+                                      nullptr, nullptr));
     } else {
         for (int fold = 0; fold < fFolds; fold++) {
-            const Sample signalTrain = FoldEntries(signal, fold, false);
-            const Sample backgroundTrain = FoldEntries(background, fold, false);
-            const Sample signalTest = FoldEntries(signal, fold, true);
-            const Sample backgroundTest = FoldEntries(background, fold, true);
+            const SampleEntries signalTrain = FoldEntries(signal, fold, false);
+            const SampleEntries backgroundTrain = FoldEntries(background, fold, false);
+            const SampleEntries signalTest = FoldEntries(signal, fold, true);
+            const SampleEntries backgroundTest = FoldEntries(background, fold, true);
             for (const auto* sample : {&signalTrain, &backgroundTrain, &signalTest, &backgroundTest}) {
                 if (sample->Size() == 0) {
                     throw std::runtime_error(context + ": fold " + std::to_string(fold) +
