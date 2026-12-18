@@ -1,3 +1,40 @@
+/// \class TRestManager
+/// Top-level orchestrator that loads configured metadata classes.
+///
+/// `TRestManager` parses configuration and instantiates metadata objects.
+/// Event pipeline execution is delegated to `TRestEventProcessManager`; after it, RunPlots draws the
+/// TRestAnalysisPlot of the manager. The TRestRun is the input of the pipeline; a manager with only plots
+/// has no TRestRun: each plot has its own input (inputFileName: a run file, a dataset or a pattern). A
+/// TRestDataSetProcessManager (dataset pipeline, instead of TRestRun and TRestEventProcessManager) processes
+/// a dataset; a TRestDataSet section generates a dataset (with the TRestCut of the manager), processed in
+/// memory by the dataset pipeline if there is one (then written only if it has an outputFileName). The plots
+/// without inputFileName draw the last output.
+///
+/// It is the top section of the configuration given to restManager (`restManager --c config.yaml`), which
+/// calls Run, SaveMetadata and RunPlots. Every map with `class` inside it is created as a metadata (with
+/// the `verbose` of the manager unless it has its own); after creation, all of them receive the TRestRun
+/// (SetRunInfo), and the processes can reach them through FindMetadata / GetMetadataOfType.
+///
+/// \code{.yaml}
+/// manager:
+///   class: TRestManager
+///   name: manager
+///   verbose: info
+///   run:
+///     class: TRestRun
+///     inputFileName: input.root
+///     outputFileName: output.root
+///   fiducial:
+///     class: TRestCut
+///     conditions: {energy: "ana_Energy > 1000"}
+///   pipeline:
+///     class: TRestEventProcessManager
+///     ...processes...
+///   plots:
+///     class: TRestAnalysisPlot
+///     ...
+/// \endcode
+
 #include "TRestManager.h"
 
 #include <TFile.h>

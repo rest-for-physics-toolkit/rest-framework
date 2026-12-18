@@ -22,7 +22,8 @@
   tools, core, analysis, raw, detector, track, geant4, connectors, restG4, restGarfield, restDAQ) or
   `make check` (build and run all). New features need unit tests in the `test/` directory of their
   component (see below).
-- Documentation: Doxygen in the `.cxx` of each class (keys, results, example), the README of the
+- Documentation: Doxygen in the `.cxx` of each class (keys, results, example; the header keeps only
+  `\class`, a short `\brief`, a pointer to the `.cxx` and the `\author` lines), the README of the
   component, the user guide (doc/UserGuide.md) for the formats and keys, and MIGRATION_GUIDE.md for what
   comes from legacy. Each process is used in an example configuration (`examples/` of its component or of
   the repository; an optional process may be commented), listed in the table "Processes in the examples"

@@ -1,3 +1,17 @@
+/// \class TRestHits
+/// Lightweight view and utility API over `TRestHitsData`.
+///
+/// The class references external storage and exposes geometric/statistical
+/// operations for subsets of hits. A view covers the hits [fStartIdx, fStartIdx + fNHits) of the
+/// storage (e.g. one track of a track event sharing the storage of all its tracks). Hits are added at the
+/// end of the storage and removed from it, so the methods that add or remove hits (AddHit, AddHits,
+/// RemoveHit) are only allowed on the last view of the storage (the one ending at
+/// its end, e.g. a single view over the whole storage): on any other view they throw std::logic_error, as
+/// the hits would fall outside the view and the indices of the following views would shift.
+///
+/// The energy-weighted means, sigmas and skewness of a coordinate only use the hits defining it. The
+/// distances use the plane of the hits if all are XY, XZ or YZ, otherwise the three coordinates.
+
 #include "TRestHits.h"
 
 #include <TColor.h>

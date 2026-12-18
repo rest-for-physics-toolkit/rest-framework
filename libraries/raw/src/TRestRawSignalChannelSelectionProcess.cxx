@@ -1,3 +1,28 @@
+/// \class TRestRawSignalChannelSelectionProcess
+/// Selects the signals (DAQ channels) of a TRestRawSignalEvent by their signal ID.
+///
+/// The signal IDs are given one by one (`...ChannelIds`) or as inclusive [min, max] ranges
+/// (`...ChannelRange`, an inverted range throws):
+/// - `keepChannelIds`, `keepChannelRange`: only these signals are kept. Without them all are kept.
+/// - `removeChannelIds`, `removeChannelRange`: these signals are removed, also when they are kept.
+///
+/// It is the only selection of channels of the raw processes (they have no `signalsRange`), e.g.:
+/// - Separate the detectors of a file: keep the veto channels to analyse them alone, remove them for the
+///   Micromegas (see libraries/raw/examples/VetoAnalysis.yaml). Removing whole cards keeps the common
+///   noise of the remaining ones.
+/// - Dead channels: remove them to evaluate their impact on the detector response.
+///
+/// The event is dropped (not processed further) when no signal remains. No observables.
+///
+/// Example (the veto without channel 300):
+/// \code
+/// keepVeto:
+///   class: "TRestRawSignalChannelSelectionProcess"
+///   keepChannelRange:
+///     - [288, 346]
+///   removeChannelIds: [300]
+/// \endcode
+
 #include "TRestRawSignalChannelSelectionProcess.h"
 
 #include <algorithm>

@@ -1,3 +1,40 @@
+/// \class TRestRawSignalAddNoiseProcess
+/// Adds simulated electronic noise to every signal of a TRestRawSignalEvent.
+///
+/// Each entry of `noise` (TRestNoiseParameters) is generated in order for all the signals; the components of
+/// each sample are added up as double and their sum rounded once to the nearest integer when added to the
+/// sample, clamped to the short range (an ADC digitising the signal with all its noise: a sigma of
+/// `amplitude` gives an rms of sqrt(amplitude^2 + 1/12) in the samples):
+/// - `white`: gaussian noise of sigma `amplitude`, independent for each bin and signal.
+/// - `sin` (or `sinusoidal`): a sine of period `period` bins with the same random phase for all the
+///   signals of the event, and a slowly modulated random envelope of maximum `amplitude`.
+/// - `shaped`: gaussian noise of rms `amplitude` filtered by the response `shapingType` of `shapingTime`
+///   bins (TRestPulseShapeAnalysis::GetShapedNoise), independent for each signal: the noise of an
+///   electronics whose shaper also filters its noise, correlated over the shaping time (as in the data of
+///   the AGET/AFTER electronics; white noise is averaged out by the fits of the pulses, shaped noise shifts
+///   their times and amplitudes).
+///
+/// `seed`: seed of the random generator (0, the default: a random seed). Otherwise the generator is
+/// re-seeded at each event from the seed, the process name and the event and subevent IDs
+/// (TRestEvent::EventSeed), so the noise does not depend on the number of threads.
+///
+/// No observables. Example:
+/// \code
+/// addNoise:
+///   class: "TRestRawSignalAddNoiseProcess"
+///   noise:
+///     - method: "white"
+///       amplitude: 15
+///     - method: "sin"
+///       amplitude: 100
+///       period: 55
+///     - method: "shaped"
+///       amplitude: 5
+///       shapingType: "shaperSin"
+///       shapingTime: 25   # bins
+///   seed: 1
+/// \endcode
+
 #include "TRestRawSignalAddNoiseProcess.h"
 
 #include <TRandom.h>

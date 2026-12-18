@@ -13,22 +13,8 @@ class TRestRawSignalEvent;
 /// \brief Decodes the binary files (.aqs) of the Feminos cards, a single card or several through a TCM,
 /// into TRestRawSignalEvent.
 ///
-/// The input file is the `inputFileName` of the TRestRun. Its number of events is not known: the file is
-/// read until its end (InputFinished), single-thread. The DAQ id of a channel is
-/// channel + 72 · (4 · card + chip). The event ID is the event count of the Feminos and its time the start
-/// time of the file header plus the 48-bit Feminos timestamp (10 ns ticks). Each signal has 512 time bins:
-/// the samples are placed from the time bin given by the data (PFX_TIME_BIN_IX, one per pulse with zero
-/// suppression), 0 in the bins not sent; channels without samples are not added.
-///
-/// No parameters: an event inside a built event (Start/End of Built Event, written by the DAQ also for a
-/// single card) ends at its End of Built Event, so with several cards it holds the frames of all of them;
-/// an event outside a built event ends at the End of Event of the card. No observables.
-///
-/// Example (see libraries/raw/examples/MultiFEMINOSToRaw.yaml):
-/// \code
-/// multiFeminosToSignal:
-///   class: "TRestRawMultiFEMINOSToSignalProcess"
-/// \endcode
+/// The parameters (YAML keys), the observables and an example are described in the class documentation
+/// (TRestRawMultiFEMINOSToSignalProcess.cxx).
 ///
 /// \author Javier Galán <javier.galan@unizar.es>
 /// \author JuanAn García <juanangp@unizar.es>

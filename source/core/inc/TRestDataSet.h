@@ -17,27 +17,11 @@ class TFile;
 class TRestCut;
 
 /// \class TRestDataSet
-/// \brief Selection of the analysis trees of several runs (or of several datasets, merged) in a single
-/// tree, with the description of each run (TRestRunInfo): every entry has the index of its run (`runIndex`),
-/// so the information of the runs is never lost or summarized. See the class documentation in
-/// TRestDataSet.cxx for the details of every parameter and of the dataset file.
+/// \brief Selection of the analysis trees of several runs (or of several datasets, merged) in a single tree,
+/// with the description of each run (TRestRunInfo): every entry has the index of its run (`runIndex`), so the
+/// information of the runs is never lost or summarized.
 ///
-/// Configuration keys (`inputFileName` opens an existing dataset instead of generating one; it cannot be
-/// given with the keys of the generation, filePattern, observables, runConditions, cuts and columns):
-///
-/// \code{.yaml}
-/// dataSet:
-///   class: TRestDataSet
-///   filePattern: "R*_LINEAR.root"
-///   observables: ["trackLineAnalysis_*"]
-///   runConditions:
-///     mesh: "runInfo.meshVoltage > 300 V"
-///     dates: 'startTime > date("2022/04/28") && endTime < date("2022/11/25 13:20")'
-///   cuts: ["fiducial"]
-///   columns:
-///     energyPerVolt: "trackLineAnalysis_Energy / runInfo.meshVoltage"
-///   outputFileName: "D_[runStart]_[runEnd]_[runTag|Mixed].root"
-/// \endcode
+/// The details are described in the class documentation (TRestDataSet.cxx).
 ///
 /// \author Javier Galán <javier.galan.lacarra@cern.ch>
 /// \author JuanAn García <juanangp@unizar.es>

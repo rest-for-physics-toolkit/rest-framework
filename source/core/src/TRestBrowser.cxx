@@ -1,27 +1,19 @@
-//////////////////////////////////////////////////////////////////////////
-///
-///
-/// This class opens input file with TRestRun and shows the plot of each event
-/// The plot is shown through TRestEventViewer interface on the right. On the left
-/// there is a control bar to switch the events. Plot options can also be given.
-///
 /// \class TRestBrowser
+/// Event browser of REST files: a ROOT TBrowser with a control panel (entry, event ID and subID, event
+/// type, plot option, open file, exit) on the left, the event viewer (TRestEventViewer or a derived viewer)
+/// on the right, and a selection box with previous/next buttons at the bottom.
 ///
-///--------------------------------------------------------------------------
-///
-/// RESTsoft - Software for Rare Event Searches with TPCs
+/// The file is opened with a TRestRun; the selected event type is the last saved event of the file
+/// (TRestRun::GetOutputEvent). The selection is an expression of the analysis tree observables
+/// (TTreeFormula) used to jump to the previous/next entry passing it. Opened, e.g., with the macro
+/// REST_ViewEvents.
 ///
 /// History of developments:
 ///
-/// 2014-june: First concept. As part of conceptualization of previous REST
-///            code (REST v2)
-///            Igor G. Irastorza
+/// 2014-june: First concept. As part of conceptualization of previous REST code (REST v2), Igor G.
+/// Irastorza.
 ///
-/// 2017-Aug:  Major change: added for multi-thread capability
-///            Kaixiang Ni
-///
-/// <hr>
-//////////////////////////////////////////////////////////////////////////
+/// 2017-Aug: Major change: added for multi-thread capability, Kaixiang Ni.
 
 #include "TRestBrowser.h"
 

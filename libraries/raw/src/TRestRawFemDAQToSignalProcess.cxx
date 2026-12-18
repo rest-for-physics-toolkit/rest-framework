@@ -1,3 +1,29 @@
+/// \class TRestRawFemDAQToSignalProcess
+/// Converts the ROOT files of the old FEMDAQ (tree `SignalEvent`, before restDAQ) into REST raw
+/// signal events. The files of restDAQ are REST files, read directly.
+///
+/// The input is `inputFileName` of the process or, if empty, the one of the TRestRun (a .root file). From
+/// the branches `eventID`, `timestamp`, `signalsID` and `pulses` (512 samples per signal, one signal after
+/// the other) of each entry it builds one event. The run start and end times are taken from the
+/// `startTime` and `endTime` strings of the file (if present); with `useFeminosDaqRunInfo` the run tag and
+/// type are taken from the `run` section of the `RunConfigYAML` string of the file; with
+/// `setRunStartEndFromEvents` the start and end times are the ones of the first and last events. With
+/// `fixEventIDs` (default), the key (event ID, subevent ID) is unique in the file, as the combination of
+/// datasets needs: if the event counter of the DAQ restarts in the file (an ID smaller than the previous
+/// one, e.g. 0 to 4, then 1, 2, 3...), the entries before the last restart are discarded; an entry with the
+/// ID of the previous one (a FEM restarted its counter, still synchronized) is kept with the subevent ID 1
+/// (2... if repeated again). Both with a warning. No observables.
+///
+/// Example:
+/// \code
+/// femDAQToSignal:
+///   class: "TRestRawFemDAQToSignalProcess"
+///   inputFileName: ""                  # empty: inputFileName of the run
+///   useFeminosDaqRunInfo: true
+///   setRunStartEndFromEvents: false
+///   fixEventIDs: true                  # unique event IDs (restarts and repeated IDs of the DAQ)
+/// \endcode
+
 #include "TRestRawFemDAQToSignalProcess.h"
 
 #include <TBranch.h>

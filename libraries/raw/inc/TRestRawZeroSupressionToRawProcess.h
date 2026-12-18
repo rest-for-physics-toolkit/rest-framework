@@ -8,15 +8,8 @@ class TRestRawSignalEvent;
 /// \class TRestRawZeroSupressionToRawProcess
 /// \brief Removes the offset of zero-suppressed signals so that they start from 0.
 ///
-/// In each signal, the first non-zero sample is taken as offset and subtracted from all the non-zero
-/// samples (the zero samples, not sent by the electronics, are left at 0). No parameters and no
-/// observables; the event is never dropped.
-///
-/// Example:
-/// \code
-/// zsToRaw:
-///   class: "TRestRawZeroSupressionToRawProcess"
-/// \endcode
+/// The parameters (YAML keys), the observables and an example are described in the class documentation
+/// (TRestRawZeroSupressionToRawProcess.cxx).
 ///
 /// \author JuanAn García <juanangp@unizar.es>
 class TRestRawZeroSupressionToRawProcess : public TRestEventProcess {

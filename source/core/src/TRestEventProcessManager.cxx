@@ -1,3 +1,24 @@
+/// \class TRestEventProcessManager
+/// Handles event-process pipeline loading and execution.
+///
+/// Each map with `class` of its section is created as a metadata: the TRestEventProcess form the
+/// chain in declaration order, the other metadata are kept (e.g. a readout used by the processes, also
+/// reachable through the TRestManager). Each process reads the output event of the last previous process
+/// with its input event name, otherwise the event of the input file.
+///
+/// \code{.yaml}
+/// pipeline:
+///   class: TRestEventProcessManager
+///   eventsToProcess: 0            # 0: all the entries of the input
+///   nThreads: 1                   # >1: the entries are split among threads (TRestManager)
+///   inputAnalysisStorage: true    # copy the observables of the input file to the output analysis tree
+///   inputEventStorage: false      # also store the events of the input file
+///   outputEventStorage: true      # store the output event of every event type (false: only the last)
+///   peaksFinder:
+///     class: TRestDetectorSignalPeaksFinderProcess
+///     ...
+/// \endcode
+
 #include "TRestEventProcessManager.h"
 
 #include <algorithm>

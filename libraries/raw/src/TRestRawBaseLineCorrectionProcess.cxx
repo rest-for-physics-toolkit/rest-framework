@@ -1,3 +1,20 @@
+/// \class TRestRawBaseLineCorrectionProcess
+/// Subtracts from each signal its baseline, a moving average that excludes the pulse.
+///
+/// The moving average of `smoothingWindow` bins (made odd) replaces the points further than 3 sigma
+/// from the baseline (IQR over the whole signal minus 5 bins at each edge) by the baseline, so the
+/// pulse does not bias it (legacy TRestRawSignal::GetBaseLineCorrected). The corrected signals are
+/// centred at 0 and follow slow baseline drifts. All the signals are corrected: to correct only some
+/// channels (e.g. the veto), select them first with TRestRawSignalChannelSelectionProcess.
+/// The subtraction is truncated to short like the legacy process. No observables.
+///
+/// Example:
+/// \code
+/// baseLineCorrection:
+///   class: "TRestRawBaseLineCorrectionProcess"
+///   smoothingWindow: 75
+/// \endcode
+
 #include "TRestRawBaseLineCorrectionProcess.h"
 
 #include <stdexcept>

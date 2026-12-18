@@ -11,18 +11,8 @@ class TRestRawSignalEvent;
 /// \class TRestRawSignalRecoverSaturationProcess
 /// \brief Recovers ADC-saturated signals by fitting the AGET pulse shape to the non-saturated bins.
 ///
-/// The detailed behaviour and a YAML example are in the class description of the source file. YAML keys:
-/// `minSaturatedBins`, `minSaturationValue`, `processAllSignals`, `nBinsIfNotSaturated`, `baselineRange`,
-/// `baselineOption`, `pointsThreshold`, `signalThreshold`, `pointsOverThreshold`, `fitMargin` and
-/// `nPointsFlat`.
-///
-/// Observables:
-/// - **AddedAmplitude**: sum over the recovered signals of the largest amount added to a bin (amounts are
-///   integers: the difference between the fit and the bin rounded to the nearest integer).
-/// - **AddedIntegral**: sum of the amounts added to all the recovered bins.
-/// - **SignalsSaturated**: signals considered saturated (or processed, with processAllSignals).
-/// - **SignalsRecovered**: signals modified by the fit.
-/// - **SignalsIDsRecovered**: IDs of the recovered signals (vector).
+/// The parameters (YAML keys), the observables and an example are described in the class documentation
+/// (TRestRawSignalRecoverSaturationProcess.cxx).
 ///
 /// \author Álvaro Ezquerro <aezquerro@unizar.es>
 /// \author JuanAn García <juanangp@unizar.es>

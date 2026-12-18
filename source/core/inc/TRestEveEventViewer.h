@@ -36,8 +36,7 @@ class TPad;
 /// (3D, R-Phi and Rho-Z projections) and orthogonal XY, XZ and YZ projections, with the geometry and the
 /// energy deposits of the event as points.
 ///
-/// Derived classes implement AddEvent, adding the hits of their event with AddSphericalHit and calling
-/// Update. The Eve windows are created in the constructor (Initialize), not embedded in TRestBrowser.
+/// The details are described in the class documentation (TRestEveEventViewer.cxx).
 ///
 /// \author Javier Galán <javier.galan@unizar.es>
 /// \author JuanAn García <juanangp@unizar.es>

@@ -17,7 +17,13 @@
 /// nBinsIfNotSaturated (20), baselineRange ([5,55]), baselineOption (""), pointsThreshold (2),
 /// signalThreshold (5), pointsOverThreshold (5), fitMargin (10), nPointsFlat (512).
 ///
-/// Observables: AddedAmplitude, AddedIntegral, SignalsSaturated, SignalsRecovered, SignalsIDsRecovered.
+/// Observables:
+/// - **AddedAmplitude**: sum over the recovered signals of the largest amount added to a bin (amounts are
+///   integers: the difference between the fit and the bin rounded to the nearest integer).
+/// - **AddedIntegral**: sum of the amounts added to all the recovered bins.
+/// - **SignalsSaturated**: signals considered saturated (or processed, with processAllSignals).
+/// - **SignalsRecovered**: signals modified by the fit.
+/// - **SignalsIDsRecovered**: IDs of the recovered signals (vector).
 ///
 /// Example:
 ///

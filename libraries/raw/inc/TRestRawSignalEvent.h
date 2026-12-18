@@ -110,13 +110,7 @@ class TRestRawSignal {
 /// \class TRestRawSignalEvent
 /// \brief Event container holding all digitized waveforms of one acquisition trigger.
 ///
-/// Each signal is a vector of 16-bit ADC samples identified by its signal ID (the DAQ channel, decoded into
-/// a readout channel by the detector library). The samples are stored contiguously (TRestRawSignalData)
-/// and accessed through TRestRawSignal views. In the event tree (named `TRestRawSignalEvent`) the signals
-/// are written in the branches `fSigSamples`, `fSigIDs` and `fSigOffsets`, besides the ones of TRestEvent.
-///
-/// Signal IDs are unique in an event: AddSignal ignores, with a warning, an ID that already exists.
-/// Adding or removing signals invalidates the references returned by GetSignal.
+/// The details are described in the class documentation (TRestRawSignalEvent.cxx).
 ///
 /// \author Javier Galán <javier.galan@unizar.es>
 /// \author JuanAn García <juanangp@unizar.es>

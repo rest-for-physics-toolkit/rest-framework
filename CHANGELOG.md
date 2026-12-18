@@ -7,6 +7,9 @@ requests.
 
 ## Unreleased
 
+- Class documentation in the `.cxx` of every class of core, raw and track (and
+  `TRestDetectorSignalRecoveryProcess`); the headers keep `\class`, a short `\brief`, a pointer to the
+  `.cxx` and the authors (CONTRIBUTING.md).
 - `landauFit` (`TRestPulseShapeAnalysis::GetMaxLandau`) gives the time and value of the maximum of the
   fitted Landau, as the other options of `maxOption` and `method`, instead of its location parameter and
   constant (about 5.5 times the peak). restG4 no longer prints the progress with `verbose: silent`

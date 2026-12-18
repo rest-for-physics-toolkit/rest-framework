@@ -35,7 +35,8 @@
 /// * filePattern: the files the dataset is generated from (TRestTools::GetFilesMatchingPattern, * and ?
 ///   in the file name, e.g. "data/R000*_Calibration_*.root", or datasets to merge, "Dataset_*.root").
 /// * inputFileName: a dataset already generated, opened as it is; its stored configuration is kept apart,
-///   not changed. Not for the generation.
+///   not changed. Not for the generation: it cannot be given with filePattern, observables, runConditions,
+///   cuts or columns.
 /// * observables: patterns (* and ?) of the analysis tree columns written, e.g. ["trackLineAnalysis_*",
 ///   "rawAnalysis_NumberOfSignals"]. Empty (default): all. eventID, subEventID, timeSeconds, timeNanoSecs
 ///   (if available) and runIndex are always written.

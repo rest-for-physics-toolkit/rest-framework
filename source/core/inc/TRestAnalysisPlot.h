@@ -20,33 +20,10 @@ class TRestDataSet;
 class TRestManager;
 
 /// \class TRestAnalysisPlot
-/// \brief Combined canvas of panels (text with run information and observable statistics) and plots
-/// (1D and 2D histograms of the analysis tree observables) of one or several files, with TRestCut.
+/// \brief Combined canvas of panels (text with run information and observable statistics) and plots (1D and
+/// 2D histograms of the analysis tree observables) of one or several files, with TRestCut.
 ///
-/// See the class documentation in TRestAnalysisPlot.cxx for all the keys of panels, plots and histograms
-/// and the {expressions} of the labels. Short example:
-///
-/// \code{.yaml}
-/// plots:
-///   class: TRestAnalysisPlot
-///   inputFileName: "R*_ANA.root"       # empty: the output of the pipeline of the manager
-///   cuts: ["fiducial"]
-///   previewPlot: false
-///   save: "Plots_{run.runTag}.pdf"
-///   outputFileName: "R[runNumber]_plots.root"
-///   paletteStyle: 57
-///   canvasSize: [1200, 600]
-///   canvasDivisions: [2, 1]
-///   canvasDivisionMargins: [0.01, 0.01]
-///   legendPosition: [0.7, 0.75, 0.88, 0.88]
-///   panels:
-///     - labels:
-///         - {text: "Rate: {entries/runLength|%.1f} per hour", position: [0.1, 0.8]}
-///   plots:
-///     - name: "Spectrum"
-///       xLabel: "Energy (ADC)"
-///       variables: [{name: "trackLineAnalysis_Energy", range: [0, 1e6], nBins: 200}]
-/// \endcode
+/// The details are described in the class documentation (TRestAnalysisPlot.cxx).
 ///
 /// \author Gloria Luzón
 /// \author Javier Galán <javier.galan@unizar.es>

@@ -12,28 +12,8 @@ class TRestDetectorReadout;
 /// \brief Recovers the signals of dead channels of a TRestDetectorSignalEvent from their adjacent channels,
 /// preserving the energy.
 ///
-/// The adjacent channels come from the readout (TRestDetectorReadout::GetAdjacentChannels). For a group of
-/// k consecutive dead channels between the alive channels L and R, L and R keep half of their charge and
-/// the other half is shared among the dead channels with linear weights: the dead channel j (1 to k, from
-/// L) gets (k + 1 - j) / S · L / 2 + j / S · R / 2, S = k (k + 1) / 2, point by point in time. With one
-/// dead channel s_i = (s_{i-1} + s_{i+1}) / 2, with two s_i = (2 s_{i-1} + s_{i+2}) / 6 and
-/// s_{i+1} = (s_{i-1} + 2 s_{i+2}) / 6, as legacy. A neighbour without signal in the event has no charge;
-/// a group is not recovered if neither neighbour has a signal or a neighbour is not in the readout (the
-/// edge of a plane). A neighbour shared by two groups gives half of its charge to each one. The signals
-/// already present in the dead channels are replaced.
-///
-/// Parameters:
-/// - `deadChannels`: DAQ IDs of the dead channels (as in TRestDetectorHitsToSignalProcess; legacy
-///   `channelIds`).
-/// - `readout`: readout (TRestDetectorReadoutManager) that gives the adjacent channels; empty: the data
-///   readout.
-///
-/// No observables. A dead channel that is not in the readout is an error.
-///
-///    signalRecovery:
-///      class: "TRestDetectorSignalRecoveryProcess"
-///      deadChannels: [4490, 4489]
-///      readout: "IAXO_D1_Readout"
+/// The parameters (YAML keys), the observables and an example are described in the class documentation
+/// (TRestDetectorSignalRecoveryProcess.cxx).
 ///
 /// \author Javier Galán <javier.galan@unizar.es>
 /// \author Ana Quintana

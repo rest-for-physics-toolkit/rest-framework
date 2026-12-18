@@ -11,20 +11,8 @@ class TRestRawSignalEvent;
 /// \brief Convolves every signal of a TRestRawSignalEvent with a response kernel
 /// (all widths are expressed in bins), to emulate the shaping of real electronics.
 ///
-/// The kernel is built once in InitProcess (TRestPulseShapeAnalysis::BuildResponse); an unknown type or an
-/// empty kernel throws. With a valid `baselineRange` the baseline is removed before the convolution and
-/// added back; otherwise the negative samples are ignored in the convolution. The results are rounded and
-/// clamped to the short range. Events without signals pass (empty). No observables.
-///
-/// Example:
-/// \code
-/// shaping:
-///   class: "TRestRawSignalShapingProcess"
-///   shapingType: "shaperSin"   # gaus, exponential, shaper or shaperSin
-///   shapingTime: 10            # bins
-///   gain: 1
-///   baselineRange: [5, 55]
-/// \endcode
+/// The parameters (YAML keys), the observables and an example are described in the class documentation
+/// (TRestRawSignalShapingProcess.cxx).
 ///
 /// \author Xinglong
 /// \author Javier Galán <javier.galan@unizar.es>
