@@ -63,9 +63,9 @@ struct ObservableRun {
 
     ObservableRun() : tree(std::make_unique<TTree>("AnalysisTree", "AnalysisTree")) {
         tree->SetDirectory(nullptr);
-        run.fOutputAnalysisTree = tree.get();
+        run.SetOutputAnalysisTree(tree.get());
     }
-    ~ObservableRun() { run.fOutputAnalysisTree = nullptr; }
+    ~ObservableRun() { run.SetOutputAnalysisTree(nullptr); }
 
     /// Binds the process to the run and initializes it (registers its observables)
     void Init(TRestEventProcess& process) {
@@ -1344,7 +1344,8 @@ TEST(EventProcessManager, PipelineFromAGeneratorWithASelection) {
     EXPECT_EQ(pipeline->GetOutputEvent(), "TRestRawSignalEvent");
 
     // The events with a pulse (0 and 2) are stored, with their observables, and the run times of the file
-    TRestRun output(RunPipeline(*manager));
+    const std::string outputFile = RunPipeline(*manager);
+    TRestRun output(outputFile);
     ASSERT_TRUE(output.IsOpen());
     EXPECT_TRUE(output.HasEvent("TRestRawSignalEvent"));
     ASSERT_EQ(output.GetEntries(), 2);
@@ -1374,6 +1375,18 @@ TEST(EventProcessManager, PipelineFromAGeneratorWithASelection) {
     EXPECT_GT(rawEvent.GetNumberOfSignals(), 0);
     output.CloseFiles();
     EXPECT_TRUE(output.IsInputEventRead("TRestRawSignalEvent"));
+    // Closed (CORE-7): its events are deleted and the file can be opened again
+    EXPECT_FALSE(output.HasEvent("TRestRawSignalEvent"));
+    EXPECT_EQ(output.GetEvent(), nullptr);
+    EXPECT_EQ(output.GetEntries(), 0);
+    output.OpenInputFile(outputFile);
+    ASSERT_TRUE(output.HasEvent("TRestRawSignalEvent"));
+    ASSERT_EQ(output.GetEntries(), 2);
+    ASSERT_TRUE(output.GetEntry(1));
+    EXPECT_EQ(output.GetObservable<int>("eventID"), 2);
+    EXPECT_GT(output.GetEvent<TRestRawSignalEvent>("TRestRawSignalEvent").GetNumberOfSignals(), 0);
+    EXPECT_EQ(output.GetMetadata("withPulse")["class"].as<std::string>(), "TRestCut");
+    output.CloseFiles();
 
     // eventsToProcess: only the first event
     auto first = MakePipeline("first", "  eventsToProcess: 1\n");

@@ -10,6 +10,7 @@
 
 class G4GDMLParser;
 class SimulationManager;
+class TRestGeant4GeometryInfo;
 
 /// \file DetectorConstruction.h
 /// \brief Geometry of restG4, read from the GDML file.
@@ -66,6 +67,12 @@ class DetectorConstruction : public G4VUserDetectorConstruction {
     /// \param simulationManager gives the TRestGeant4Metadata (not owned)
     DetectorConstruction(SimulationManager*);
     ~DetectorConstruction();
+
+   private:
+    /// \brief Fills the volume maps of the geometry information from the Geant4 world: the volume IDs follow
+    /// the order of the traversal (daughters first), the logical volume of each physical volume is its
+    /// alternative name. The TGeo geometry of the information is gGeoManager if it has none
+    static void PopulateGeometryInfo(TRestGeant4GeometryInfo& info, const G4VPhysicalVolume* world);
 
    public:
     /// \brief Reads the GDML and checks and configures the geometry (see the class description). A

@@ -378,8 +378,6 @@ void TRestGeant4Event::ClearTracks() {
     d.hitsStorage.clear();
 
     fTrackIDToTrackIndex.clear();
-    fHasPendingInitialStep = false;
-    fPendingInitialStepIndex = 0;
 }
 
 void TRestGeant4Event::RebuildSecondaries() {

@@ -62,11 +62,14 @@ void TRestGeant4GeometryInfo::LoadGeometryFromGdml(const std::string& gdmlFilena
          << endl;
 
     // The GDML with its entities and the parameters of the configuration resolved, as restG4 reads it
-    fGeoManager = TRestGDMLParser::Import(gdmlFilename);
-    if (!fGeoManager) {
+    TGeoManager* geometry = TRestGDMLParser::Import(gdmlFilename);
+    if (!geometry) {
         throw runtime_error("TRestGeant4GeometryInfo::LoadGeometryFromGdml: failed to load the GDML '" +
                             gdmlFilename + "'");
     }
+    // The metadata is copied (threads, Merge): the last copy deletes it
+    fImportedGeometry = std::shared_ptr<TGeoManager>(geometry, TRestTools::GeometryDeleter());
+    fGeoManager = geometry;
 
     // Check if the root geometry structure utilizes assembly constructs
     fIsAssembly = false;

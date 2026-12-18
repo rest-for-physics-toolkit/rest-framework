@@ -179,6 +179,11 @@ TEST(Run, WriteAndReadRunFile) {
 
     run.CloseFiles();
     EXPECT_FALSE(run.IsOpen());
+    // Nothing of the closed file is left (CORE-7)
+    EXPECT_EQ(run.GetEntries(), 0);
+    EXPECT_EQ(run.GetAnalysisTree(), nullptr);
+    EXPECT_EQ(run.GetMetadataClass("TRestCut"), nullptr);
+    EXPECT_TRUE(run.GetMetadata("fiducial").IsNull());
 }
 
 TEST(Run, ObservablesWhileProcessing) {

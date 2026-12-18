@@ -4,12 +4,12 @@
 #include <Math/Vector3D.h>
 
 #include <map>
+#include <memory>
 #include <set>
 #include <string>
 #include <vector>
 
 // ROOT Geometry Manager headers
-class G4VPhysicalVolume;
 class TGeoManager;
 
 /// \class TRestGeant4GeometryInfo
@@ -18,7 +18,7 @@ class TGeoManager;
 /// Part of TRestGeant4Metadata. It keeps:
 /// - the TGeoManager of the geometry (from the GDML in restG4, or the `Geometry` stored in the file);
 /// - the volume ID map: the ID of each Geant4 physical volume name, the IDs stored in the hits of
-///   TRestGeant4Event (filled by PopulateFromGeant4World in restG4, stored in the metadata);
+///   TRestGeant4Event (filled by restG4 from the Geant4 world, stored in the metadata);
 /// - in restG4 only, the logical volume name ("alternative name") of each Geant4 physical volume.
 ///
 /// The volume expressions are regular expressions (TPRegexp, matched anywhere in the name, e.g. "^gas"
@@ -33,6 +33,9 @@ class TRestGeant4GeometryInfo {
 
     /// Pointer to delegate geometry lookup directly to ROOT's native engine
     TGeoManager* fGeoManager = nullptr;
+    /// The geometry imported from the GDML (LoadGeometryFromGdml), shared by the copies of the metadata and
+    /// deleted with the last one (TRestTools::DeleteGeometry)
+    std::shared_ptr<TGeoManager> fImportedGeometry;  //!
 
     // Cache dictionaries mapping fast unique integer IDs to volume paths
     std::map<int, std::string> fVolumeNameMap;
@@ -45,10 +48,12 @@ class TRestGeant4GeometryInfo {
     TRestGeant4GeometryInfo() = default;
     virtual ~TRestGeant4GeometryInfo() = default;
 
-    /// \brief Binds an existing geometry manager (not owned).
+    /// \brief Binds an existing geometry manager (not owned; the one imported by LoadGeometryFromGdml is
+    /// kept until this object and its copies are deleted).
     void LoadGeometry(TGeoManager* geoManager) { fGeoManager = geoManager; }
-    /// \brief Imports geometry from a GDML file (TRestGDMLParser::Import, entities and parameters resolved)
-    /// and clears the volume ID map. It throws std::runtime_error if the file cannot be loaded.
+    /// \brief Imports geometry from a GDML file (TRestGDMLParser::Import, entities and parameters resolved),
+    /// owned with the copies of this object, and clears the volume ID map. It throws std::runtime_error if
+    /// the file cannot be loaded.
     void LoadGeometryFromGdml(const std::string& gdmlFilename);
 
     // --- Fast Validation Methods relying directly on TGeoManager ---
@@ -116,18 +121,6 @@ class TRestGeant4GeometryInfo {
     /// \brief Returns all physical volume (TGeo node) names available in the loaded geometry, without
     /// duplicates.
     std::vector<std::string> GetAllPhysicalVolumes() const;
-
-    /// \brief restG4: loads the GDML (if given) and fills the volume maps from the Geant4 world.
-    void InitializeOnDetectorConstruction(const std::string& gdmlFilename, const G4VPhysicalVolume* world) {
-        if (!gdmlFilename.empty()) {
-            LoadGeometryFromGdml(gdmlFilename);
-        }
-        PopulateFromGeant4World(world);
-    }
-
-    /// \brief Traverses the Geant4 world to populate logical/physical volume lookup maps (implemented in
-    /// restG4: the volume IDs follow the order of the traversal, daughters first).
-    void PopulateFromGeant4World(const G4VPhysicalVolume* world);
 
     /// \brief Names of the physical nodes of a logical volume (the Geant4 physical names in restG4).
     std::vector<std::string> GetAllPhysicalVolumesFromLogical(const std::string& logicalVolumeName) const;

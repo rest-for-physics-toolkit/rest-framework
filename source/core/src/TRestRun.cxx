@@ -71,14 +71,8 @@ TRestRun::TRestRun(const std::string& fileName, const std::string& sectionName)
     LoadConfig();
 }
 
-TRestRun::~TRestRun() {
-    CloseFiles();
-
-    for (auto& pair : fInputEvents) {
-        delete pair.second;
-    }
-    // Output event objects are owned by TRestManager (or the caller), not TRestRun.
-}
+// The output event objects are owned by the processes (or the caller); the input events by the run
+TRestRun::~TRestRun() { CloseFiles(); }
 
 // ---------------------------------------------------------------------------
 namespace {
@@ -295,15 +289,15 @@ void TRestRun::OpenInputFile(const std::string& filename) {
                     eventObj->TRestEvent::SetBranchAddresses(fAnalysisTree);
                 }
 
-                fInputEvents[className] = eventObj.release();
-                fEvent = fInputEvents[className];
+                fEvent = eventObj.get();
+                fInputEvents[className] = std::move(eventObj);
             }
         }
     }
 
     // The last saved event type by default, otherwise the last event tree
     const auto outputIt = fInputEvents.find(fOutputEvent);
-    if (outputIt != fInputEvents.end()) fEvent = outputIt->second;
+    if (outputIt != fInputEvents.end()) fEvent = outputIt->second.get();
 }
 
 void TRestRun::AddMetadata(TRestMetadata* metadata) {
@@ -364,7 +358,7 @@ TRestEvent* TRestRun::GetEvent(const std::string& treeName) {
         RESTError << "TRestRun: Tree '" << treeName << "' does not exist." << RESTendl;
         return nullptr;
     }
-    fEvent = it->second;
+    fEvent = it->second.get();
     return fEvent;
 }
 
@@ -374,7 +368,13 @@ void TRestRun::SetEvent(const std::string& treeName) {
         RESTError << "TRestRun: Tree '" << treeName << "' does not exist." << RESTendl;
         return;
     }
-    fEvent = it->second;
+    fEvent = it->second.get();
+}
+
+std::map<std::string, TRestEvent*> TRestRun::GetEventMap() const {
+    std::map<std::string, TRestEvent*> events;
+    for (const auto& [name, event] : fInputEvents) events[name] = event.get();
+    return events;
 }
 
 bool TRestRun::GetEntry(long long entry) {
@@ -627,6 +627,18 @@ void TRestRun::Fill() {
     ++fEntriesSaved;
 }
 
+TTree* TRestRun::GetOutputEventTree(const std::string& className) const {
+    const auto it = fOutputEventTrees.find(className);
+    return it == fOutputEventTrees.end() ? nullptr : it->second;
+}
+
+void TRestRun::AutoSave() {
+    if (!fOutputFile) return;
+    fOutputFile->cd();
+    for (auto& [treeName, tree] : fOutputEventTrees) tree->AutoSave("SaveSelf");
+    if (fOutputAnalysisTree) fOutputAnalysisTree->AutoSave("SaveSelf");
+}
+
 void TRestRun::CloseFiles() {
     if (fOutputFile) {
         fOutputFile->cd();
@@ -641,19 +653,30 @@ void TRestRun::CloseFiles() {
         }
 
         fOutputFile->Close();
-        fOutputFile.reset();
-        fOutputEventTrees.clear();
-        fOutputAnalysisTree = nullptr;
-        fObservablePointers.clear();
     }
-    if (fInputFile) {
-        fInputFile->Close();
-        fInputFile.reset();
-        fInputEventTrees.clear();
-        fAnalysisTree = nullptr;
-        fReadAllInputEvents = true;
-        fInputEventsToRead.clear();
-    }
+    fOutputFile.reset();
+    fOutputEventTrees.clear();
+    fOutputEvents.clear();
+    fOutputAnalysisTree = nullptr;
+    fObservablePointers.clear();
+
+    if (fInputFile) fInputFile->Close();
+    ResetInput();
+}
+
+void TRestRun::ResetInput() {
+    // The events bound to the trees of the file, deleted after it (as the run is)
+    fInputFile.reset();
+    fInputEventTrees.clear();
+    fAnalysisTree = nullptr;
+    fInputEvents.clear();
+    fEvent = nullptr;
+    fInputEntries = 0;
+    fEntry = 0;
+    fInputFileNode = YAML::Node();
+    fMetadataStore.Clear();
+    fReadAllInputEvents = true;
+    fInputEventsToRead.clear();
 }
 
 // ---------------------------------------------------------------------------

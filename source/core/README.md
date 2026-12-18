@@ -26,7 +26,7 @@ metadata from it.
 | `TRestMetadataFieldRegistry` | Registered fields (YAML key ↔ member) of each class; unknown keys in a configuration throw. |
 | `TRestMetadataStore` | The metadata of a REST file recreated as objects (e.g. readouts, geometry). |
 | `TRestRunInfo` | Description of a run: numbers, tags, `runInfo`, times, entries. |
-| `TRestRun` | A `TRestRunInfo` plus the input/output ROOT files, event trees, `AnalysisTree` and observables; stores the code that wrote the file (`codeVersion`, `codeCommit`, `codeClean`, REST_Version). |
+| `TRestRun` | A `TRestRunInfo` plus the input/output ROOT files, event trees, `AnalysisTree` and observables (private, read with accessors: `GetInputFile`, `GetAnalysisTree`, `GetOutputFile`...); stores the code that wrote the file (`codeVersion`, `codeCommit`, `codeClean`, REST_Version). `CloseFiles` leaves it as a new run (its input events deleted), another input file can be opened. |
 
 ### Processing
 

@@ -171,7 +171,7 @@ void TRestManager::Run() {
             // The output opened by this run has partial trees and no metadata (rejected as a REST file):
             // removed, as the outputs of the threads (a file of a previous run, not opened, is kept)
             if (fRunInfo->HasOutputFileOpen() && !fRunInfo->HasNullOutput()) {
-                const std::string output = fRunInfo->fOutputFile->GetName();
+                const std::string output = fRunInfo->GetOutputFile()->GetName();
                 fRunInfo->CloseFiles();
                 std::error_code error;
                 if (std::filesystem::remove(output, error)) {

@@ -184,11 +184,8 @@ void SimulationManager::EndOfRunAction() {
     }
 }
 
+// The run, the metadata and the physics lists are owned by the TRestGeant4Manager of the Application
 SimulationManager::~SimulationManager() {
-    delete fRestRun;
-    delete fRestGeant4Metadata;
-    delete fRestGeant4PhysicsLists;
-
     for (auto& outputManager : fOutputManagerContainer) {
         delete outputManager;
     }
@@ -245,8 +242,7 @@ void SimulationManager::WriteEvents(bool blocking, bool flush) {
         // of the file by ROOT; the metadata is only written at the end
         const double elapsed = GetElapsedTime();
         if (elapsed - fLastAutoSaveTime > kAutoSaveSeconds && !fRestRun->HasNullOutput()) {
-            for (auto& [name, tree] : fRestRun->fOutputEventTrees) tree->AutoSave("SaveSelf");
-            if (fRestRun->fOutputAnalysisTree) fRestRun->fOutputAnalysisTree->AutoSave("SaveSelf");
+            fRestRun->AutoSave();
             fLastAutoSaveTime = elapsed;
         }
 
@@ -353,7 +349,7 @@ OutputManager::OutputManager(const SimulationManager* simulationManager)
 }
 
 void OutputManager::UpdatePrimaryData(const G4Event* event) {
-    if (fEvent) fEvent->UpdatePrimaryData(event);
+    if (fEvent) fEventBuilder.UpdatePrimaryData(*fEvent, event);
 }
 
 void OutputManager::BuildActiveVolumeTables() {
@@ -441,6 +437,7 @@ void OutputManager::UpdateEvent() {
         // volumes, sub-event data and sub-event ID, the caller sets it for the next sub-event)
         fEvent->Initialize();
     }
+    fEventBuilder.Reset();
     fEvent->SetID(event->GetEventID());
     fEvent->SetOK(true);
     // Unix time with nanoseconds: a rate in bins shorter than a second
@@ -456,7 +453,7 @@ void OutputManager::UpdateEvent() {
     }
 
     // The primaries of the current Geant4 event (also set by the primary generator, before)
-    fEvent->UpdatePrimaryData(event);
+    fEventBuilder.UpdatePrimaryData(*fEvent, event);
 
     const auto metadata = fSimulationManager->GetRestMetadata();
     if (metadata == nullptr) {
@@ -537,7 +534,7 @@ void OutputManager::EndOfEventAction(int eventID) {
 }
 
 void OutputManager::RecordTrack(const G4Track* track) {
-    if (!fEvent->InsertTrack(track)) {
+    if (!fEventBuilder.InsertTrack(*fEvent, track)) {
         return;
     }
 
@@ -547,9 +544,9 @@ void OutputManager::RecordTrack(const G4Track* track) {
     }
 }
 
-void OutputManager::UpdateTrack(const G4Track* track) { fEvent->UpdateTrack(track); }
+void OutputManager::UpdateTrack(const G4Track* track) { fEventBuilder.UpdateTrack(*fEvent, track); }
 
-void OutputManager::RecordStep(const G4Step* step) { fEvent->InsertStep(step); }
+void OutputManager::RecordStep(const G4Step* step) { fEventBuilder.InsertStep(*fEvent, step); }
 
 void OutputManager::AddSensitiveEnergy(double energy) { fEvent->AddEnergyToSensitiveVolume(energy); }
 
@@ -567,7 +564,7 @@ void OutputManager::ApplyBiasingVolume(const G4Step* step, const TRestGeant4Bias
                                              {to.x() / mm, to.y() / mm, to.z() / mm});
     if (t < 0) return;
 
-    // A kill volume (TRestGeant4Event::InsertStep) has already stopped the track: nothing to bias
+    // A kill volume (EventBuilder::InsertStep) has already stopped the track: nothing to bias
     const auto* preVolume = pre->GetPhysicalVolume();
     if (preVolume != nullptr && GetVolumeInfo(preVolume).kill) return;
 

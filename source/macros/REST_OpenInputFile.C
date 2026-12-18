@@ -68,7 +68,7 @@ int REST_OpenRun(const std::string& filename) {
     try {
         run = new TRestRun(filename);
 
-        if (!run->fInputFile || !run->fInputFile->IsOpen()) {
+        if (!run->IsOpen()) {
             RESTError << "REST_OpenRun: could not open file " << filename << RESTendl;
             delete run;
             return -1;

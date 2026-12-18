@@ -51,9 +51,9 @@ struct AnalysisTree {
 
     AnalysisTree() : tree(std::make_unique<TTree>("AnalysisTree", "AnalysisTree")) {
         tree->SetDirectory(nullptr);
-        run.fOutputAnalysisTree = tree.get();
+        run.SetOutputAnalysisTree(tree.get());
     }
-    ~AnalysisTree() { run.fOutputAnalysisTree = nullptr; }
+    ~AnalysisTree() { run.SetOutputAnalysisTree(nullptr); }
 
     template <typename T>
     T Get(const std::string& name) const {

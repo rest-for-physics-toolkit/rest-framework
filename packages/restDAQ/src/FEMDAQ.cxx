@@ -155,15 +155,13 @@ void FEMDAQ::OpenRootFile() {
     run.FormOutputFile();
     fileNameRoot = run.GetOutputFileName();
     std::cout << "New file " << fileNameRoot << " " << std::endl;
-    run.fOutputFile->SetCompressionAlgorithm(ROOT::RCompressionSetting::EAlgorithm::kZLIB);
-    run.fOutputFile->SetCompressionLevel(1);
+    run.GetOutputFile()->SetCompressionAlgorithm(ROOT::RCompressionSetting::EAlgorithm::kZLIB);
+    run.GetOutputFile()->SetCompressionLevel(1);
     run.RegisterEvent<TRestRawDAQSignalEvent>(kEventTree, sEvent);
-    run.fOutputEventTrees[kEventTree]->SetAutoFlush(-30000000);  // 30 MB
+    run.GetOutputEventTree(kEventTree)->SetAutoFlush(-30000000);  // 30 MB
     // The trees on disk now, empty: a viewer opening a new run or subrun finds them before the first
     // AutoSave of FillTree (up to 1000 events or 60 s later)
-    run.fOutputFile->cd();
-    for (auto& [name, tree] : run.fOutputEventTrees) tree->AutoSave("SaveSelf");
-    if (run.fOutputAnalysisTree) run.fOutputAnalysisTree->AutoSave("SaveSelf");
+    run.AutoSave();
 
     // Written now so the file is a valid REST file while it is taken, and again when it is closed
     run.AddMetadata(&run);
@@ -254,7 +252,7 @@ void FEMDAQ::CloseRootFile() {
 
 void FEMDAQ::CheckFileSize(const double eventTime) {
     // Bytes written so far (the file being written, without asking the filesystem)
-    const uint64_t fileSize = runConfig.run->fOutputFile->GetEND();
+    const uint64_t fileSize = runConfig.run->GetOutputFile()->GetEND();
 
     if (fileSize >= runConfig.fileSize) {
         WriteRunEndTime(eventTime);
@@ -276,9 +274,7 @@ void FEMDAQ::FillTree(const double eventTime, double& lastTimeSaved) {
 
     // The file can be read while it is taken (e.g. an online event display)
     if (storedEvents % 1000 == 0 || elapsed > 60) {
-        run.fOutputFile->cd();
-        for (auto& [name, tree] : run.fOutputEventTrees) tree->AutoSave("SaveSelf");
-        if (run.fOutputAnalysisTree) run.fOutputAnalysisTree->AutoSave("SaveSelf");
+        run.AutoSave();
         lastTimeSaved = eventTime;
     }
 }

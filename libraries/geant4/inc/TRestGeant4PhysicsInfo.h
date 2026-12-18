@@ -5,8 +5,6 @@
 #include <set>
 #include <string>
 
-class G4VProcess;
-
 /// \class TRestGeant4PhysicsInfo
 /// \brief Class to store and map Geant4 process names, particle names, and process types to unique integer
 /// identifiers.
@@ -71,11 +69,6 @@ class TRestGeant4PhysicsInfo {
     void PrintProcesses() const;
     /// \brief Prints particle id-name mappings.
     void PrintParticles() const;
-
-    /// \brief Translates a Geant4 pointer structure into a unique local framework ID: process type * 1000 +
-    /// subtype (0 for a null process).
-    /// \note Implemented inside the restG4 package pipeline.
-    static int GetProcessIDFromGeant4Process(const G4VProcess* process);
 
     // Grants reflection registration macro privileges
     friend class TRestMetadataFieldRegistry;

@@ -2,6 +2,7 @@
 #define TRESTTOOLS_H
 
 #include <functional>
+#include <memory>
 #include <mutex>
 #include <optional>
 #include <string>
@@ -73,8 +74,16 @@ std::string ReadGeometryHash(TDirectory* folder, const std::string& key = "Geome
 /// \brief Deletes a geometry (e.g. one of ReadGeometryCopy) with the same lock as ReadGeometry: ~TGeoManager
 /// sets gGeoManager and gGeoIdentity to nullptr, so they are restored afterwards unless the deleted geometry
 /// was the current one (gGeoIdentity is taken from the current geometry if it belonged to the deleted one).
-/// nullptr does nothing. Use it instead of `delete` (or a std::unique_ptr) for any TGeoManager.
+/// nullptr does nothing. Use it (or GeometryPtr) instead of `delete` (or a plain std::unique_ptr) for any
+/// TGeoManager.
 void DeleteGeometry(TGeoManager* geometry);
+/// \brief Deleter of a geometry with DeleteGeometry (GeometryPtr, or a std::shared_ptr of a geometry)
+struct GeometryDeleter {
+    void operator()(TGeoManager* geometry) const { DeleteGeometry(geometry); }
+};
+/// \brief A geometry owned by the caller (e.g. one of ReadGeometryCopy or TRestGDMLParser::Import), deleted
+/// with DeleteGeometry
+using GeometryPtr = std::unique_ptr<TGeoManager, GeometryDeleter>;
 /// \brief The lock of the geometries (recursive), held by ReadGeometry, ReadGeometryCopy and DeleteGeometry.
 /// Also to be held around the navigation of a geometry (FindNode, cd...): TGeo uses the navigator of
 /// gGeoManager (e.g. TGeoShapeAssembly::Contains), which must be the geometry navigated and is shared by the

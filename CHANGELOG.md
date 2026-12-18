@@ -7,6 +7,15 @@ requests.
 
 ## Unreleased
 
+- Ownership and state: the I/O state of `TRestRun` is private, read with accessors (`GetOutputFile`,
+  `GetAnalysisTree`, `GetOutputAnalysisTree`, `GetOutputEventTree`, `HasInputEventTrees`, `AutoSave`;
+  `SetOutputAnalysisTree` for the tests of the processes), and `CloseFiles` clears it: the input events are
+  deleted, the metadata and entries of the input file forgotten, another file can be opened.
+  `TRestGeant4Manager` owns its sections (`GetGeant4Metadata`, `GetPhysicsLists`, `GetCRY`); two sections
+  of the same class are an error. `TRestGDMLParser::Import` holds the lock of the geometries and keeps the
+  current `gGeoManager`; `TRestTools::GeometryPtr` owns a geometry, the one imported by
+  `TRestGeant4GeometryInfo` is deleted with the metadata. The methods filling a `TRestGeant4Event` from
+  Geant4 are in restG4 (`EventBuilder`), no longer declared in the library.
 - Shared helpers instead of copies: `TRestStatistics` (median, quantile, linear interpolation),
   `TRestRawPulseParameters` (the pulse detection keys of `TRestRawSignalAnalysisProcess`,
   `TRestRawSignalTimeShiftProcess`, `TRestRawSignalRecoverSaturationProcess` and

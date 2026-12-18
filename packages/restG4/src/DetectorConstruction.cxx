@@ -99,7 +99,9 @@ G4VPhysicalVolume* DetectorConstruction::Construct() {
     restG4Metadata->GetGeant4PrimaryGeneratorInfo().SetCRYWorld(
         {worldHalfSize.x(), worldHalfSize.y(), worldHalfSize.z()});
 
-    restG4Metadata->fGeant4GeometryInfo.InitializeOnDetectorConstruction(gdmlFile, worldVolume);
+    // The TGeo geometry of the GDML and the volume maps from the Geant4 world
+    restG4Metadata->fGeant4GeometryInfo.LoadGeometryFromGdml(gdmlFile);
+    PopulateGeometryInfo(restG4Metadata->fGeant4GeometryInfo, worldVolume);
     restG4Metadata->SyncActiveVolumesFromMetadata();
     restG4Metadata->PrintMetadata();  // now we have detector info
 
@@ -385,19 +387,20 @@ bool DetectorConstruction::IsPointInsideAnyDaughterVolume(const G4LogicalVolume*
     return false;
 }
 
-void TRestGeant4GeometryInfo::PopulateFromGeant4World(const G4VPhysicalVolume* world) {
-    fVolumeNameMap.clear();
-    fVolumeNameReverseMap.clear();
-    fG4ToAltNames.clear();
-    fAltToG4Name.clear();
+void DetectorConstruction::PopulateGeometryInfo(TRestGeant4GeometryInfo& info,
+                                                const G4VPhysicalVolume* world) {
+    info.fVolumeNameMap.clear();
+    info.fVolumeNameReverseMap.clear();
+    info.fG4ToAltNames.clear();
+    info.fAltToG4Name.clear();
 
     if (!world) return;
 
-    if (!fGeoManager && gGeoManager != nullptr) {
-        fGeoManager = gGeoManager;
+    if (!info.fGeoManager && gGeoManager != nullptr) {
+        info.fGeoManager = gGeoManager;
     }
-    if (fGeoManager && fGeoManager->GetTopVolume()) {
-        fIsAssembly = fGeoManager->GetTopVolume()->IsAssembly();
+    if (info.fGeoManager && info.fGeoManager->GetTopVolume()) {
+        info.fIsAssembly = info.fGeoManager->GetTopVolume()->IsAssembly();
     }
 
     size_t index = 0;
@@ -415,11 +418,11 @@ void TRestGeant4GeometryInfo::PopulateFromGeant4World(const G4VPhysicalVolume* w
             std::string physName = volume->GetName();
             if (logVol) {
                 std::string logName = logVol->GetName();
-                fG4ToAltNames[physName].insert(logName);
-                fAltToG4Name[logName] = physName;
+                info.fG4ToAltNames[physName].insert(logName);
+                info.fAltToG4Name[logName] = physName;
             }
 
-            InsertVolumeName(static_cast<int>(index), physName);
+            info.InsertVolumeName(static_cast<int>(index), physName);
             ++index;
         };
 

@@ -274,7 +274,7 @@ void TRestBrowser::SetBottomPanelButtons() {
 }
 
 bool TRestBrowser::LoadEventEntry(int n) {
-    if (fRestRun->fInputFile == nullptr || fRestRun->fInputFile->IsZombie()) {
+    if (!fRestRun->IsOpen()) {
         RESTWarning << "TRestBrowser::LoadEventEntry. No File..." << RESTendl;
         return kFALSE;
     }
@@ -283,7 +283,7 @@ bool TRestBrowser::LoadEventEntry(int n) {
         return kFALSE;
     }
 
-    if (fRestRun->fAnalysisTree != nullptr && n < fRestRun->fAnalysisTree->GetEntries() && n >= 0) {
+    if (fRestRun->GetAnalysisTree() != nullptr && n < fRestRun->GetAnalysisTree()->GetEntries() && n >= 0) {
         fRestRun->GetEntry(n);
         TRestEvent* ev = fRestRun->GetEvent();
         if (!ev) {
@@ -317,7 +317,7 @@ bool TRestBrowser::LoadEventEntry(int n) {
 }
 
 bool TRestBrowser::LoadEventId(int eventID, int subEventID) {
-    if (fRestRun->fInputFile == nullptr || fRestRun->fInputFile->IsZombie()) {
+    if (!fRestRun->IsOpen()) {
         RESTWarning << "TRestBrowser::LoadEventEntry. No File..." << RESTendl;
         return kFALSE;
     }
@@ -327,7 +327,7 @@ bool TRestBrowser::LoadEventId(int eventID, int subEventID) {
         return kFALSE;
     }
 
-    if (fRestRun->fAnalysisTree != nullptr && fRestRun->GetEntries() > 0) {
+    if (fRestRun->GetAnalysisTree() != nullptr && fRestRun->GetEntries() > 0) {
         auto entry = fRestRun->GetEntryWithID(eventID, subEventID);
         if (entry < 0) {
             RESTWarning << "Event ID : " << eventID << " with sub ID : " << subEventID << " not found!"
@@ -388,7 +388,7 @@ bool TRestBrowser::OpenFile(const std::string& filename) {
             return false;
         }
         fInputFileName = filename;
-        fRestRun->fInputFile->cd();
+        fRestRun->GetInputFile()->cd();
 
         TGeoManager* geometry = gGeoManager;
 
@@ -436,7 +436,7 @@ void TRestBrowser::SetEvent(const std::string& eventType) {
             fEventTypeComboBox->Select(entry->EntryId(), false);
         }
     }
-    if (fRestRun != nullptr && fRestRun->fInputFile != nullptr && !pureAnalysis) LoadEventEntry(fEventRow);
+    if (fRestRun != nullptr && fRestRun->IsOpen() && !pureAnalysis) LoadEventEntry(fEventRow);
 }
 
 void TRestBrowser::NextPlotOptionAction() {
@@ -540,7 +540,7 @@ void TRestBrowser::SelectEvent(int step) {
         LoadEventEntry(fEventRow);
         return;
     }
-    TTree* tree = fRestRun->fAnalysisTree;
+    TTree* tree = fRestRun->GetAnalysisTree();
     if (tree == nullptr) {
         RESTWarning << "TRestBrowser: no analysis tree for the selection" << RESTendl;
         return;

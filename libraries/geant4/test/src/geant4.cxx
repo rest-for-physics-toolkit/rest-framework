@@ -173,9 +173,9 @@ struct AnalysisTree {
 
     AnalysisTree() : tree(std::make_unique<TTree>("AnalysisTree", "AnalysisTree")) {
         tree->SetDirectory(nullptr);
-        run.fOutputAnalysisTree = tree.get();
+        run.SetOutputAnalysisTree(tree.get());
     }
-    ~AnalysisTree() { run.fOutputAnalysisTree = nullptr; }
+    ~AnalysisTree() { run.SetOutputAnalysisTree(nullptr); }
 };
 
 /// Lindhard quenching factor (as TRestGeant4QuenchingProcess), recoil energy in keV
@@ -716,9 +716,9 @@ TEST(Geant4Metadata, CRYGenerator) {
         "  latitude: 42\n"
         "  maxExposureTime: 3 s\n";
     TRestGeant4Manager manager("g4Manager", YAML::Load(metadataSection + crySection));
-    ASSERT_NE(manager.fG4Metadata, nullptr);
-    ASSERT_NE(manager.fCRY, nullptr);
-    TRestGeant4Metadata& metadata = *manager.fG4Metadata;
+    ASSERT_NE(manager.GetGeant4Metadata(), nullptr);
+    ASSERT_NE(manager.GetCRY(), nullptr);
+    TRestGeant4Metadata& metadata = *manager.GetGeant4Metadata();
     auto& info = metadata.GetGeant4PrimaryGeneratorInfo();
     EXPECT_TRUE(info.IsCRY());
     EXPECT_EQ(metadata.GetNumberOfSources(), 0);
@@ -784,7 +784,16 @@ TEST(Geant4Metadata, CRYGenerator) {
         "    type: point\n"
         "    source: {particle: gamma, angular: {type: flux}, energy: {type: mono, energy: 1}}\n";
     const TRestGeant4Manager pointManager("g4Manager", YAML::Load(pointSection + crySection));
-    EXPECT_EQ(pointManager.fCRY, nullptr);
+    EXPECT_EQ(pointManager.GetCRY(), nullptr);
+    // Two sections of a class kept by the manager: an error (the second would replace the first)
+    const std::string secondSection =
+        "other:\n"
+        "  class: TRestGeant4Metadata\n"
+        "  generator:\n"
+        "    type: point\n"
+        "    source: {particle: gamma, angular: {type: flux}, energy: {type: mono, energy: 1}}\n";
+    EXPECT_THROW(TRestGeant4Manager("g4Manager", YAML::Load(pointSection + secondSection)),
+                 std::runtime_error);
 
     // Only some particles: CRY returns only them
     const TRestGeant4CRY muons("cry", YAML::Load("{subBoxLength: 1 m, particles: [muons, neutrons]}"));
@@ -792,7 +801,7 @@ TEST(Geant4Metadata, CRYGenerator) {
     EXPECT_TRUE(muons.Returns("neutrons"));
     EXPECT_FALSE(muons.Returns("gammas"));
     EXPECT_NE(muons.GetCRYSetup().find("returnMuons 1 returnPions 0"), std::string::npos);
-    EXPECT_TRUE(manager.fCRY->Returns("electrons"));  // all by default
+    EXPECT_TRUE(manager.GetCRY()->Returns("electrons"));  // all by default
     // subBoxLength is needed, the particles known, the altitude one of the CRY tables
     EXPECT_THROW(TRestGeant4CRY("cry", YAML::Load("{latitude: 42}")), std::runtime_error);
     EXPECT_THROW(TRestGeant4CRY("cry", YAML::Load("{subBoxLength: 1 m, particles: [muon]}")),
@@ -810,8 +819,8 @@ TEST(Geant4Metadata, CRYGeneratorWorld) {
         "  generator: {type: cry, position: [0, 1 m, 0], verticalAxis: [0, 1, 0]}\n"
         "cry: {class: TRestGeant4CRY, subBoxLength: 10 m, maxExposureTime: 3 s}\n";
     TRestGeant4Manager manager("g4Manager", YAML::Load(config));
-    ASSERT_NE(manager.fG4Metadata, nullptr);
-    TRestGeant4Metadata& metadata = *manager.fG4Metadata;
+    ASSERT_NE(manager.GetGeant4Metadata(), nullptr);
+    TRestGeant4Metadata& metadata = *manager.GetGeant4Metadata();
     auto& info = metadata.GetGeant4PrimaryGeneratorInfo();
     info.SetCRYWorld({500, 500, 500});
     TRestGeant4SpatialGeneratorCRY::SetEngineFactory([](const std::string&, long) {

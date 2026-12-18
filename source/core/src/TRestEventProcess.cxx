@@ -75,13 +75,13 @@ void TRestEventProcess::InitCuts() {
     fCuts.clear();
     if (fCutNames.empty()) return;
     if (!fManager) throw std::runtime_error(GetName() + ": cuts need a TRestManager with the TRestCut");
-    if (!fRunInfo || !fRunInfo->fOutputAnalysisTree) {
+    if (!fRunInfo || !fRunInfo->GetOutputAnalysisTree()) {
         throw std::runtime_error(GetName() + ": cuts need the output analysis tree");
     }
     const auto cuts = fManager->GetMetadataOfType<TRestCut>();
     for (const auto& name : fCutNames) {
         TRestCut* cut = TRestCut::Find(cuts, name, GetName());
-        cut->Compile(fRunInfo->fOutputAnalysisTree);
+        cut->Compile(fRunInfo->GetOutputAnalysisTree());
         fCuts.push_back(cut);
     }
 }

@@ -20,6 +20,9 @@
 #include <unordered_set>
 #include <vector>
 
+#include "EventBuilder.h"
+
+class G4Event;
 class G4ParticleDefinition;
 class G4VPhysicalVolume;
 class G4Step;
@@ -107,11 +110,11 @@ class SimulationManager {
     /// \brief The TRestGeant4PhysicsLists of the configuration
     inline TRestGeant4PhysicsLists* GetRestPhysicsLists() const { return fRestGeant4PhysicsLists; }
 
-    /// \brief Sets the TRestRun (owned by the SimulationManager from now on)
+    /// \brief Sets the TRestRun (not owned: the TRestGeant4Manager of the Application, deleted after this)
     inline void SetRestRun(TRestRun* run) { fRestRun = run; }
-    /// \brief Sets the TRestGeant4Metadata (owned by the SimulationManager from now on)
+    /// \brief Sets the TRestGeant4Metadata (not owned, as the run)
     inline void SetRestMetadata(TRestGeant4Metadata* metadata) { fRestGeant4Metadata = metadata; }
-    /// \brief Sets the TRestGeant4PhysicsLists (owned by the SimulationManager from now on)
+    /// \brief Sets the TRestGeant4PhysicsLists (not owned, as the run)
     inline void SetRestPhysicsLists(TRestGeant4PhysicsLists* physicsLists) {
         fRestGeant4PhysicsLists = physicsLists;
     }
@@ -347,6 +350,8 @@ class OutputManager {
 
    private:
     std::unique_ptr<TRestGeant4Event> fEvent{};
+    /// Fills fEvent from the tracks and steps of Geant4
+    EventBuilder fEventBuilder{*this};
     /// The events (sub-events) of the current Geant4 event to be written (EndOfEventAction)
     std::vector<std::unique_ptr<TRestGeant4Event>> fSubmittedEvents;
     SimulationManager* fSimulationManager = nullptr;

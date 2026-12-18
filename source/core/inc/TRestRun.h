@@ -82,31 +82,8 @@ class TRestRun : public TRestRunInfo {
     /// fInputAnalysisStorage)
     bool CopiesInputAnalysisTree() const { return fAnalysisTree && fInputAnalysisStorage; }
 
-   public:
-    /// Input file (`inputFileName`), "Null" if none.
-    std::string fInputFileName = "Null";
-    /// Output file; "/dev/null" (default, also "Null" or empty) for no output: the pipeline runs but
-    /// nothing is written
-    std::string fOutputFileName = "/dev/null";
-    /// Directory prefixed to a relative output file name (`mainDataPath`).
-    std::string fMainDataPath = "";
-    /// Pattern of the input file name (`inputFormat`) with [parameter] placeholders, used to build the
-    /// input file name when inputFileName is not given and to take run parameters from it.
-    std::string fInputFormat = "";
-    /// Last saved event type: output event of the last process of the chain that wrote the file (e.g.
-    /// TRestTrackEvent), preserved from the input file otherwise. Selected event (GetEvent) when the file
-    /// is opened
-    std::string fOutputEvent = "";
     /// Current entry of the input file (GetEntry).
     long long fEntry = 0;
-    /// Version of the code that wrote the file (`codeVersion`, REST_Version::GetVersion), set when the output
-    /// file is opened; read from the run of an input file. Not an input of the configuration
-    std::string fCodeVersion = "";
-    /// Commit of the code that wrote the file (`codeCommit`, REST_Version::GetCommit), "unknown" if not known
-    std::string fCodeCommit = "";
-    /// Whether the code that wrote the file had no uncommitted changes (`codeClean`, REST_Version::IsClean)
-    bool fCodeClean = false;
-
     /// Entries of the input analysis tree.
     long long fInputEntries = 0;
 
@@ -127,13 +104,40 @@ class TRestRun : public TRestRunInfo {
     TTree* fAnalysisTree = nullptr;        ///< `AnalysisTree` of the input file.
     TTree* fOutputAnalysisTree = nullptr;  ///< `AnalysisTree` of the output file.
 
-    /// Events bound to the input event trees, by class name (owned by the run).
-    std::map<std::string, TRestEvent*> fInputEvents;
+    /// Events bound to the input event trees, by class name.
+    std::map<std::string, std::unique_ptr<TRestEvent>> fInputEvents;
     /// Events registered for output (RegisterEvent), by class name (not owned).
     std::map<std::string, TRestEvent*> fOutputEvents;
 
     /// Selected event, see GetEvent/SetEvent
     TRestEvent* fEvent = nullptr;
+
+    /// \brief Clears the state of the input file (closed): its trees, events, entries and metadata, as a
+    /// new run.
+    void ResetInput();
+
+   public:
+    /// Input file (`inputFileName`), "Null" if none.
+    std::string fInputFileName = "Null";
+    /// Output file; "/dev/null" (default, also "Null" or empty) for no output: the pipeline runs but
+    /// nothing is written
+    std::string fOutputFileName = "/dev/null";
+    /// Directory prefixed to a relative output file name (`mainDataPath`).
+    std::string fMainDataPath = "";
+    /// Pattern of the input file name (`inputFormat`) with [parameter] placeholders, used to build the
+    /// input file name when inputFileName is not given and to take run parameters from it.
+    std::string fInputFormat = "";
+    /// Last saved event type: output event of the last process of the chain that wrote the file (e.g.
+    /// TRestTrackEvent), preserved from the input file otherwise. Selected event (GetEvent) when the file
+    /// is opened
+    std::string fOutputEvent = "";
+    /// Version of the code that wrote the file (`codeVersion`, REST_Version::GetVersion), set when the output
+    /// file is opened; read from the run of an input file. Not an input of the configuration
+    std::string fCodeVersion = "";
+    /// Commit of the code that wrote the file (`codeCommit`, REST_Version::GetCommit), "unknown" if not known
+    std::string fCodeCommit = "";
+    /// Whether the code that wrote the file had no uncommitted changes (`codeClean`, REST_Version::IsClean)
+    bool fCodeClean = false;
 
     /// inheritInputRun: the run parameters not given in the configuration nor in the name of the input
     /// file (inputFormat) are taken from the run of the input file
@@ -230,6 +234,12 @@ class TRestRun : public TRestRunInfo {
     bool IsOpen() const { return fInputFile && !fInputFile->IsZombie(); }
     /// \brief Input ROOT file, or nullptr if none is open.
     TFile* GetInputFile() const { return fInputFile.get(); }
+    /// \brief Output ROOT file, or nullptr if none is open.
+    TFile* GetOutputFile() const { return fOutputFile.get(); }
+    /// \brief `AnalysisTree` of the input file (owned by the file), nullptr if none is open.
+    TTree* GetAnalysisTree() const { return fAnalysisTree; }
+    /// \brief Whether the input file has event trees.
+    bool HasInputEventTrees() const { return !fInputEventTrees.empty(); }
 
     /// \brief Whether the output analysis tree copies the observables of the input file (default true).
     /// When false, it only has the event info branches and the observables of the processes (as without
@@ -242,7 +252,21 @@ class TRestRun : public TRestRunInfo {
     /// \param option TFile open option.
     void OpenOutputFile(std::string fileName = "", const std::string& option = "RECREATE");
 
-    /// \brief Writes the output trees and closes open input/output files.
+    /// \brief `AnalysisTree` of the output file (or the one of SetOutputAnalysisTree), nullptr if none.
+    TTree* GetOutputAnalysisTree() const { return fOutputAnalysisTree; }
+    /// \brief Binds an analysis tree without output file (not owned, nullptr to unbind): the processes
+    /// register and read their observables in it (tests of the processes). Cleared by CloseFiles.
+    void SetOutputAnalysisTree(TTree* tree) { fOutputAnalysisTree = tree; }
+    /// \brief Output event tree of an event class (owned by the output file), nullptr if not registered.
+    TTree* GetOutputEventTree(const std::string& className) const;
+    /// \brief Saves the output trees in the output file (TTree::AutoSave "SaveSelf"): the entries filled so
+    /// far stay readable if the job dies and while the file is written (e.g. an online viewer). Nothing
+    /// without output file.
+    void AutoSave();
+
+    /// \brief Writes the output trees, closes the input and output files and clears their state (trees,
+    /// events, entries and metadata of the input file), as a new run: another input file can be opened.
+    /// The events of GetEvent are deleted.
     void CloseFiles();
 
     /// \brief Returns number of entries of the input file (its analysis tree).
@@ -429,7 +453,7 @@ class TRestRun : public TRestRunInfo {
     void SetEvent(const std::string& treeName);
 
     /// \brief The input events by class name.
-    std::map<std::string, TRestEvent*> GetEventMap() const { return fInputEvents; }
+    std::map<std::string, TRestEvent*> GetEventMap() const;
 
     /// \brief Fills all registered output trees and the output analysis tree for the current event, and
     /// increases the saved entries.

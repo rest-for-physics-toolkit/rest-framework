@@ -2,8 +2,11 @@
 #ifndef REST_APPLICATION_H
 #define REST_APPLICATION_H
 
+#include <TRestGeant4Manager.h>
+
 #include <cstdint>
 #include <map>
+#include <memory>
 #include <string>
 
 #include "SimulationManager.h"
@@ -87,6 +90,9 @@ class Application {
     ~Application() = default;
 
    private:
+    /// The configuration (run, Geant4 metadata, physics lists, CRY options), declared before the simulation
+    /// manager that uses them: deleted after it
+    std::unique_ptr<TRestGeant4Manager> fG4Manager;
     SimulationManager fSimulationManager;
 
     /// \brief Volume biasing: a Geant4 run (/run/beamOn) per stage. Stage 0 simulates nEvents of the

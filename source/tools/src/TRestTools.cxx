@@ -377,8 +377,7 @@ std::string TRestTools::ReadGeometryHash(TDirectory* folder, const std::string& 
     std::unique_ptr<TObjString> stored(folder->Get<TObjString>((key + "MD5").c_str()));
     if (stored) return stored->GetString().Data();
     // Written before the hash: a copy of the geometry is read (gGeoManager kept)
-    std::unique_ptr<TGeoManager, void (*)(TGeoManager*)> geometry(ReadGeometryCopy(folder, key),
-                                                                  &TRestTools::DeleteGeometry);
+    const GeometryPtr geometry(ReadGeometryCopy(folder, key));
     return geometry ? GetGeometryHash(geometry.get()) : "";
 }
 

@@ -12,8 +12,8 @@ links it. Its contents are free functions grouped in namespaces, plus the loggin
   ReplaceIdentifiers...), files (GetFilesMatchingPattern, SearchFileInPath, DownloadFile, GetRESTUserDirectory,
   GetRunNumberAuto, stored in `<GetRESTUserDirectory()>/runNumber`), REST/ROOT files (isRootFile,
   isValidTRestRun, isDataSet, CopyDirectory), times (GetCurrentTime, StringToTimeStamp, ToTimeStringLong) and
-  geometries stored in the files (WriteGeometry, ReadGeometry, ReadGeometryCopy, DeleteGeometry, geometry
-  hashes).
+  geometries stored in the files (WriteGeometry, ReadGeometry, ReadGeometryCopy, DeleteGeometry and
+  `GeometryPtr`, the owner of a geometry deleted with it, geometry hashes).
 - `TRestConstants` (TRestConstants.h): mathematical and physical constants (NaN, c, e, k_B, hBar, unit
   conversions to natural units...).
 

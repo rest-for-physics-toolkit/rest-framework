@@ -308,7 +308,7 @@ void TRestEventProcessManager::Run() {
         const bool entryRead = !hasInputTree || fRunInfo->GetEntry(entry);
         fReadTime += SecondsSince(readStart);
         fReadCalls++;
-        if (hasInputTree && !entryRead && !fRunInfo->fInputEventTrees.empty()) {
+        if (hasInputTree && !entryRead && fRunInfo->HasInputEventTrees()) {
             RESTWarning << "TRestEventProcessManager: entry " << entry
                         << " could not be read from the input file, breaking event loop" << RESTendl;
             break;

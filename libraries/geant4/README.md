@@ -29,7 +29,7 @@ units (e.g. `5.3 MeV`, `2 cm`, `30 deg`).
 
 | Class | Description |
 | --- | --- |
-| `TRestGeant4Manager` | Top section of a restG4 configuration: creates the run, the `TRestGeant4Metadata`, the `TRestGeant4PhysicsLists` and the `TRestGeant4CRY`, linked to the `cry` generator. |
+| `TRestGeant4Manager` | Top section of a restG4 configuration: creates and owns the run, the `TRestGeant4Metadata`, the `TRestGeant4PhysicsLists` and the `TRestGeant4CRY`, linked to the `cry` generator (one section of each class). |
 | `TRestGeant4CRY` | The options of CRY for the `cry` generator (`subBoxLength`, `latitude`, `altitude`, `date`, `particles` returned, `maxExposureTime`), a section of the `TRestGeant4Manager`. |
 | `TRestGeant4Metadata` | Simulation conditions (geometry, number of events, seed, stored energy range, active volumes with their storage `chance`, `activateAllVolumes`, sensitive and kill volumes, `registerEmptyTracks`, decay chain options, biasing volumes, generator) and the ID tables and biasing results (`biasingTotalFactor`, events and particles per stage) written by restG4; it keeps the geometry with the file. Normalize with `GetEquivalentNumberOfEvents` (`nEvents` without biasing). |
 | `TRestGeant4ActiveVolumeMetadata` | An entry of `activeVolumes`: volume expression, maximum step and sensitive flag. |

@@ -90,11 +90,11 @@ void REST_Detector_TimeWalk(const std::string& fileName, const std::string& meth
 
     std::unique_ptr<TTreeFormula> formula;
     if (!selection.empty()) {
-        if (!run.fAnalysisTree) {
+        if (!run.GetAnalysisTree()) {
             std::cerr << "REST_Detector_TimeWalk: no analysis tree for the selection" << std::endl;
             return;
         }
-        formula = std::make_unique<TTreeFormula>("selection", selection.c_str(), run.fAnalysisTree);
+        formula = std::make_unique<TTreeFormula>("selection", selection.c_str(), run.GetAnalysisTree());
         if (formula->GetNdim() == 0) {
             std::cerr << "REST_Detector_TimeWalk: wrong selection " << selection << std::endl;
             return;
@@ -118,7 +118,7 @@ void REST_Detector_TimeWalk(const std::string& fileName, const std::string& meth
     long nEvents = 0, nPulses = 0, nFailed = 0;
     for (long long entry = 0; entry < entries; entry++) {
         if (formula) {
-            run.fAnalysisTree->LoadTree(entry);
+            run.GetAnalysisTree()->LoadTree(entry);
             formula->GetNdata();
             if (formula->EvalInstance() == 0) continue;
         }

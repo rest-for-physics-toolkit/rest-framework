@@ -359,11 +359,13 @@ void Application::Run(const CommandLineOptions::Options& options) {
         throw runtime_error("TRestGeant4Manager not found in input file " + inputConfigClean);
     }
     std::cout << "G4Manager found " << std::endl;
-    auto* g4Manager = new TRestGeant4Manager(findNode.first, findNode.second);
+    // Owned by the application, deleted after the simulation manager that uses its metadata
+    fG4Manager = std::make_unique<TRestGeant4Manager>(findNode.first, findNode.second);
+    auto* g4Manager = fG4Manager.get();
     g4Manager->CheckConfig();
     g4Manager->PrintMetadata();
 
-    auto metadata = g4Manager->fG4Metadata;
+    auto* metadata = g4Manager->GetGeant4Metadata();
     if (metadata == nullptr) {
         throw runtime_error("TRestGeant4Metadata is null, check cfg file.");
     }
@@ -407,8 +409,8 @@ void Application::Run(const CommandLineOptions::Options& options) {
     }
     if (metadata->GetNumberOfEvents() == 0) {
         // Without nEvents another condition must end the simulation (it was INT_MAX events silently)
-        const bool cryExposure = metadata->GetGeant4PrimaryGeneratorInfo().IsCRY() && g4Manager->fCRY &&
-                                 g4Manager->fCRY->fMaxExposureTime > 0;
+        const bool cryExposure = metadata->GetGeant4PrimaryGeneratorInfo().IsCRY() && g4Manager->GetCRY() &&
+                                 g4Manager->GetCRY()->fMaxExposureTime > 0;
         if (metadata->GetNumberOfRequestedEntries() <= 0 && metadata->GetSimulationMaxTimeSeconds() <= 0 &&
             !cryExposure) {
             throw runtime_error(
@@ -450,7 +452,7 @@ void Application::Run(const CommandLineOptions::Options& options) {
         return;
     }
 
-    fSimulationManager.SetRestPhysicsLists(g4Manager->fG4PhysicsLists);
+    fSimulationManager.SetRestPhysicsLists(g4Manager->GetPhysicsLists());
 
     auto run = g4Manager->GetRunInfo();
     fSimulationManager.SetRestRun(run);
@@ -473,7 +475,7 @@ void Application::Run(const CommandLineOptions::Options& options) {
     run->SetRunType("restG4");
 
     run->FormOutputFile();
-    if (run->fOutputFile == nullptr || !run->fOutputFile->IsWritable()) {
+    if (!run->GetOutputFile() || !run->GetOutputFile()->IsWritable()) {
         throw runtime_error("Problem writing output file '" + run->GetOutputFileName() +
                             "'. Perhaps location does not exist or is not writable?");
     }
@@ -526,16 +528,13 @@ void Application::Run(const CommandLineOptions::Options& options) {
 
     runManager->Initialize();
 
-    // Import the pre-validated path (entities and parameters resolved, TRestGDMLParser::Import). This
-    // automatically initializes ROOT's native 'gGeoManager' global pointer. DetectorConstruction already
-    // imports it (TRestGeant4GeometryInfo): a second import would delete that TGeoManager ("Deleting
-    // previous geometry") and leave the metadata with a dangling pointer
-    if (!gGeoManager) TRestGDMLParser::Import(gdmlPath);
-
-    if (gGeoManager == nullptr) {
-        throw runtime_error("ROOT failed to initialize gGeoManager from the GDML file " + gdmlPath);
+    // The TGeo geometry of the GDML (entities and parameters resolved), imported by DetectorConstruction
+    // (TRestGeant4GeometryInfo::LoadGeometryFromGdml) and owned by the metadata: the one written, whatever
+    // gGeoManager is
+    TGeoManager* geometry = metadata->fGeant4GeometryInfo.GetGeometry();
+    if (!geometry) {
+        throw runtime_error("ROOT failed to read the GDML file " + gdmlPath);
     }
-    metadata->fGeant4GeometryInfo.LoadGeometry(gGeoManager);
 
     // The configuration and the geometry read: a parameter used by none of them is an error (a typo)
     TRestYAMLUtils::CheckParametersUsed();
@@ -560,11 +559,8 @@ void Application::Run(const CommandLineOptions::Options& options) {
     run->SetStartTimeStamp((double)systime);
 
     cout << "Writing geometry" << endl;
-    if (!gGeoManager) {
-        throw runtime_error("Unable to write the geometry (geometry not found)");
-    }
     // With its hash: the datasets compare the geometry of their runs without reading it
-    TRestTools::WriteGeometry(gDirectory, gGeoManager, geometryName);
+    TRestTools::WriteGeometry(gDirectory, geometry, geometryName);
 
     cout << "Number of events: " << nEvents << endl;
     UI->ApplyCommand("/tracking/verbose 0");
@@ -576,7 +572,7 @@ void Application::Run(const CommandLineOptions::Options& options) {
         RunBiasingStages(nEvents);
     }
 
-    run->fOutputFile->cd();
+    run->GetOutputFile()->cd();
 
     // job termination
     delete runManager;
@@ -719,7 +715,7 @@ void Application::ValidateOutputFile(const string& filename) {
         }
     }
 
-    const auto analysisTree = run.fAnalysisTree;
+    const auto analysisTree = run.GetAnalysisTree();
     if (analysisTree == nullptr) {
         error = true;
         cerr << "'AnalysisTree' not found in output file" << endl;
@@ -730,7 +726,7 @@ void Application::ValidateOutputFile(const string& filename) {
     }
 
     if (error) {
-        if (run.fInputFile) run.fInputFile->ls();
+        if (run.GetInputFile()) run.GetInputFile()->ls();
         throw runtime_error("the output file " + filename + " is not valid");
     }
 }

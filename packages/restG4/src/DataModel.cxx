@@ -1,3 +1,6 @@
+/// The data model of restG4: the TRestGeant4Event filled from Geant4 (EventBuilder) and the tracks removed
+/// from it before it is stored (OutputManager)
+
 #include <TRestGeant4Event.h>
 #include <TRestGeant4Metadata.h>
 #include <TRestGeant4PhysicsInfo.h>
@@ -6,18 +9,20 @@
 #include <G4HadronicProcess.hh>
 #include <G4Nucleus.hh>
 
+#include "EventBuilder.h"
 #include "SimulationManager.h"
-
-// Time offset of the radioactive decays with global time reset, per Geant4 worker thread (each thread
-// simulates its own events)
-static thread_local double globalTimeOffset = 0;
 
 using namespace std;
 
-void TRestGeant4Event::UpdatePrimaryData(const G4Event* event) {
-    if (!event) return;
+void EventBuilder::Reset() {
+    fHasPendingInitialStep = false;
+    fPendingInitialStepIndex = 0;
+}
 
-    auto& d = fEventData;
+void EventBuilder::UpdatePrimaryData(TRestGeant4Event& event, const G4Event* g4Event) const {
+    if (!g4Event) return;
+
+    auto& d = event.fEventData;
     d.primaryParticleIDs.clear();
     d.primaryEnergies.clear();
     d.primaryDirectionX.clear();
@@ -26,7 +31,7 @@ void TRestGeant4Event::UpdatePrimaryData(const G4Event* event) {
 
     // The primary generator gives a vertex per particle (each with its own origin): the particles of all
     // the vertices are stored, the primary position is the one of the first vertex
-    const auto* firstVertex = event->GetPrimaryVertex();
+    const auto* firstVertex = g4Event->GetPrimaryVertex();
     if (!firstVertex) return;
 
     const auto& position = firstVertex->GetPosition();
@@ -34,9 +39,9 @@ void TRestGeant4Event::UpdatePrimaryData(const G4Event* event) {
     d.primaryPositionY = position.y() / CLHEP::mm;
     d.primaryPositionZ = position.z() / CLHEP::mm;
 
-    const auto* metadata = GetGeant4Metadata();
-    for (int v = 0; v < event->GetNumberOfPrimaryVertex(); ++v) {
-        const auto* primaryVertex = event->GetPrimaryVertex(v);
+    const auto* metadata = event.GetGeant4Metadata();
+    for (int v = 0; v < g4Event->GetNumberOfPrimaryVertex(); ++v) {
+        const auto* primaryVertex = g4Event->GetPrimaryVertex(v);
         if (!primaryVertex) continue;
 
         for (int i = 0; i < primaryVertex->GetNumberOfParticle(); ++i) {
@@ -61,53 +66,54 @@ void TRestGeant4Event::UpdatePrimaryData(const G4Event* event) {
     }
 }
 
-bool TRestGeant4Event::InsertTrack(const G4Track* track) {
+bool EventBuilder::InsertTrack(TRestGeant4Event& event, const G4Track* track) {
     if (!track) return false;
 
     if (!fHasPendingInitialStep) {
-        G4Exception("TRestGeant4Event::InsertTrack", "REST_G4_MISSING_INITIAL_STEP", FatalException,
+        G4Exception("EventBuilder::InsertTrack", "REST_G4_MISSING_INITIAL_STEP", FatalException,
                     "Track has no initial step! SteppingVerbose pipeline is broken for this thread.");
     }
 
-    const bool isTracksEmpty = fEventData.trackIDs.empty();
+    auto& d = event.fEventData;
+    const bool isTracksEmpty = d.trackIDs.empty();
 
-    if ((isTracksEmpty && IsSubEvent()) ||
-        (isTracksEmpty && !IsSubEvent() && GetGeant4Metadata()->GetNumberOfSources() == 1)) {
-        fEventData.subEventParticleID = track->GetParticleDefinition()->GetPDGEncoding();
+    if ((isTracksEmpty && event.IsSubEvent()) ||
+        (isTracksEmpty && !event.IsSubEvent() && event.GetGeant4Metadata()->GetNumberOfSources() == 1)) {
+        d.subEventParticleID = track->GetParticleDefinition()->GetPDGEncoding();
 
-        fEventData.subEventEnergy = track->GetKineticEnergy() / CLHEP::keV;
+        d.subEventEnergy = track->GetKineticEnergy() / CLHEP::keV;
 
         const auto& position = track->GetPosition();
-        fEventData.subEventPositionX = position.x() / CLHEP::mm;
-        fEventData.subEventPositionY = position.y() / CLHEP::mm;
-        fEventData.subEventPositionZ = position.z() / CLHEP::mm;
+        d.subEventPositionX = position.x() / CLHEP::mm;
+        d.subEventPositionY = position.y() / CLHEP::mm;
+        d.subEventPositionZ = position.z() / CLHEP::mm;
 
         const auto& momentum = track->GetMomentumDirection();
-        fEventData.subEventDirectionX = momentum.x();
-        fEventData.subEventDirectionY = momentum.y();
-        fEventData.subEventDirectionZ = momentum.z();
+        d.subEventDirectionX = momentum.x();
+        d.subEventDirectionY = momentum.y();
+        d.subEventDirectionZ = momentum.z();
     }
 
-    const std::size_t currentTrackIndex = fEventData.trackIDs.size();
+    const std::size_t currentTrackIndex = d.trackIDs.size();
 
-    if (currentTrackIndex == 0 && GetSubID() == 0) globalTimeOffset = 0;
+    if (currentTrackIndex == 0 && event.GetSubID() == 0) fGlobalTimeOffset = 0;
 
-    fTrackIDToTrackIndex[track->GetTrackID()] = static_cast<int>(currentTrackIndex);
+    event.fTrackIDToTrackIndex[track->GetTrackID()] = static_cast<int>(currentTrackIndex);
 
     const std::size_t startHitIdx = fPendingInitialStepIndex;
 
-    fEventData.trackIDs.push_back(track->GetTrackID());
-    fEventData.parentIDs.push_back(track->GetParentID());
+    d.trackIDs.push_back(track->GetTrackID());
+    d.parentIDs.push_back(track->GetParentID());
 
     // The particle (inserted by the initial step) and the creator process, inserted here: it may be a
     // process of a step that was not stored (parent outside the active volumes)
-    fEventData.trackParticleIDs.push_back(track->GetParticleDefinition()->GetPDGEncoding());
+    d.trackParticleIDs.push_back(track->GetParticleDefinition()->GetPDGEncoding());
 
     const auto* creator = track->GetCreatorProcess();
-    const int creatorID = creator ? TRestGeant4PhysicsInfo::GetProcessIDFromGeant4Process(creator)
-                                  : TRestGeant4PhysicsInfo::kPrimaryGeneratorProcessID;
-    const auto* metadata = GetGeant4Metadata();
-    if (metadata && SimulationManager::GetOutputManager()->IsNewProcessID(creatorID)) {
+    const int creatorID =
+        creator ? GetProcessID(creator) : TRestGeant4PhysicsInfo::kPrimaryGeneratorProcessID;
+    const auto* metadata = event.GetGeant4Metadata();
+    if (metadata && fOutputManager.IsNewProcessID(creatorID)) {
         if (creator) {
             metadata->fGeant4PhysicsInfo.InsertProcessName(
                 creatorID, creator->GetProcessName(),
@@ -116,58 +122,58 @@ bool TRestGeant4Event::InsertTrack(const G4Track* track) {
             metadata->fGeant4PhysicsInfo.InsertProcessName(creatorID, "PrimaryGenerator", "REST-for-physics");
         }
     }
-    fEventData.trackCreatorProcessIDs.push_back(creatorID);
+    d.trackCreatorProcessIDs.push_back(creatorID);
 
-    fEventData.trackDepositedEnergy.push_back(0.0);
+    d.trackDepositedEnergy.push_back(0.0);
 
-    fEventData.trackInitialEnergies.push_back(track->GetKineticEnergy() / CLHEP::keV);
+    d.trackInitialEnergies.push_back(track->GetKineticEnergy() / CLHEP::keV);
 
-    fEventData.trackStartIndices.push_back(startHitIdx);
-    fEventData.trackNHits.push_back(1);
+    d.trackStartIndices.push_back(startHitIdx);
+    d.trackNHits.push_back(1);
 
-    fEventData.trackGlobalTimestamps.push_back(track->GetGlobalTime() / CLHEP::microsecond);
+    d.trackGlobalTimestamps.push_back(track->GetGlobalTime() / CLHEP::microsecond);
 
-    fEventData.trackTimeOffsets.push_back(globalTimeOffset);
-    fEventData.trackTimeLengths.push_back(0.0);
-    fEventData.trackLengths.push_back(0.0);
-    fEventData.trackWeights.push_back(track->GetWeight());
+    d.trackTimeOffsets.push_back(fGlobalTimeOffset);
+    d.trackTimeLengths.push_back(0.0);
+    d.trackLengths.push_back(0.0);
+    d.trackWeights.push_back(track->GetWeight());
 
     const G4ThreeVector& trackOrigin = track->GetPosition();
 
-    fEventData.trackInitialPositionX.push_back(trackOrigin.x() / CLHEP::mm);
-    fEventData.trackInitialPositionY.push_back(trackOrigin.y() / CLHEP::mm);
-    fEventData.trackInitialPositionZ.push_back(trackOrigin.z() / CLHEP::mm);
+    d.trackInitialPositionX.push_back(trackOrigin.x() / CLHEP::mm);
+    d.trackInitialPositionY.push_back(trackOrigin.y() / CLHEP::mm);
+    d.trackInitialPositionZ.push_back(trackOrigin.z() / CLHEP::mm);
 
     // Filled by RebuildSecondaries when the event is submitted: the children of a track are not
     // consecutive while simulating (Geant4 stack order)
-    fEventData.trackSecondariesIndices.push_back(0);
-    fEventData.trackSecondariesOffsets.push_back(0);
+    d.trackSecondariesIndices.push_back(0);
+    d.trackSecondariesOffsets.push_back(0);
 
-    fHasPendingInitialStep = false;
-    fPendingInitialStepIndex = 0;
+    Reset();
 
     return true;
 }
 
-void TRestGeant4Event::UpdateTrack(const G4Track* track) {
-    if (!track || fEventData.trackIDs.empty()) return;
+void EventBuilder::UpdateTrack(TRestGeant4Event& event, const G4Track* track) {
+    auto& d = event.fEventData;
+    if (!track || d.trackIDs.empty()) return;
 
-    const std::size_t index = fEventData.trackIDs.size() - 1;
+    const std::size_t index = d.trackIDs.size() - 1;
 
-    if (track->GetTrackID() != fEventData.trackIDs.at(index)) {
-        G4Exception("TRestGeant4Event::UpdateTrack", "REST_G4_TRACK_ID_MISMATCH", FatalException,
+    if (track->GetTrackID() != d.trackIDs.at(index)) {
+        G4Exception("EventBuilder::UpdateTrack", "REST_G4_TRACK_ID_MISMATCH", FatalException,
                     "Mistmatch of trackID while updating track");
     }
 
-    fEventData.trackLengths[index] = track->GetTrackLength() / CLHEP::mm;
+    d.trackLengths[index] = track->GetTrackLength() / CLHEP::mm;
 
-    fEventData.trackTimeLengths[index] = track->GetLocalTime() / CLHEP::microsecond;
+    d.trackTimeLengths[index] = track->GetLocalTime() / CLHEP::microsecond;
 
-    const auto* metadata = GetGeant4Metadata();
+    const auto* metadata = event.GetGeant4Metadata();
 
     if (!metadata || !metadata->isGlobalTimeReset()) return;
 
-    fEventData.trackTimeOffsets[index] = globalTimeOffset;
+    d.trackTimeOffsets[index] = fGlobalTimeOffset;
 
     // In us, as the times stored
     const double precision = metadata->GetResetTimePrecision();
@@ -185,7 +191,7 @@ void TRestGeant4Event::UpdateTrack(const G4Track* track) {
     if (process->GetProcessName() == "RadioactiveDecay" && globalTime + precision == globalTime) {
         const auto* secondaries = step->GetSecondary();
 
-        globalTimeOffset += globalTime;
+        fGlobalTimeOffset += globalTime;
 
         if (secondaries != nullptr) {
             for (auto* secondary : *secondaries) {
@@ -195,16 +201,16 @@ void TRestGeant4Event::UpdateTrack(const G4Track* track) {
     }
 }
 
-void TRestGeant4Event::InsertStep(const G4Step* step) {
+void EventBuilder::InsertStep(TRestGeant4Event& event, const G4Step* step) {
     if (!step || !step->GetTrack()) return;
 
     const G4Track* track = step->GetTrack();
     const bool isInitialStep = track->GetCurrentStepNumber() == 0;
 
-    const TRestGeant4Metadata* metadata = GetGeant4Metadata();
+    const TRestGeant4Metadata* metadata = event.GetGeant4Metadata();
 
     if (!metadata) {
-        G4Exception("TRestGeant4Event::InsertStep", "REST_G4_MISSING_METADATA", FatalException,
+        G4Exception("EventBuilder::InsertStep", "REST_G4_MISSING_METADATA", FatalException,
                     "Missing Geant4 metadata while inserting a step.");
         return;
     }
@@ -213,18 +219,18 @@ void TRestGeant4Event::InsertStep(const G4Step* step) {
 
     if (!physicalVolume) return;
 
-    auto* outputManager = SimulationManager::GetOutputManager();
+    auto& d = event.fEventData;
 
     // The volume ID, kill and active flags of the Geant4 physical volume (its name, as the active, kill and
     // sensitive volumes and the volume IDs: also for nested volumes and the volumes of assemblies,
     // av_<n>_impr_<n>_<logical>_pv_<n>), cached by the thread at its first step
-    const auto& volume = outputManager->GetVolumeInfo(physicalVolume);
+    const auto& volume = fOutputManager.GetVolumeInfo(physicalVolume);
 
     // A kill volume does not need to be active: the track is killed, its hits are not stored
     const bool kill = volume.kill;
 
     // An active volume whose hits are not stored in this event (its chance) is as a non active one
-    const bool stored = outputManager->IsActiveVolumeStoredInEvent(volume.activeIndex);
+    const bool stored = fOutputManager.IsActiveVolumeStoredInEvent(volume.activeIndex);
     if (!stored && !isInitialStep) {
         if (kill) const_cast<G4Track*>(track)->SetTrackStatus(fStopAndKill);
         return;
@@ -240,7 +246,7 @@ void TRestGeant4Event::InsertStep(const G4Step* step) {
 
     // The names of the IDs are inserted in the physics information (shared, with a lock) the first time
     // the thread sees them
-    if (outputManager->IsNewParticleID(particleID)) {
+    if (fOutputManager.IsNewParticleID(particleID)) {
         metadata->fGeant4PhysicsInfo.InsertParticleName(particleID, particle->GetParticleName());
     }
 
@@ -248,7 +254,7 @@ void TRestGeant4Event::InsertStep(const G4Step* step) {
 
     // "Init" for the initial step
     const bool init = isInitialStep || process == nullptr;
-    int processID = init ? 0 : TRestGeant4PhysicsInfo::GetProcessIDFromGeant4Process(process);
+    int processID = init ? 0 : GetProcessID(process);
 
     if (kill) {
         processID = TRestGeant4PhysicsInfo::kKillProcessID;
@@ -257,7 +263,7 @@ void TRestGeant4Event::InsertStep(const G4Step* step) {
         const_cast<G4Track*>(track)->SetTrackStatus(fStopAndKill);
     }
 
-    if (outputManager->IsNewProcessID(processID)) {
+    if (fOutputManager.IsNewProcessID(processID)) {
         auto& physicsInfo = metadata->fGeant4PhysicsInfo;
         if (kill) {
             physicsInfo.InsertProcessName(processID, "REST-for-physics-kill", "REST-for-physics");
@@ -281,21 +287,21 @@ void TRestGeant4Event::InsertStep(const G4Step* step) {
 
     const int volumeID = volume.id;
 
-    fEventData.hitsStorage.x.push_back(x);
-    fEventData.hitsStorage.y.push_back(y);
-    fEventData.hitsStorage.z.push_back(z);
-    fEventData.hitsStorage.time.push_back(hitGlobalTime);
-    fEventData.hitsStorage.energy.push_back(energy);
-    fEventData.hitsStorage.type.push_back(TRestHitsData::REST_HitType::XYZ);
+    d.hitsStorage.x.push_back(x);
+    d.hitsStorage.y.push_back(y);
+    d.hitsStorage.z.push_back(z);
+    d.hitsStorage.time.push_back(hitGlobalTime);
+    d.hitsStorage.energy.push_back(energy);
+    d.hitsStorage.type.push_back(TRestHitsData::REST_HitType::XYZ);
 
-    fEventData.hitProcessID.push_back(processID);
-    fEventData.hitVolumeID.push_back(volumeID);
+    d.hitProcessID.push_back(processID);
+    d.hitVolumeID.push_back(volumeID);
 
-    fEventData.hitKineticEnergy.push_back(track->GetKineticEnergy() / CLHEP::keV);
+    d.hitKineticEnergy.push_back(track->GetKineticEnergy() / CLHEP::keV);
 
-    fEventData.hitMomentumDirectionX.push_back(momentum.x());
-    fEventData.hitMomentumDirectionY.push_back(momentum.y());
-    fEventData.hitMomentumDirectionZ.push_back(momentum.z());
+    d.hitMomentumDirectionX.push_back(momentum.x());
+    d.hitMomentumDirectionY.push_back(momentum.y());
+    d.hitMomentumDirectionZ.push_back(momentum.z());
 
     if (metadata->GetStoreHadronicTargetInfo()) {
         int atomicNumber = 0;
@@ -317,28 +323,28 @@ void TRestGeant4Event::InsertStep(const G4Step* step) {
             }
         }
 
-        fEventData.hitHadronicTargetIsotopeZ.push_back(atomicNumber);
+        d.hitHadronicTargetIsotopeZ.push_back(atomicNumber);
 
-        fEventData.hitHadronicTargetIsotopeA.push_back(atomicMassNumber);
+        d.hitHadronicTargetIsotopeA.push_back(atomicMassNumber);
     }
 
     if (isInitialStep) {
         fHasPendingInitialStep = true;
-        fPendingInitialStepIndex = fEventData.hitsStorage.x.size() - 1;
+        fPendingInitialStepIndex = d.hitsStorage.x.size() - 1;
     } else {
-        if (!fEventData.trackNHits.empty()) {
-            const std::size_t activeTrackIndex = fEventData.trackNHits.size() - 1;
+        if (!d.trackNHits.empty()) {
+            const std::size_t activeTrackIndex = d.trackNHits.size() - 1;
 
-            fEventData.trackNHits[activeTrackIndex]++;
+            d.trackNHits[activeTrackIndex]++;
 
-            fEventData.trackDepositedEnergy[activeTrackIndex] += energy;
+            d.trackDepositedEnergy[activeTrackIndex] += energy;
         }
     }
 
-    outputManager->AddEnergyToVolumeForParticleForProcess(energy, volumeID, particleID, processID);
+    fOutputManager.AddEnergyToVolumeForParticleForProcess(energy, volumeID, particleID, processID);
 }
 
-int TRestGeant4PhysicsInfo::GetProcessIDFromGeant4Process(const G4VProcess* process) {
+int EventBuilder::GetProcessID(const G4VProcess* process) {
     if (!process) return 0;
 
     return process->GetProcessType() * 1000 + process->GetProcessSubType();
