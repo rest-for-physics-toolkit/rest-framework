@@ -226,8 +226,6 @@ class TRestGeant4Event : public TRestEvent {
     /// Index in the track vectors of each track ID (rebuilt when its size differs from the tracks)
     mutable std::map<int, int> fTrackIDToTrackIndex;
 
-    /// \brief Builds the event from one Geant4 event payload (restG4): ID, time and primaries.
-    explicit TRestGeant4Event(const G4Event* event);
     /// \brief Inserts a G4Track (restG4), whose initial step must have been inserted with InsertStep
     bool InsertTrack(const G4Track* track);
     /// \brief Updates an existing track with the latest Geant4 state.
@@ -257,9 +255,6 @@ class TRestGeant4Event : public TRestEvent {
 
     /// \brief True for a sub-event (SubID > 0)
     bool IsSubEvent() const { return GetSubID() > 0; }
-
-    /// \brief No-op, kept for compatibility.
-    void ClearCache() {}
 
     /// \brief Removes the hits of the track at `trackIndex` (its number of hits becomes 0 and the start
     /// indices of the next tracks are shifted). Out of range: nothing is done.

@@ -92,10 +92,6 @@ class TRestDetectorSignal {
         return signal;
     }
 
-    /// \brief Adds amplitude to the point at exactly this time, or appends a new point if there is none.
-    void IncreaseAmplitude(double time, double amplitude);
-    /// \brief Appends a point at the end of the signal (the points are not sorted, see Sort).
-    void AddPoint(double time, double amplitude);
     /// \brief Local index of the point with exactly time t, -1 if there is none.
     int GetTimeIndex(double t) const;
     /// \brief Sorts the points of the signal by time.

@@ -1,5 +1,5 @@
 /// Unit tests of TRestHits (views over a shared TRestHitsData storage): adding and removing hits (only on
-/// the last view of the storage), sorting by energy, merging, energy-weighted statistics by hit type,
+/// the last view of the storage), sorting by energy, energy-weighted statistics by hit type,
 /// distances in the plane of 2D hits, positions of 2D hits, the binning helpers used to draw them
 /// (GetMinimumDistance, GetBinning) and the drawing (DrawGraphs, DrawHistograms) in a canvas in batch mode.
 /// Everything in memory.
@@ -9,7 +9,6 @@
 #include <TGraph.h>
 #include <TH1.h>
 #include <TH3.h>
-#include <TMath.h>
 #include <TPolyLine3D.h>
 #include <TPolyMarker3D.h>
 #include <TROOT.h>
@@ -22,8 +21,6 @@
 #include <stdexcept>
 #include <string>
 #include <vector>
-
-using ROOT::Math::XYZVector;
 
 namespace {
 const double kNaN = std::numeric_limits<double>::quiet_NaN();
@@ -108,7 +105,7 @@ TEST(Hits, AddAndRemove) {
     EXPECT_EQ(other.GetNumberOfHits(), 2u);
     EXPECT_DOUBLE_EQ(other.GetTotalEnergy(), 40);
 
-    hits.RemoveHits();
+    hits.ClearHits();
     EXPECT_EQ(hits.GetNumberOfHits(), 0u);
     EXPECT_TRUE(data.x.empty());
     EXPECT_FALSE(hits.areXYZ());  // no hits
@@ -132,8 +129,6 @@ TEST(Hits, OnlyLastViewChangesStorage) {
 
     EXPECT_THROW(first.AddHit({0, 0, 0}, 1, 0, TRestHitsData::XYZ), std::logic_error);
     EXPECT_THROW(first.RemoveHit(0), std::logic_error);
-    EXPECT_THROW(first.MergeHits(0, 1), std::logic_error);
-    EXPECT_THROW(first.RemoveHits(), std::logic_error);
     EXPECT_EQ(data.x.size(), 5u);  // unchanged
 
     last.AddHit({9, 0, 0}, 6, 0, TRestHitsData::XYZ);
@@ -144,18 +139,17 @@ TEST(Hits, OnlyLastViewChangesStorage) {
     EXPECT_DOUBLE_EQ(first.GetTotalEnergy(), 1 + 2 + 3);  // the other view is not affected
 }
 
-TEST(Hits, SortAndSwap) {
+TEST(Hits, Sort) {
     TRestHitsData data;
     TRestHits hits(&data);
     hits.AddHit({0, 0, 1}, 1, 10, TRestHitsData::XYZ);
     hits.AddHit({0, 0, 2}, 5, 20, TRestHitsData::XYZ);
     hits.AddHit({0, 0, 3}, 3, 30, TRestHitsData::XYZ);
-    EXPECT_FALSE(hits.isSortedByEnergy());
 
     // By default descending in energy, the other arrays permuted with it
     hits.Sort();
-    EXPECT_TRUE(hits.isSortedByEnergy());
     EXPECT_DOUBLE_EQ(hits.GetEnergy(0), 5);
+    EXPECT_DOUBLE_EQ(hits.GetEnergy(1), 3);
     EXPECT_DOUBLE_EQ(hits.GetZ(0), 2);
     EXPECT_DOUBLE_EQ(hits.GetTime(0), 20);
     EXPECT_DOUBLE_EQ(hits.GetEnergy(2), 1);
@@ -166,29 +160,10 @@ TEST(Hits, SortAndSwap) {
     EXPECT_DOUBLE_EQ(hits.GetZ(0), 1);
     EXPECT_DOUBLE_EQ(hits.GetZ(2), 3);
     EXPECT_DOUBLE_EQ(hits.GetEnergy(2), 3);
-
-    hits.SwapHits(0, 2);
-    EXPECT_DOUBLE_EQ(hits.GetZ(0), 3);
-    EXPECT_DOUBLE_EQ(hits.GetEnergy(0), 3);
     EXPECT_DOUBLE_EQ(hits.GetTotalEnergy(), 9);
     EXPECT_DOUBLE_EQ(hits.GetMaximumHitEnergy(), 5);
     EXPECT_DOUBLE_EQ(hits.GetMinimumHitEnergy(), 1);
     EXPECT_DOUBLE_EQ(hits.GetMeanHitEnergy(), 3);
-}
-
-TEST(Hits, MergeHits) {
-    TRestHitsData data;
-    TRestHits hits(&data);
-    hits.AddHit({0, 0, 0}, 1, 0, TRestHitsData::XYZ);
-    hits.AddHit({10, 20, 40}, 3, 4, TRestHitsData::XYZ);
-    hits.MergeHits(0, 1);
-    ASSERT_EQ(hits.GetNumberOfHits(), 1u);
-    // Energy-weighted position and time, summed energy
-    EXPECT_NEAR(hits.GetX(0), 7.5, 1e-5);
-    EXPECT_NEAR(hits.GetY(0), 15, 1e-5);
-    EXPECT_NEAR(hits.GetZ(0), 30, 1e-5);
-    EXPECT_NEAR(hits.GetTime(0), 3, 1e-5);
-    EXPECT_DOUBLE_EQ(hits.GetEnergy(0), 4);
 }
 
 TEST(Hits, StatisticsByType) {
@@ -201,7 +176,6 @@ TEST(Hits, StatisticsByType) {
 
     EXPECT_EQ(hits.GetNumberOfHitsX(), 2);
     EXPECT_EQ(hits.GetNumberOfHitsY(), 1);
-    EXPECT_EQ(hits.GetNumberOfHitsByType(TRestHitsData::Z), 3);
     EXPECT_DOUBLE_EQ(hits.GetEnergyX(), 4);
     EXPECT_DOUBLE_EQ(hits.GetEnergyY(), 2);
     EXPECT_DOUBLE_EQ(hits.GetTotalEnergy(), 6);
@@ -215,7 +189,6 @@ TEST(Hits, StatisticsByType) {
     EXPECT_NEAR(hits.GetSigmaXY2(), 18.75, 1e-6);
     EXPECT_NEAR(hits.GetSigmaX(), std::sqrt(18.75), 1e-6);
 
-    EXPECT_TRUE(hits.isNaN(0));
     EXPECT_FALSE(hits.areXZ());  // not all of them
     // The undefined coordinate of a 2D hit is 0 in its position
     EXPECT_DOUBLE_EQ(hits.GetPosition(0).Y(), 0);
@@ -247,13 +220,7 @@ TEST(Hits, Distances) {
     EXPECT_NEAR(hits.GetDistance(0, 1), 5, 1e-6);
     EXPECT_NEAR(hits.GetDistance2(0, 2), 169, 1e-4);
     EXPECT_NEAR(hits.GetTotalDistance(), 5 + 12, 1e-6);
-    EXPECT_NEAR(hits.GetHitsPathLength(1, 2), 12, 1e-6);
-    EXPECT_NEAR(hits.GetHitsPathLength(0, 10), 17, 1e-6);  // clamped to the view
-    EXPECT_NEAR(hits.GetDistanceToNode(2), 17, 1e-6);
     EXPECT_NEAR(hits.GetMaximumHitDistance(), 13, 1e-6);
-    EXPECT_EQ(hits.GetClosestHit({3, 4, 10}), 2);
-    EXPECT_EQ(hits.GetClosestHit({0, 0, 1}), 0);
-    EXPECT_NEAR(hits.GetTransversalProjection({0, 0, 0}, {0, 0, 1}, {3, 4, 7}), 5, 1e-9);
 
     // All the hits XY: the distance in the plane (the Z, undefined, is not used)
     TRestHitsData planeData;
@@ -264,22 +231,6 @@ TEST(Hits, Distances) {
     EXPECT_NEAR(plane.GetDistance(0, 1), 10, 1e-6);
     EXPECT_NEAR(plane.GetMaximumHitDistance(), 10, 1e-6);
     EXPECT_DOUBLE_EQ(plane.GetPosition(1).Z(), 0);
-}
-
-TEST(Hits, TranslateAndRotate) {
-    TRestHitsData data;
-    TRestHits hits(&data);
-    hits.AddHit({1, 0, 0}, 1, 0, TRestHitsData::XYZ);
-    hits.Translate(0, 1, 2, 3);
-    EXPECT_NEAR(hits.GetX(0), 2, 1e-6);
-    EXPECT_NEAR(hits.GetY(0), 2, 1e-6);
-    EXPECT_NEAR(hits.GetZ(0), 3, 1e-6);
-
-    // 90 degrees around Z, about the center (0, 2, 3): (2, 2, 3) -> (0, 4, 3)
-    hits.RotateIn3D(0, 0, 0, TMath::Pi() / 2, XYZVector(0, 2, 3));
-    EXPECT_NEAR(hits.GetX(0), 0, 1e-5);
-    EXPECT_NEAR(hits.GetY(0), 4, 1e-5);
-    EXPECT_NEAR(hits.GetZ(0), 3, 1e-5);
 }
 
 TEST(Hits, MinimumDistanceAndBinning) {
@@ -365,7 +316,7 @@ TEST(Hits, DrawGraphs) {
 
     // 1D hits: the energy against the defined coordinate
     batch.canvas->Clear();
-    hits.RemoveHits();
+    hits.ClearHits();
     hits.AddHit({1, kNaN, kNaN}, 5, 0, TRestHitsData::X);
     hits.AddHit({2, kNaN, kNaN}, 7, 0, TRestHitsData::X);
     hits.DrawGraphs(batch.canvas);
@@ -407,7 +358,7 @@ TEST(Hits, DrawHistograms) {
 
     // Continuous coordinates: at most 200 bins over the range of the hits
     batch.canvas->Clear();
-    hits.RemoveHits();
+    hits.ClearHits();
     hits.AddHit({0, 0, 0}, 1, 0, TRestHitsData::XYZ);
     hits.AddHit({0.001, 0, 0}, 1, 0, TRestHitsData::XYZ);
     hits.AddHit({1000, 0, 0}, 1, 0, TRestHitsData::XYZ);
@@ -416,7 +367,7 @@ TEST(Hits, DrawHistograms) {
 
     // Nothing drawn without hits
     batch.canvas->Clear();
-    hits.RemoveHits();
+    hits.ClearHits();
     hits.DrawHistograms(batch.canvas);
     EXPECT_EQ(NumberOfPads(batch.canvas), 0u);
 }

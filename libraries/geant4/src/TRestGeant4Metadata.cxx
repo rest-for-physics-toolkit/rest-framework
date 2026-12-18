@@ -189,10 +189,10 @@ void TRestGeant4Metadata::LoadConfig() {
     SyncActiveVolumesFromMetadata();
 }
 
-/// \brief Plain copy of every member (Merge adds the event counts instead).
+/// \brief Plain copy of every member.
 TRestGeant4Metadata::TRestGeant4Metadata(const TRestGeant4Metadata& metadata) = default;
 
-/// \brief Plain assignment of every member (Merge adds the event counts instead).
+/// \brief Plain assignment of every member.
 TRestGeant4Metadata& TRestGeant4Metadata::operator=(const TRestGeant4Metadata& metadata) = default;
 
 /// \brief Synchronizes runtime active-volume caches from registry-managed entries.
@@ -211,7 +211,6 @@ void TRestGeant4Metadata::SyncActiveVolumesFromMetadata() {
         if (!matchedPhysicals.empty()) {
             for (const auto& physVol : matchedPhysicals) {
                 SetActiveVolume(physVol, volume.fChance, volume.fMaxStep);
-                RegisterVolumeAlias(volume.fVolumeName, physVol);
             }
         } else {
             SetActiveVolume(volume.fVolumeName, volume.fChance, volume.fMaxStep);
@@ -236,7 +235,6 @@ void TRestGeant4Metadata::SyncActiveVolumesFromMetadata() {
                     fSensitiveVolumes.end()) {
                     fSensitiveVolumes.push_back(physVol);
                 }
-                RegisterVolumeAlias(sensExpr, physVol);
             }
         } else if (std::find(fSensitiveVolumes.begin(), fSensitiveVolumes.end(), sensExpr) ==
                    fSensitiveVolumes.end()) {
@@ -274,71 +272,6 @@ void TRestGeant4Metadata::SyncActiveVolumesFromMetadata() {
     fFullChainStopIsotopes.clear();
     fFullChainStopIsotopes.insert(fFullChainStopIsotopesRegistry.begin(),
                                   fFullChainStopIsotopesRegistry.end());
-}
-
-/// \brief Deep copies properties from an external metadata reference instance.
-void TRestGeant4Metadata::Merge(const TRestGeant4Metadata& other) {
-    fIsMerge = true;
-    fGeant4GeometryInfo = other.fGeant4GeometryInfo;
-    fGeant4PhysicsInfo = other.fGeant4PhysicsInfo;
-    fVolumeNameMap = other.fVolumeNameMap;
-    fProcessNamesMap = other.fProcessNamesMap;
-    fParticleNamesMap = other.fParticleNamesMap;
-    fProcessTypesMap = other.fProcessTypesMap;
-    // The showers and the exposure of the cry generator add up, as the events
-    const int64_t showers = GetCRYShowersUsed() + other.GetCRYShowersUsed();
-    const double exposure = GetCRYExposureTime() + other.GetCRYExposureTime();
-    fGeant4PrimaryGeneratorInfo = other.fGeant4PrimaryGeneratorInfo;
-    fGeant4PrimaryGeneratorInfo.SetCRYExposure(showers, exposure);
-    fGeant4Version = other.fGeant4Version;
-    fGeometryPath = other.fGeometryPath;
-    fGdmlFilename = other.fGdmlFilename;
-    fEnergyRangeStored = other.fEnergyRangeStored;
-    fActiveVolumesMetadata = other.fActiveVolumesMetadata;
-    fActiveVolumes = other.fActiveVolumes;
-    fChance = other.fChance;
-    fMaxStepSize = other.fMaxStepSize;
-    fBiasingVolumes = other.fBiasingVolumes;
-    fBiasingTotalFactor = other.fBiasingTotalFactor;
-    // The counts of the stages add up, as the events, when the stages are the same
-    if (fBiasingStageEvents.size() == other.fBiasingStageEvents.size() &&
-        fBiasingStageParticles.size() == other.fBiasingStageParticles.size()) {
-        for (size_t i = 0; i < fBiasingStageEvents.size(); i++) {
-            fBiasingStageEvents[i] += other.fBiasingStageEvents[i];
-        }
-        for (size_t i = 0; i < fBiasingStageParticles.size(); i++) {
-            fBiasingStageParticles[i] += other.fBiasingStageParticles[i];
-        }
-    } else {
-        fBiasingStageEvents = other.fBiasingStageEvents;
-        fBiasingStageParticles = other.fBiasingStageParticles;
-    }
-    fMaxTargetStepSize = other.fMaxTargetStepSize;
-    fSubEventTimeDelay = other.fSubEventTimeDelay;
-    fFullChain = other.fFullChain;
-    fResetGlobalTime = other.fResetGlobalTime;
-    fResetTimePrecision = other.fResetTimePrecision;
-    fFullChainStopIsotopes = other.fFullChainStopIsotopes;
-    fFullChainStopIsotopesRegistry = other.fFullChainStopIsotopesRegistry;
-    fSensitiveVolumes = other.fSensitiveVolumes;
-    fRemoveUnwantedTracksVolumesToKeep = other.fRemoveUnwantedTracksVolumesToKeep;
-    fKillVolumes = other.fKillVolumes;
-    fKillVolumesRegistry = other.fKillVolumesRegistry;
-    fNEvents += other.fNEvents;  // Cumulative update on events count
-    fNRequestedEntries += other.fNRequestedEntries;
-    fSimulationMaxTimeSeconds = other.fSimulationMaxTimeSeconds;
-    fComputingTime += other.fComputingTime;
-    fSeed = other.fSeed;
-    fSaveAllEvents = other.fSaveAllEvents;
-    fStoreHadronicTargetInfo = other.fStoreHadronicTargetInfo;
-    fActivateAllVolumes = other.fActivateAllVolumes;
-    fRemoveUnwantedTracks = other.fRemoveUnwantedTracks;
-    fStoreTracks = other.fStoreTracks;
-    fRemoveUnwantedTracksKeepZeroEnergyTracks = other.fRemoveUnwantedTracksKeepZeroEnergyTracks;
-    fPrintProgress = other.fPrintProgress;
-    fRegisterEmptyTracks = other.fRegisterEmptyTracks;
-    fMagneticField = other.fMagneticField;
-    fActiveVolumeIndex = other.fActiveVolumeIndex;
 }
 
 void TRestGeant4Metadata::CheckBiasingVolumes() const {
@@ -408,9 +341,6 @@ int TRestGeant4Metadata::GetActiveVolumeID(const std::string& name) const {
     const auto it = fActiveVolumeIndex.find(name);
     return it != fActiveVolumeIndex.end() ? it->second : -1;
 }
-
-/// \brief Checks whether a given volume layout exists inside storage tracking.
-bool TRestGeant4Metadata::isVolumeStored(const std::string& volume) const { return IsActiveVolume(volume); }
 
 /// \brief Registers or updates tracking states on a structural simulation volume.
 void TRestGeant4Metadata::SetActiveVolume(const std::string& name, double chance, double maxStep) {

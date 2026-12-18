@@ -11,7 +11,6 @@
 #include <string>
 #include <vector>
 
-#include "Math/GenVector/VectorUtil.h"
 #include "Math/Vector3D.h"
 
 class TVirtualPad;
@@ -114,7 +113,7 @@ struct TRestHitsData {
 /// operations for subsets of hits. A view covers the hits [fStartIdx, fStartIdx + fNHits) of the
 /// storage (e.g. one track of a track event sharing the storage of all its tracks). Hits are added at the
 /// end of the storage and removed from it, so the methods that add or remove hits (AddHit, AddHits,
-/// RemoveHit, RemoveHits, MergeHits) are only allowed on the last view of the storage (the one ending at
+/// RemoveHit) are only allowed on the last view of the storage (the one ending at
 /// its end, e.g. a single view over the whole storage): on any other view they throw std::logic_error, as
 /// the hits would fall outside the view and the indices of the following views would shift.
 ///
@@ -147,6 +146,16 @@ class TRestHits {
     DistanceView GetDistanceView() const;
     /// \brief Squared distance between hits n and m in the given view
     double GetDistance2(int n, int m, DistanceView view) const;
+    /// \brief True if there are hits and all of them are of the given type
+    bool AreAllOfType(TRestHitsData::REST_HitType type) const;
+    /// \brief Energy-weighted mean of a coordinate 0, 1, 2 (X, Y, Z) over the hits defining it (0 if none)
+    double GetMeanCoordinate(int axis) const;
+    /// \brief Energy-weighted variance of a coordinate 0, 1, 2 (X, Y, Z) over the hits defining it
+    double GetSigma2(int axis) const;
+    /// \brief Number of hits defining the coordinates of `type` (hit type divisible by it).
+    int GetNumberOfHitsByType(TRestHitsData::REST_HitType type) const;
+    /// \brief Total energy of the hits defining the coordinates of `type`.
+    double GetEnergyByType(TRestHitsData::REST_HitType type) const;
 
    public:
     /// \brief Constructs a hit-view over shared data.
@@ -154,43 +163,6 @@ class TRestHits {
     /// \param start First hit index in the storage.
     /// \param n Number of hits in the view.
     TRestHits(TRestHitsData* data, int start = 0, int n = 0) : fData(data), fStartIdx(start), fNHits(n) {}
-
-    /// \brief Translates one hit in 3D.
-    /// \param n Hit index.
-    /// \param x Shift in X.
-    /// \param y Shift in Y.
-    /// \param z Shift in Z.
-    void Translate(int n, double x, double y, double z);
-
-    /// \brief Rotates one hit around a center: by gamma around Z, then beta around Y, then alpha around X.
-    /// \param n Hit index.
-    /// \param alpha Angle around X (rad).
-    /// \param beta Angle around Y (rad).
-    /// \param gamma Angle around Z (rad).
-    /// \param center Center of the rotation.
-    void RotateIn3D(int n, double alpha, double beta, double gamma, ROOT::Math::XYZVector center);
-
-    /// \brief Removes the hits of the view from the storage (the view becomes empty).
-    /// Only on the last view of the storage (std::logic_error otherwise, see the class description).
-    inline void RemoveHits() {
-        if (!fData || fNHits <= 0) {
-            fNHits = 0;
-            return;
-        }
-        CheckIsLastView("RemoveHits");
-
-        auto startIt = fData->x.begin() + fStartIdx;
-        auto endIt = startIt + fNHits;
-
-        fData->x.erase(startIt, endIt);
-        fData->y.erase(fData->y.begin() + fStartIdx, fData->y.begin() + fStartIdx + fNHits);
-        fData->z.erase(fData->z.begin() + fStartIdx, fData->z.begin() + fStartIdx + fNHits);
-        fData->time.erase(fData->time.begin() + fStartIdx, fData->time.begin() + fStartIdx + fNHits);
-        fData->energy.erase(fData->energy.begin() + fStartIdx, fData->energy.begin() + fStartIdx + fNHits);
-        fData->type.erase(fData->type.begin() + fStartIdx, fData->type.begin() + fStartIdx + fNHits);
-
-        fNHits = 0;
-    }
 
     /// \brief Clears the whole storage (all the views) and empties this view.
     inline void ClearHits() {
@@ -222,33 +194,23 @@ class TRestHits {
     /// approximation (O(N)).
     double GetMaximumHitDistance2() const;
 
-    /// \brief Merges hit m into hit n: energy-weighted position and time, summed energy; removes hit m.
-    /// Only on the last view of the storage (std::logic_error otherwise).
-    virtual void MergeHits(int n, int m);
-    /// \brief Swaps two hits.
-    virtual void SwapHits(int i, int j);
     /// \brief Removes one hit from the storage. Only on the last view of the storage (std::logic_error
     /// otherwise, see the class description).
-    virtual void RemoveHit(int n);
+    void RemoveHit(int n);
 
     /// \brief Reorders the hits in-place, by default descending in energy (most energetic hit first, as
-    /// legacy REST SortByEnergy, so that isSortedByEnergy() is true afterwards).
+    /// legacy REST SortByEnergy).
     /// Usage with another order: hits.Sort([&hits](int a, int b) { return hits.GetZ(a) < hits.GetZ(b); });
-    virtual void Sort(std::function<bool(int, int)> compareCondition = nullptr);
+    void Sort(std::function<bool(int, int)> compareCondition = nullptr);
 
-    virtual bool areXY() const;   ///< True if there are hits and all of them are XY.
-    virtual bool areXZ() const;   ///< True if there are hits and all of them are XZ.
-    virtual bool areYZ() const;   ///< True if there are hits and all of them are YZ.
-    virtual bool areXYZ() const;  ///< True if there are hits and all of them are XYZ.
-
-    /// \brief True if any coordinate of the hit is NaN (e.g. an undefined coordinate).
-    bool isNaN(int n) const;
-
-    /// \brief Path length along the hits from the first one to hit n (projected positions, GetPosition).
-    double GetDistanceToNode(int n);
-
-    /// \brief True if the energies are in descending order (the default order of Sort()).
-    bool isSortedByEnergy() const;
+    /// \brief True if there are hits and all of them are XY.
+    bool areXY() const { return AreAllOfType(TRestHitsData::XY); }
+    /// \brief True if there are hits and all of them are XZ.
+    bool areXZ() const { return AreAllOfType(TRestHitsData::XZ); }
+    /// \brief True if there are hits and all of them are YZ.
+    bool areYZ() const { return AreAllOfType(TRestHitsData::YZ); }
+    /// \brief True if there are hits and all of them are XYZ.
+    bool areXYZ() const { return AreAllOfType(TRestHitsData::XYZ); }
 
     /// \brief Returns number of hits in current view.
     inline size_t GetNumberOfHits() const { return (size_t)fNHits; }
@@ -268,36 +230,33 @@ class TRestHits {
 
     /// \brief Position of a hit; for XY, XZ and YZ hits the undefined coordinate is 0.
     ROOT::Math::XYZVector GetPosition(int n) const;
-    /// \brief Vector from hit j to hit i (GetPosition(i) - GetPosition(j)).
-    inline ROOT::Math::XYZVector GetVector(int i, int j) { return GetPosition(i) - GetPosition(j); }
 
-    /// \brief Number of hits defining the coordinates of `type` (hit type divisible by it).
-    int GetNumberOfHitsByType(const TRestHitsData::REST_HitType type) const;
     /// \brief Number of hits defining X.
     inline int GetNumberOfHitsX() const { return GetNumberOfHitsByType(TRestHitsData::REST_HitType::X); }
     /// \brief Number of hits defining Y.
     inline int GetNumberOfHitsY() const { return GetNumberOfHitsByType(TRestHitsData::REST_HitType::Y); }
 
-    double GetMeanPositionX() const;  ///< Energy-weighted mean X of the hits defining X (0 if none).
-    double GetMeanPositionY() const;  ///< Energy-weighted mean Y of the hits defining Y (0 if none).
-    double GetMeanPositionZ() const;  ///< Energy-weighted mean Z of the hits defining Z (0 if none).
+    /// \brief Energy-weighted mean X of the hits defining X (0 if none).
+    double GetMeanPositionX() const { return GetMeanCoordinate(0); }
+    /// \brief Energy-weighted mean Y of the hits defining Y (0 if none).
+    double GetMeanPositionY() const { return GetMeanCoordinate(1); }
+    /// \brief Energy-weighted mean Z of the hits defining Z (0 if none).
+    double GetMeanPositionZ() const { return GetMeanCoordinate(2); }
     /// \brief Energy-weighted mean position (GetMeanPositionX/Y/Z).
     inline ROOT::Math::XYZVector GetMeanPosition() const {
         return {GetMeanPositionX(), GetMeanPositionY(), GetMeanPositionZ()};
     };
 
-    double GetSigmaXY2() const;  ///< GetSigmaX2() + GetSigmaY2().
-    double GetSigmaX2() const;   ///< Energy-weighted variance of X (hits defining X).
-    double GetSigmaY2() const;   ///< Energy-weighted variance of Y (hits defining Y).
+    double GetSigmaXY2() const { return GetSigmaX2() + GetSigmaY2(); }  ///< GetSigmaX2() + GetSigmaY2().
+    double GetSigmaX2() const { return GetSigma2(0); }  ///< Energy-weighted variance of X (hits defining X).
+    double GetSigmaY2() const { return GetSigma2(1); }  ///< Energy-weighted variance of Y (hits defining Y).
     inline double GetSigmaX() const { return std::sqrt(GetSigmaX2()); }  ///< Standard deviation of X.
     inline double GetSigmaY() const { return std::sqrt(GetSigmaY2()); }  ///< Standard deviation of Y.
     inline double GetSigmaZ() const { return std::sqrt(GetSigmaZ2()); }  ///< Standard deviation of Z.
-    double GetSigmaZ2() const;  ///< Energy-weighted variance of Z (hits defining Z).
-    double GetSkewXY() const;   ///< Energy-weighted skewness in XY (0 without energy or spread).
-    double GetSkewZ() const;    ///< Energy-weighted skewness in Z (0 without energy or spread).
+    double GetSigmaZ2() const { return GetSigma2(2); }  ///< Energy-weighted variance of Z (hits defining Z).
+    double GetSkewXY() const;  ///< Energy-weighted skewness in XY (0 without energy or spread).
+    double GetSkewZ() const;   ///< Energy-weighted skewness in Z (0 without energy or spread).
 
-    /// \brief Total energy of the hits defining the coordinates of `type`.
-    double GetEnergyByType(const TRestHitsData::REST_HitType type) const;
     /// \brief Energy of the hits defining X.
     double GetEnergyX() const { return GetEnergyByType(TRestHitsData::REST_HitType::X); }
     /// \brief Energy of the hits defining Y.
@@ -308,29 +267,16 @@ class TRestHits {
     double GetMeanHitEnergy() const;     ///< Mean hit energy (0 without hits).
 
     double GetTotalEnergy() const;  ///< Sum of the hit energies.
-    /// \brief Squared distance between two hits (in their plane if all the hits are XY, XZ or YZ).
+    /// \brief Squared distance between two hits (in their plane if all the hits are XY, XZ or YZ). The
+    /// plane is found at each call (O(N)): GetTotalDistance and GetMaximumHitDistance find it once.
     double GetDistance2(int n, int m) const;
     /// \brief Distance between two hits (see GetDistance2).
     inline double GetDistance(int N, int M) const { return std::sqrt(GetDistance2(N, M)); }
     /// \brief Sum of the distances between consecutive hits.
     double GetTotalDistance() const;
-    /// \brief Sum of the distances between consecutive hits from hit n to hit m (clamped to the view).
-    double GetHitsPathLength(int n = 0, int m = 0) const;
-
-    /// \brief Index of the hit closest to a position (GetPosition), 0 without hits.
-    int GetClosestHit(ROOT::Math::XYZVector position);
-
-    /// \brief Longitudinal and transversal components of `position` relative to hit m, along the segment
-    /// from hit m to hit n.
-    /// \return Pair (longitudinal, transversal).
-    std::pair<double, double> GetProjection(int n, int m, ROOT::Math::XYZVector position);
-
-    /// \brief Distance from `position` to the line through p0 with the given direction.
-    double GetTransversalProjection(ROOT::Math::XYZVector p0, ROOT::Math::XYZVector direction,
-                                    ROOT::Math::XYZVector position) const;
 
     /// \brief Prints position, energy and time of the first nHits hits (-1: all).
-    virtual void PrintHits(int nHits = -1) const;
+    void PrintHits(int nHits = -1) const;
 
     /// \brief Hit positions and energies, the input of the TRestHitsAnalysis functions. The coordinates a
     /// hit does not define (by type, NaN in the position) are 0, so the distances between hits of the same
@@ -382,8 +328,7 @@ class TRestHits {
     void DrawHistograms(TVirtualPad* pad, const std::string& histOption = "", double pitch = 0,
                         bool markers3D = false) const;
 
-    TRestHits() = default;           ///< Empty view without storage.
-    virtual ~TRestHits() = default;  ///< Destructor (the storage is not owned).
+    TRestHits() = default;  ///< Empty view without storage (the storage is never owned).
 };
 
 #endif

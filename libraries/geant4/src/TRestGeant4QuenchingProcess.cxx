@@ -153,7 +153,6 @@ void TRestGeant4QuenchingProcess::LoadConfig() {
         if (userVolume.fBirksConstant == 0) userVolume.fBirksConstant = fBirksConstant;
         if (userVolume.fBirksFallbackStepLength == 0)
             userVolume.fBirksFallbackStepLength = fBirksFallbackStepLength;
-        // userVolume.UpdateYAML();
     }
 
     // Sync resolved parameters to the node
@@ -256,8 +255,6 @@ bool TRestGeant4QuenchingProcess::ProcessEvent(const TRestEvent& input, TRestEve
     g4Event->SetGeant4Metadata(fGeant4Metadata);
 
     fObs.clear();
-    fObs.sensitiveVolumeEnergyBefore = 0.0;
-    fObs.sensitiveVolumeEnergyAfter = 0.0;
 
     for (const int id : fSensitiveVolumeIDs) {
         fObs.sensitiveVolumeEnergyBefore += g4Event->GetEnergyInVolume(id);
@@ -273,8 +270,6 @@ bool TRestGeant4QuenchingProcess::ProcessEvent(const TRestEvent& input, TRestEve
     eventData.crossProcessIDs.clear();
     eventData.crossDepositedEnergies.clear();
     g4Event->RebuildCrossIndex();
-
-    g4Event->ClearCache();
 
     // The hits of each track in the flat arrays of the event (one lookup of the volume ID per hit)
     auto& hits = eventData.hitsStorage;
@@ -331,7 +326,6 @@ bool TRestGeant4QuenchingProcess::ProcessEvent(const TRestEvent& input, TRestEve
         eventData.trackDepositedEnergy[trackIndex] = trackNewDepositedEnergy;
     }
 
-    g4Event->ClearCache();
     g4Event->RefreshViews();
 
     for (const int id : fSensitiveVolumeIDs) {

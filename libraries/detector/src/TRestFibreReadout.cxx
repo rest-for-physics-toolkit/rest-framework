@@ -291,7 +291,7 @@ void TRestFibreReadout::BuildGeometry() {
 
     // Decoding: the file if given (not empty nor the default of TRestDetectorReadout), otherwise DAQ ID =
     // physical ID
-    if (!fDecodingFile.empty() && fDecodingFile != "default_decoding.dec") {
+    if (!fDecodingFile.empty() && fDecodingFile != kDefaultDecodingFile) {
         if (!LoadDecoding(fDecodingFile)) {
             throw std::runtime_error("TRestFibreReadout::BuildGeometry - cannot load the decoding file '" +
                                      fDecodingFile + "' (not found or without channels)");

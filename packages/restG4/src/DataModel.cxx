@@ -14,16 +14,6 @@ static thread_local double globalTimeOffset = 0;
 
 using namespace std;
 
-TRestGeant4Event::TRestGeant4Event(const G4Event* event) : TRestGeant4Event() {
-    SetID(event->GetEventID());
-    SetOK(true);
-
-    time_t system_time = time(nullptr);
-    SetTime((double)system_time);
-
-    UpdatePrimaryData(event);
-}
-
 void TRestGeant4Event::UpdatePrimaryData(const G4Event* event) {
     if (!event) return;
 
@@ -347,10 +337,6 @@ void TRestGeant4Event::InsertStep(const G4Step* step) {
 
     outputManager->AddEnergyToVolumeForParticleForProcess(energy, volumeID, particleID, processID);
 }
-
-bool OutputManager::IsValidTrack(const G4Track*) const { return true; }
-
-bool OutputManager::IsValidStep(const G4Step*) const { return true; }
 
 int TRestGeant4PhysicsInfo::GetProcessIDFromGeant4Process(const G4VProcess* process) {
     if (!process) return 0;

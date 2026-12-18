@@ -297,16 +297,9 @@ class TRestTrackEvent : public TRestEvent {
         return std::sqrt(GetSigmaX(n, hit) * GetSigmaX(n, hit) + GetSigmaY(n, hit) * GetSigmaY(n, hit) +
                          GetSigmaZ(n, hit) * GetSigmaZ(n, hit));
     }
-    /// \brief sqrt(sigmaX² + sigmaY²) of the hit `hit` of track `n`.
-    inline double GetXYSize(int n, int hit) const {
-        return std::sqrt(GetSigmaX(n, hit) * GetSigmaX(n, hit) + GetSigmaY(n, hit) * GetSigmaY(n, hit));
-    }
-
     /// \brief Number of hits of all the tracks.
     int GetTotalHits() const;
 
-    /// \brief Swaps the hits `i` and `j` (indices inside the track) of track `n`.
-    void SwapTrackHits(int n, int i, int j);
     /// \brief Sorts the hits of track `n`.
     /// \param compareCondition Comparison of two hit indices inside the track (true if the first goes
     /// before); by default, increasing Z.
@@ -316,27 +309,6 @@ class TRestTrackEvent : public TRestEvent {
     /// \brief Merges the hit `j` of track `n` into the hit `i`: energy weighted mean of position, time and
     /// sigmas, summed energy; then the hit `j` is removed (also if both energies sum 0, without merging).
     void MergeTrackHits(int n, int i, int j);
-
-    /// \brief Relative Z position of the half energy integral of the most energetic XZ and YZ tracks
-    /// together (legacy, strip readouts), to tell upwards from downwards tracks: (Zfirst - Zhalf) /
-    /// (Zfirst - Zlast) with the hits sorted by Z, 0 for no Z extent.
-    /// \return -1 if there is no XZ or no YZ track.
-    double GetMaxTrackRelativeZ();
-    /// \brief Origin and end of the most energetic XZ and YZ tracks together (legacy, strip readouts): X
-    /// from the XZ track, Y from the YZ track and Z the mean of both, each from TRestTrack::GetBoundaries.
-    /// `orig` and `end` are not modified if there is no XZ or no YZ track.
-    void GetMaxTrackBoundaries(XYZVector& orig, XYZVector& end);
-
-    /// \brief Reduces the hits of track `trackIndex` into `nodes` clusters using k-means. The clustered
-    /// track is added to `output` (the event of the next stage), with this track as parent.
-    /// The initial nodes are equally spaced along the hits order; the new track ID is the number of tracks of
-    /// `output` + 1, and the nodes get the hit type of the first hit and no time.
-    /// \param maxIt Maximum k-means iterations.
-    /// \param fixBoundaries If true, the first and last nodes stay at their initial positions (the first
-    /// and last hits), with no energy.
-    /// \return Index of the clustered track in `output`, or -1 (nodes < 2, no hits or no result).
-    int KMeansClustering(int trackIndex, int nodes, TRestTrackEvent& output, int maxIt = 100,
-                         bool fixBoundaries = false) const;
 
     /// \brief Prints the index, ID and parent ID of each track.
     void PrintOnlyTracks() const;

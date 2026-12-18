@@ -103,8 +103,6 @@ class TRestBrowser {
     /// \throws std::runtime_error if there is no graphical interface.
     /// \param opt TBrowser option string.
     void Initialize(const std::string& opt = "FI");
-    /// \brief Not implemented (only prints its name).
-    static void InitFromConfigFile();
     /// \brief Opens a REST file (replacing the previous one), fills the event types and shows the first
     /// entry. A browser created without file gets the control panels (Initialize) first.
     /// \param filename File name or URL.
@@ -128,10 +126,12 @@ class TRestBrowser {
     void LoadFileAction();     ///< Opens a file chosen in a file dialog.
     static void ExitAction();  ///< Exits the application.
 
-    void RowValueChangedAction(long val);  ///< Loads the entry of the entry box.
-    void IdValueChangedAction(long val);   ///< Loads the event of the ID and subID boxes.
-    void NextEventAction();                ///< Next entry (passing the selection, if any).
-    void PreviousEventAction();            ///< Previous entry (passing the selection, if any).
+    /// \brief Loads the entry of the entry box (the argument of the ValueSet signal is not used).
+    void RowValueChangedAction(long val);
+    /// \brief Loads the event of the ID and subID boxes (the argument of the ValueSet signal is not used).
+    void IdValueChangedAction(long val);
+    void NextEventAction();      ///< Next entry (passing the selection, if any).
+    void PreviousEventAction();  ///< Previous entry (passing the selection, if any).
 
     void EventTypeChangedAction(int id);  ///< Selects the event type of the combo box.
 

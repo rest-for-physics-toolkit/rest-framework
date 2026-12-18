@@ -157,10 +157,9 @@ void TRestMicromegasReadout::BuildGeometry() {
 
     double pixelSize = pitch / std::sqrt(2.0);
 
+    // The pixels are squares turned 45 degrees (a square is the same turned 180 degrees more)
     TGeoRotation* rot45 = new TGeoRotation("rot45");
     rot45->RotateZ(45.0);
-    TGeoRotation* rotMinus135 = new TGeoRotation("rotMinus135");
-    rotMinus135->RotateZ(-135.0);
 
     TGeoMedium* copperMedium = fGeoManager->GetMedium("copper_medium");
     if (!copperMedium) {
@@ -225,9 +224,8 @@ void TRestMicromegasReadout::BuildGeometry() {
     // The positions are the nominal ones of GetPositionFromChannel (those of the DAQ).
     // X channel nCh (physical ID nChannels + nCh): column of pixels at x = nCh * pitch - pitch / 4
     for (int nCh = 0; nCh < nChannels; ++nCh) {
-        TGeoRotation* rot = nCh == 0 ? rotMinus135 : rot45;
         for (int nPix = 0; nPix < nChannels; ++nPix) {
-            addPixel(nCh * pitch - pitch / 4.0, (0.5 + nPix) * pitch, rot, nChannels + nCh, true);
+            addPixel(nCh * pitch - pitch / 4.0, (0.5 + nPix) * pitch, rot45, nChannels + nCh, true);
         }
     }
 
@@ -343,12 +341,12 @@ ROOT::Math::XYZVector TRestMicromegasReadout::GetPositionFromChannel(int daqID) 
 
     if (isChannelX) {
         int nCh = targetPhysicalID - fReadoutParams.fNChannels;
-        double localY_fixed = nCh * fReadoutParams.fPitch - fReadoutParams.fPitch / 4.0;
-        posX = localY_fixed + offsetX + fReadoutParams.fPositionRelative[axisX];
+        const double localX = nCh * fReadoutParams.fPitch - fReadoutParams.fPitch / 4.0;
+        posX = localX + offsetX + fReadoutParams.fPositionRelative[axisX];
     } else {
         int nCh = targetPhysicalID;
-        double localX_fixed = (1.0 + nCh) * fReadoutParams.fPitch;
-        posY = localX_fixed + offsetY + fReadoutParams.fPositionRelative[axisY];
+        const double localY = (1.0 + nCh) * fReadoutParams.fPitch;
+        posY = localY + offsetY + fReadoutParams.fPositionRelative[axisY];
     }
 
     // Global axes: the strip coordinate on its axis, the others NaN

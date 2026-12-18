@@ -27,31 +27,6 @@ int TRestDetectorSignal::GetTimeIndex(double t) const {
     return -1;
 }
 
-void TRestDetectorSignal::AddPoint(double time, double amplitude) {
-    int start = fData->offsets[fSignalIdx];
-    int nPoints = GetNPoints();
-    int insertPos = start + nPoints;
-
-    fData->allSignalsTime.insert(fData->allSignalsTime.begin() + insertPos, time);
-    fData->allSignalsCharge.insert(fData->allSignalsCharge.begin() + insertPos, amplitude);
-
-    for (size_t i = fSignalIdx + 1; i < fData->offsets.size(); ++i) {
-        fData->offsets[i] += 1;
-    }
-}
-
-void TRestDetectorSignal::IncreaseAmplitude(double time, double amplitude) {
-    int localIndex = GetTimeIndex(time);
-
-    if (localIndex >= 0) {
-        int globalIdx = fData->offsets[fSignalIdx] + localIndex;
-        fData->allSignalsTime[globalIdx] = time;
-        fData->allSignalsCharge[globalIdx] += amplitude;
-    } else {
-        AddPoint(time, amplitude);
-    }
-}
-
 void TRestDetectorSignal::Sort() {
     int start = fData->offsets[fSignalIdx];
     int nPoints = GetNPoints();

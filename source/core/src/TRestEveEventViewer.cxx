@@ -39,9 +39,6 @@
 #include "TRestLogManager.h"
 #include "TRestTools.h"
 
-using namespace std;
-using namespace TRestTools;
-
 TRestEveEventViewer::TRestEveEventViewer() {
     Initialize();
     fEnergyDeposits = new TEvePointSet();
@@ -167,7 +164,7 @@ void TRestEveEventViewer::SetMaxVolumeCopies(size_t maxCopies) {
 }
 
 void TRestEveEventViewer::DeleteCurrentEvent() {
-    cout << "Removing event" << endl;
+    std::cout << "Removing event" << std::endl;
     delete fEnergyDeposits;
     fEnergyDeposits = new TEvePointSet();
     fEnergyDeposits->SetElementName("Energy deposits");

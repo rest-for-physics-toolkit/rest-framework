@@ -246,10 +246,8 @@ void PhysicsList::ConstructProcess() {
         fEmPhysicsList->ConstructProcess();
         fEmConfig.AddModels();
 
+        // Each option set once (pixe and auger true also switch fluo on in Geant4)
         G4UImanager* UI = G4UImanager::GetUIpointer();
-        UI->ApplyCommand("/process/em/fluo true");
-        UI->ApplyCommand("/process/em/auger true");
-        UI->ApplyCommand("/process/em/pixe true");
 
         bool boolEmOptionPixe = TRestTools::StringToBool(
             fRestPhysicsLists->GetPhysicsListOptionValue(fEmPhysicsListName.c_str(), "pixe", "false"));

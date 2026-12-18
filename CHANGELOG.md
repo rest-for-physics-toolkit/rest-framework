@@ -7,6 +7,19 @@ requests.
 
 ## Unreleased
 
+- Unused legacy API removed (not used by the framework, its examples nor the projects): `TRestHits`
+  `Translate`, `RotateIn3D`, `MergeHits`, `SwapHits`, `RemoveHits` (`ClearHits` for a single view), `isNaN`,
+  `GetVector`, `GetHitsPathLength`, `GetDistanceToNode`, `isSortedByEnergy`, `GetClosestHit`,
+  `GetProjection`, `GetTransversalProjection` (and its methods are no longer virtual); `TRestTrackEvent`
+  `SwapTrackHits`, `GetMaxTrackRelativeZ`, `GetMaxTrackBoundaries`, `KMeansClustering` (the one of
+  `TRestHitsAnalysis` stays), `GetXYSize`; `TRestGeant4Metadata::Merge` (`REST_MergeRuns` merges the
+  simulations), `GetMaxTargetStepSize`, `isVolumeStored`, `IsSensitiveVolume`; `TRestGeant4GeometryInfo`
+  `GetRotation`, `GetMaterialNameOfLogical`, `IsAssembly` and the alternative path and name lists;
+  `TRestGeant4EventViewer` `AddTrack`, `AddParentTrack`, `NextTrackVertex`, `AddMarker` (replaced by
+  `GetScene`); `TRestDetectorSignal` `AddPoint`, `IncreaseAmplitude`; `TRestDetectorHitsEvent::GetClosestHit`;
+  `TRestEveEventViewer` `SetMinRadius`, `SetMaxRadius`; `TRestBrowser::InitFromConfigFile`; restG4 dead
+  code. An entry of `activeVolumes` with `sensitive: true` no longer overrides the `chance` and `maxStep`
+  that a later entry gives to a volume it also matches (the later entry wins, as without `sensitive`).
 - Faster initialization and dataset processes: the YAML references `${a.b}` read the configuration instead of
   copying it for each reference, and the regular expressions of `${ENV:...}`, `${PARAM:...}` and `${a.b}`
   are built once; `activateAllVolumes` (tens of thousands of fibres in rest-LO) finds the active volumes by

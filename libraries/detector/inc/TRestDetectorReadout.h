@@ -91,8 +91,10 @@ class TRestDetectorReadout : public TRestMetadata {
     }
 
    public:
+    /// Default of fDecodingFile: no decoding file given
+    inline static const std::string kDefaultDecodingFile = "default_decoding.dec";
     /// \brief Default decoding file name used when none is provided by configuration.
-    std::string fDecodingFile = "default_decoding.dec";
+    std::string fDecodingFile = kDefaultDecodingFile;
     /// Additional decodings stored by Export (`decodings`): name and decoding file
     std::map<std::string, std::string> fDecodings;
     /// Geometry path of each channel volume and its physical ID (`volumeToPhysicalIDMap`). Empty: the

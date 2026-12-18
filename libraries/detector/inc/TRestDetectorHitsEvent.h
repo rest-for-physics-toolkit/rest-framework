@@ -61,6 +61,9 @@ class TRestDetectorHitsEvent : public TRestEvent {
     std::vector<int>* fPtrType = nullptr;        //!
     std::vector<int>* fPtrParticleID = nullptr;  //!
 
+    /// \brief Copies the hits of a type into `data` and returns `view` over them (GetXZHits...).
+    TRestHits* CopyHitsOfType(REST_HitType type, TRestHitsData& data, TRestHits& view);
+
    public:
     /// \brief Returns the class name, "TRestDetectorHitsEvent".
     std::string GetClassName() const override { return "TRestDetectorHitsEvent"; }
@@ -225,9 +228,6 @@ class TRestDetectorHitsEvent : public TRestEvent {
     inline double GetEnergyY() const { return fHits.GetEnergyY(); }
     /// \brief Sum of the energies of all the hits.
     inline double GetTotalEnergy() const { return fHits.GetTotalEnergy(); }
-
-    /// \brief Index of the hit closest to a position (TRestHits::GetClosestHit).
-    inline int GetClosestHit(const XYZVector& position) { return fHits.GetClosestHit(position); }
 
     // NOTE: geometry methods (cylinder/prism) pending confirmation/porting.
 

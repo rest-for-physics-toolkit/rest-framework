@@ -596,12 +596,7 @@ void Application::Run(const CommandLineOptions::Options& options) {
     // The time the simulation represents (cosmic and cry generators), kept by the runs processed from it
     run->SetExposureTime(metadata->GetEquivalentExposureTime() / 1e6);
 
-    // run->AddMetadata(fSimulationManager.GetRestMetadata());
-    // run->AddMetadata(fSimulationManager.GetRestPhysicsLists());
-    // run->PrintMetadata();
     g4Manager->SaveMetadata();
-
-    // run->UpdateOutputFile();
     run->CloseFiles();
 
     g4Manager->PrintMetadata();

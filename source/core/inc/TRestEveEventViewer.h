@@ -63,11 +63,6 @@ class TRestEveEventViewer : public TRestEventViewer {
 
     TEvePointSet* fEnergyDeposits;  ///< Points of the energy deposits of the current event.
 
-    char pointName[256];  ///< Buffer for point names of derived viewers.
-
-    double fMinRadius = 0.2;  ///< Minimum marker radius of a hit, for derived viewers.
-    double fMaxRadius = 3.0;  ///< Maximum marker radius of a hit, for derived viewers.
-
     /// Logical volumes placed more times than this are not drawn (0 for no limit), see SetMaxVolumeCopies
     size_t fMaxVolumeCopies = 1000;
 
@@ -116,11 +111,6 @@ class TRestEveEventViewer : public TRestEventViewer {
     void SetMaxVolumeCopies(size_t maxCopies);
     /// \brief Limit of placements of a drawn logical volume (0 for no limit).
     size_t GetMaxVolumeCopies() const { return fMaxVolumeCopies; }
-
-    /// \brief Sets the minimum marker radius.
-    void SetMinRadius(double rmin) { fMinRadius = rmin; }
-    /// \brief Sets the maximum marker radius.
-    void SetMaxRadius(double rmax) { fMaxRadius = rmax; }
 
     /// \brief Constructor: creates the Eve windows (Initialize).
     TRestEveEventViewer();

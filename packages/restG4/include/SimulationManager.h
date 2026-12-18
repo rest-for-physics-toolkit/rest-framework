@@ -277,8 +277,6 @@ class OutputManager {
     /// \brief Whether the event is stored: not empty and, unless saveAllEvents, with an energy in the
     /// sensitive volumes above 0 and inside the energy range stored of the metadata
     bool IsValidEvent() const;
-    bool IsValidTrack(const G4Track*) const;  // TODO
-    bool IsValidStep(const G4Step*) const;    // TODO
 
     /// \brief Inserts a new track in the event
     void RecordTrack(const G4Track*);

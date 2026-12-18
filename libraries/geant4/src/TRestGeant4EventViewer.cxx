@@ -1,6 +1,5 @@
 #include "TRestGeant4EventViewer.h"
 
-#include <TEveLine.h>
 #include <TEveManager.h>
 #include <TEvePointSet.h>
 #include <TEveStraightLineSet.h>
@@ -25,25 +24,12 @@ TRestGeant4EventViewer::~TRestGeant4EventViewer() {
 void TRestGeant4EventViewer::Initialize() {
     // The event is not owned: it is the one given to AddEvent
     fG4Event = nullptr;
-    fHitConnectors.clear();
 }
 
 void TRestGeant4EventViewer::DeleteCurrentEvent() {
     TRestEveEventViewer::DeleteCurrentEvent();
     fG4Event = nullptr;
     fG4Metadata = nullptr;
-
-    fHitConnectors.clear();
-}
-
-TEveLine* TRestGeant4EventViewer::GetHitConnector(int trkID) const {
-    const auto it = fHitConnectors.find(trkID);
-    if (it == fHitConnectors.end()) {
-        RESTWarning << "TRestGeant4EventViewer: no line for the track ID " << trkID
-                    << " (AddTrack or AddParentTrack)" << RESTendl;
-        return nullptr;
-    }
-    return it->second;
 }
 
 namespace {
@@ -268,80 +254,4 @@ void TRestGeant4EventViewer::AddText(const std::string& text, XYZVector at) {
                                   (at.Z() + 15) * fGeomScale);
 
     gEve->AddElement(evText);
-}
-
-void TRestGeant4EventViewer::AddMarker(int trkID, XYZVector at, const std::string& name) {
-    auto* line = GetHitConnector(trkID);
-    if (line == nullptr) return;
-
-    TEvePointSet* marker = new TEvePointSet(1);
-
-    marker->SetName(name.c_str());
-    marker->SetMarkerColor(kMagenta);
-    marker->SetMarkerStyle(3);
-
-    marker->SetPoint(0, at.X() * fGeomScale, at.Y() * fGeomScale, at.Z() * fGeomScale);
-
-    marker->SetMarkerSize(0.4);
-
-    line->AddElement(marker);
-}
-
-void TRestGeant4EventViewer::NextTrackVertex(int trkID, XYZVector to) {
-    auto* line = GetHitConnector(trkID);
-    if (line == nullptr) return;
-    line->SetNextPoint(to.X() * fGeomScale, to.Y() * fGeomScale, to.Z() * fGeomScale);
-}
-
-void TRestGeant4EventViewer::AddTrack(int trkID, int parentID, XYZVector from, const std::string& name) {
-    TEveLine* evLine = new TEveLine();
-
-    evLine->SetName(name.c_str());
-    if (fHitConnectors.count(trkID) > 0) {
-        RESTWarning << "TRestGeant4EventViewer::AddTrack: track ID " << trkID << " added twice" << RESTendl;
-    }
-    fHitConnectors[trkID] = evLine;
-
-    evLine->SetMainColor(kWhite);
-    evLine->SetLineWidth(4);
-
-    if (name.find("gamma") != std::string::npos) evLine->SetMainColor(kGreen);
-
-    if (name.find("e-") != std::string::npos) evLine->SetMainColor(kRed);
-
-    if (name.find("mu-") != std::string::npos) evLine->SetMainColor(kGray);
-
-    if (name.find("alpha") != std::string::npos) evLine->SetMainColor(kYellow);
-
-    if (name.find("neutron") != std::string::npos) evLine->SetMainColor(kBlue);
-
-    evLine->SetNextPoint(from.X() * fGeomScale, from.Y() * fGeomScale, from.Z() * fGeomScale);
-
-    // A primary (parent ID 0) or a track whose parent has no line is drawn at the top level
-    const auto parent = fHitConnectors.find(parentID);
-    if (parentID != 0 && parent != fHitConnectors.end() && parent->second != nullptr) {
-        parent->second->AddElement(evLine);
-        return;
-    }
-    if (parentID != 0) {
-        RESTWarning << "Parent ID: " << parentID << " of track " << trkID << " was not found!" << RESTendl;
-
-        RESTWarning << "This might be solved by enabling registerEmptyTracks in the TRestGeant4Metadata"
-                    << RESTendl;
-    }
-    gEve->AddElement(evLine);
-}
-
-void TRestGeant4EventViewer::AddParentTrack(int trkID, XYZVector from, const std::string& name) {
-    TEveLine* evLine = new TEveLine();
-
-    evLine->SetName(name.c_str());
-    fHitConnectors[trkID] = evLine;
-
-    evLine->SetMainColor(kWhite);
-    evLine->SetLineWidth(4);
-
-    evLine->SetNextPoint(from.X() * fGeomScale, from.Y() * fGeomScale, from.Z() * fGeomScale);
-
-    gEve->AddElement(evLine);
 }

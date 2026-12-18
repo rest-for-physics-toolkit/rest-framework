@@ -5,7 +5,6 @@
 #include <TH1F.h>
 #include <TH2F.h>
 #include <TH3F.h>
-#include <TMath.h>
 #include <TPolyLine3D.h>
 #include <TPolyMarker3D.h>
 #include <TStyle.h>
@@ -20,38 +19,17 @@
 
 using REST_HitType = TRestHitsData::REST_HitType;
 
-bool TRestHits::areXY() const {
-    if (fNHits == 0) return false;
-    for (int i = 0; i < fNHits; ++i) {
-        const auto type = static_cast<TRestHitsData::REST_HitType>(fData->type[GetGlobalIdx(i)]);
-        if (type != TRestHitsData::XY) return false;
-    }
-    return true;
+namespace {
+/// The stored values of a coordinate 0, 1, 2 (X, Y, Z)
+const std::vector<float>& StoredCoordinate(const TRestHitsData& data, int axis) {
+    return axis == 0 ? data.x : axis == 1 ? data.y : data.z;
 }
+}  // namespace
 
-bool TRestHits::areXZ() const {
+bool TRestHits::AreAllOfType(REST_HitType type) const {
     if (fNHits == 0) return false;
     for (int i = 0; i < fNHits; ++i) {
-        const auto type = static_cast<TRestHitsData::REST_HitType>(fData->type[GetGlobalIdx(i)]);
-        if (type != TRestHitsData::XZ) return false;
-    }
-    return true;
-}
-
-bool TRestHits::areYZ() const {
-    if (fNHits == 0) return false;
-    for (int i = 0; i < fNHits; ++i) {
-        const auto type = static_cast<TRestHitsData::REST_HitType>(fData->type[GetGlobalIdx(i)]);
-        if (type != TRestHitsData::YZ) return false;
-    }
-    return true;
-}
-
-bool TRestHits::areXYZ() const {
-    if (fNHits == 0) return false;
-    for (int i = 0; i < fNHits; ++i) {
-        const auto type = static_cast<TRestHitsData::REST_HitType>(fData->type[GetGlobalIdx(i)]);
-        if (type != TRestHitsData::XYZ) return false;
+        if (fData->type[GetGlobalIdx(i)] != type) return false;
     }
     return true;
 }
@@ -79,31 +57,6 @@ void TRestHits::AddHits(const TRestHits& hits) {
     }
 }
 
-bool TRestHits::isNaN(int n) const {
-    int idx = GetGlobalIdx(n);
-    return (TMath::IsNaN(fData->x[idx]) || TMath::IsNaN(fData->y[idx]) || TMath::IsNaN(fData->z[idx]));
-}
-
-void TRestHits::Translate(int n, double x, double y, double z) {
-    int idx = GetGlobalIdx(n);
-    fData->x[idx] += x;
-    fData->y[idx] += y;
-    fData->z[idx] += z;
-}
-
-void TRestHits::RotateIn3D(int n, double alpha, double beta, double gamma, ROOT::Math::XYZVector vMean) {
-    auto vHit = GetPosition(n) - vMean;
-
-    vHit = ROOT::Math::VectorUtil::RotateZ(vHit, gamma);
-    vHit = ROOT::Math::VectorUtil::RotateY(vHit, beta);
-    vHit = ROOT::Math::VectorUtil::RotateX(vHit, alpha);
-
-    int idx = GetGlobalIdx(n);
-    fData->x[idx] = vHit.X() + vMean.X();
-    fData->y[idx] = vHit.Y() + vMean.Y();
-    fData->z[idx] = vHit.Z() + vMean.Z();
-}
-
 double TRestHits::GetMaximumHitEnergy() const {
     if (fNHits == 0) return 0;
     float maxE = fData->energy[fStartIdx];
@@ -129,36 +82,6 @@ double TRestHits::GetTotalEnergy() const {
 }
 
 double TRestHits::GetMeanHitEnergy() const { return fNHits > 0 ? GetTotalEnergy() / fNHits : 0; }
-
-void TRestHits::MergeHits(int n, int m) {
-    CheckIsLastView("MergeHits");  // before modifying hit n (RemoveHit checks it again)
-    int idxN = GetGlobalIdx(n);
-    int idxM = GetGlobalIdx(m);
-
-    double enN = fData->energy[idxN];
-    double enM = fData->energy[idxM];
-    double totalEnergy = enN + enM;
-
-    if (totalEnergy > 0) {
-        fData->x[idxN] = (fData->x[idxN] * enN + fData->x[idxM] * enM) / totalEnergy;
-        fData->y[idxN] = (fData->y[idxN] * enN + fData->y[idxM] * enM) / totalEnergy;
-        fData->z[idxN] = (fData->z[idxN] * enN + fData->z[idxM] * enM) / totalEnergy;
-        fData->time[idxN] = (fData->time[idxN] * enN + fData->time[idxM] * enM) / totalEnergy;
-        fData->energy[idxN] = (float)totalEnergy;
-    }
-    RemoveHit(m);
-}
-
-void TRestHits::SwapHits(int i, int j) {
-    int idxI = GetGlobalIdx(i);
-    int idxJ = GetGlobalIdx(j);
-    std::swap(fData->x[idxI], fData->x[idxJ]);
-    std::swap(fData->y[idxI], fData->y[idxJ]);
-    std::swap(fData->z[idxI], fData->z[idxJ]);
-    std::swap(fData->energy[idxI], fData->energy[idxJ]);
-    std::swap(fData->time[idxI], fData->time[idxJ]);
-    std::swap(fData->type[idxI], fData->type[idxJ]);
-}
 
 void TRestHits::RemoveHit(int n) {
     CheckIsLastView("RemoveHit");
@@ -212,39 +135,13 @@ double TRestHits::GetEnergyByType(const REST_HitType type) const {
     return totalEnergy;
 }
 
-double TRestHits::GetMeanPositionX() const {
+double TRestHits::GetMeanCoordinate(int axis) const {
+    const auto& coordinate = StoredCoordinate(*fData, axis);
     double mean = 0, totalEnergy = 0;
     for (int i = 0; i < fNHits; ++i) {
         int idx = GetGlobalIdx(i);
-        const auto type = static_cast<TRestHitsData::REST_HitType>(fData->type[idx]);
-        if (type % TRestHitsData::X == 0) {
-            mean += fData->x[idx] * fData->energy[idx];
-            totalEnergy += fData->energy[idx];
-        }
-    }
-    return totalEnergy > 0 ? mean / totalEnergy : 0;
-}
-
-double TRestHits::GetMeanPositionY() const {
-    double mean = 0, totalEnergy = 0;
-    for (int i = 0; i < fNHits; ++i) {
-        int idx = GetGlobalIdx(i);
-        const auto type = static_cast<TRestHitsData::REST_HitType>(fData->type[idx]);
-        if (type % TRestHitsData::Y == 0) {
-            mean += fData->y[idx] * fData->energy[idx];
-            totalEnergy += fData->energy[idx];
-        }
-    }
-    return totalEnergy > 0 ? mean / totalEnergy : 0;
-}
-
-double TRestHits::GetMeanPositionZ() const {
-    double mean = 0, totalEnergy = 0;
-    for (int i = 0; i < fNHits; ++i) {
-        int idx = GetGlobalIdx(i);
-        const auto type = static_cast<TRestHitsData::REST_HitType>(fData->type[idx]);
-        if (type % TRestHitsData::Z == 0) {
-            mean += fData->z[idx] * fData->energy[idx];
+        if (TRestHitsData::IsDefined(fData->type[idx], axis)) {
+            mean += coordinate[idx] * fData->energy[idx];
             totalEnergy += fData->energy[idx];
         }
     }
@@ -253,46 +150,19 @@ double TRestHits::GetMeanPositionZ() const {
 
 // --- Sigma / skewness ---
 
-double TRestHits::GetSigmaX2() const {
-    const double meanX = GetMeanPositionX();
+double TRestHits::GetSigma2(int axis) const {
+    const auto& coordinate = StoredCoordinate(*fData, axis);
+    const double mean = GetMeanCoordinate(axis);
     double sigma2 = 0, totalEnergy = 0;
     for (int i = 0; i < fNHits; ++i) {
         int idx = GetGlobalIdx(i);
-        if (fData->type[idx] % TRestHitsData::X == 0) {
-            sigma2 += fData->energy[idx] * (meanX - fData->x[idx]) * (meanX - fData->x[idx]);
+        if (TRestHitsData::IsDefined(fData->type[idx], axis)) {
+            sigma2 += fData->energy[idx] * (mean - coordinate[idx]) * (mean - coordinate[idx]);
             totalEnergy += fData->energy[idx];
         }
     }
     return totalEnergy > 0 ? sigma2 / totalEnergy : 0;
 }
-
-double TRestHits::GetSigmaY2() const {
-    const double meanY = GetMeanPositionY();
-    double sigma2 = 0, totalEnergy = 0;
-    for (int i = 0; i < fNHits; ++i) {
-        int idx = GetGlobalIdx(i);
-        if (fData->type[idx] % TRestHitsData::Y == 0) {
-            sigma2 += fData->energy[idx] * (meanY - fData->y[idx]) * (meanY - fData->y[idx]);
-            totalEnergy += fData->energy[idx];
-        }
-    }
-    return totalEnergy > 0 ? sigma2 / totalEnergy : 0;
-}
-
-double TRestHits::GetSigmaZ2() const {
-    const double meanZ = GetMeanPositionZ();
-    double sigma2 = 0, totalEnergy = 0;
-    for (int i = 0; i < fNHits; ++i) {
-        int idx = GetGlobalIdx(i);
-        if (fData->type[idx] % TRestHitsData::Z == 0) {
-            sigma2 += fData->energy[idx] * (meanZ - fData->z[idx]) * (meanZ - fData->z[idx]);
-            totalEnergy += fData->energy[idx];
-        }
-    }
-    return totalEnergy > 0 ? sigma2 / totalEnergy : 0;
-}
-
-double TRestHits::GetSigmaXY2() const { return GetSigmaX2() + GetSigmaY2(); }
 
 double TRestHits::GetSkewXY() const {
     const double totalEnergy = GetTotalEnergy();
@@ -361,24 +231,6 @@ double TRestHits::GetTotalDistance() const {
     return distance;
 }
 
-double TRestHits::GetHitsPathLength(int n, int m) const {
-    if (n < 0) n = 0;
-    if (m > fNHits - 1) m = fNHits - 1;
-
-    const DistanceView view = GetDistanceView();
-    double distance = 0;
-    for (int i = n; i < m; ++i) distance += std::sqrt(GetDistance2(i, i + 1, view));
-    return distance;
-}
-
-double TRestHits::GetDistanceToNode(int n) {
-    if (n > fNHits - 1) n = fNHits - 1;
-
-    double distance = 0;
-    for (int hit = 0; hit < n; ++hit) distance += GetVector(hit + 1, hit).R();
-    return distance;
-}
-
 double TRestHits::GetMaximumHitDistance2() const {
     if (fNHits < 2) return 0;
 
@@ -427,54 +279,6 @@ int TRestHits::GetMostEnergeticHitInRange(int n, int m) const {
         }
     }
     return hit;
-}
-
-int TRestHits::GetClosestHit(ROOT::Math::XYZVector position) {
-    int closestHit = 0;
-    double minDistance = 1.e30;
-    for (int n = 0; n < fNHits; ++n) {
-        double distance = (position - GetPosition(n)).Mag2();
-        if (distance < minDistance) {
-            closestHit = n;
-            minDistance = distance;
-        }
-    }
-    return closestHit;
-}
-
-std::pair<double, double> TRestHits::GetProjection(int n, int m, ROOT::Math::XYZVector position) {
-    auto nodesSegment = GetVector(n, m);
-    auto origin = position - GetPosition(m);
-
-    if (origin.Mag2() == 0) return {0, 0};
-
-    double segmentMag = std::sqrt(nodesSegment.Mag2());
-    double longitudinal = (segmentMag > 0) ? (nodesSegment.Dot(origin) / segmentMag) : 0;
-
-    if (origin == nodesSegment) return {longitudinal, 0};
-
-    double transversal = std::sqrt(origin.Mag2() - longitudinal * longitudinal);
-    return {longitudinal, transversal};
-}
-
-double TRestHits::GetTransversalProjection(ROOT::Math::XYZVector p0, ROOT::Math::XYZVector direction,
-                                           ROOT::Math::XYZVector position) const {
-    auto oX = position - p0;
-    if (oX.Mag2() == 0) return 0;
-
-    double dirMag = std::sqrt(direction.Mag2());
-    double longitudinal = (dirMag > 0) ? (direction.Dot(oX) / dirMag) : 0;
-
-    return std::sqrt(oX.Mag2() - longitudinal * longitudinal);
-}
-
-// --- Misc ---
-
-bool TRestHits::isSortedByEnergy() const {
-    for (int i = 0; i + 1 < fNHits; ++i) {
-        if (GetEnergy(i + 1) > GetEnergy(i)) return false;
-    }
-    return true;
 }
 
 void TRestHits::PrintHits(int nHits) const {

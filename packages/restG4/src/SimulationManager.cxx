@@ -537,9 +537,6 @@ void OutputManager::EndOfEventAction(int eventID) {
 }
 
 void OutputManager::RecordTrack(const G4Track* track) {
-    if (!IsValidTrack(track)) {
-        return;
-    }
     if (!fEvent->InsertTrack(track)) {
         return;
     }
@@ -550,12 +547,7 @@ void OutputManager::RecordTrack(const G4Track* track) {
     }
 }
 
-void OutputManager::UpdateTrack(const G4Track* track) {
-    if (!IsValidTrack(track)) {
-        return;
-    }
-    fEvent->UpdateTrack(track);
-}
+void OutputManager::UpdateTrack(const G4Track* track) { fEvent->UpdateTrack(track); }
 
 void OutputManager::RecordStep(const G4Step* step) { fEvent->InsertStep(step); }
 

@@ -36,6 +36,7 @@ int REST_Detector_GenerateGDMLReadout(
     const std::string& decodingName = "veto_decoding", bool checkOverlaps = false) {
     std::cout << "[+] ROOT Macro -> Instantiating TRestGDMLReadout directly..." << std::endl;
 
+    delete gdmlReadout;  // the readout of a previous call
     gdmlReadout = new TRestGDMLReadout(yamlFile, "readout");
     gdmlReadout->PrintMetadata();
 

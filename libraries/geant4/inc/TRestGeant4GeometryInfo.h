@@ -1,14 +1,12 @@
 #ifndef TRESTGEANT4GEOMETRYINFO_H
 #define TRESTGEANT4GEOMETRYINFO_H
 
+#include <Math/Vector3D.h>
+
 #include <map>
 #include <set>
 #include <string>
 #include <vector>
-
-// Modern ROOT vector headers (MathCore GenVector)
-#include <Math/GenVector/Rotation3D.h>
-#include <Math/Vector3D.h>
 
 // ROOT Geometry Manager headers
 class G4VPhysicalVolume;
@@ -68,14 +66,6 @@ class TRestGeant4GeometryInfo {
     /// if not found.
     ROOT::Math::XYZVector GetPosition(const std::string& physicalVolumeName) const;
 
-    /// \brief Gets the rotation matrix in world coordinates of a given physical node (name or path), the
-    /// identity if not found.
-    ROOT::Math::Rotation3D GetRotation(const std::string& physicalVolumeName) const;
-
-    // --- Material Extraction ---
-    /// \brief Material name of a logical volume ("" if not found).
-    std::string GetMaterialNameOfLogical(const std::string& logicalVolumeName) const;
-
     /// \brief The geometry manager (nullptr if not loaded).
     inline TGeoManager* GetGeometry() const { return fGeoManager; }
 
@@ -84,8 +74,6 @@ class TRestGeant4GeometryInfo {
     static std::string GetGeant4NameFiltered(const std::string& g4Name);
 
     // --- Structural Interfaces & ID Maps ---
-    /// \brief True if the top volume of the geometry is an assembly.
-    inline bool IsAssembly() const { return fIsAssembly; }
     /// \brief Separator of the node names in a path ("_" by default).
     inline std::string GetPathSeparator() const { return fPathSeparator; }
     /// \brief Sets the separator of the node names in a path.
@@ -116,15 +104,9 @@ class TRestGeant4GeometryInfo {
     }
 
     // --- Geometric Path and Translation Methods ---
-    /// \brief Converts a Geant4 path into the REST alternative naming convention: the '/' after the first
-    /// one are replaced by the path separator.
-    std::string GetAlternativePathFromGeant4Path(const std::string& g4Path) const;
     /// \brief Converts one Geant4 physical volume name into its alternative REST name (its logical volume
     /// name in restG4; the name itself if unknown).
     std::string GetAlternativeNameFromGeant4PhysicalName(const std::string& g4Name) const;
-    /// \brief Returns all compatible alternative names for one Geant4 physical volume name (the name itself
-    /// if unknown).
-    std::set<std::string> GetAlternativeNamesFromGeant4PhysicalName(const std::string& g4Name) const;
     /// \brief Resolves a REST alternative volume name back to a Geant4 physical name (the name itself if
     /// unknown).
     std::string GetGeant4PhysicalNameFromAlternativeName(const std::string& altName) const;
@@ -134,13 +116,10 @@ class TRestGeant4GeometryInfo {
     /// \brief Returns all physical volume (TGeo node) names available in the loaded geometry, without
     /// duplicates.
     std::vector<std::string> GetAllPhysicalVolumes() const;
-    /// \brief Returns physical volumes translated to alternative REST naming (GetAllPhysicalVolumes if there
-    /// are no alternative names).
-    std::vector<std::string> GetAllAlternativePhysicalVolumes() const;
 
     /// \brief restG4: loads the GDML (if given) and fills the volume maps from the Geant4 world.
     void InitializeOnDetectorConstruction(const std::string& gdmlFilename, const G4VPhysicalVolume* world) {
-        if (/*fGeoManager == nullptr &&*/ !gdmlFilename.empty()) {
+        if (!gdmlFilename.empty()) {
             LoadGeometryFromGdml(gdmlFilename);
         }
         PopulateFromGeant4World(world);

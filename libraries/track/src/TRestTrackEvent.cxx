@@ -206,21 +206,6 @@ int TRestTrackEvent::GetTotalHits() const {
     return totHits;
 }
 
-void TRestTrackEvent::SwapTrackHits(int n, int i, int j) {
-    const int start = GetTrackStartIndex(n);
-    const int gi = start + i, gj = start + j;
-
-    std::swap(fData.hits.x[gi], fData.hits.x[gj]);
-    std::swap(fData.hits.y[gi], fData.hits.y[gj]);
-    std::swap(fData.hits.z[gi], fData.hits.z[gj]);
-    std::swap(fData.hits.time[gi], fData.hits.time[gj]);
-    std::swap(fData.hits.energy[gi], fData.hits.energy[gj]);
-    std::swap(fData.hits.type[gi], fData.hits.type[gj]);
-    std::swap(fData.sigmaX[gi], fData.sigmaX[gj]);
-    std::swap(fData.sigmaY[gi], fData.sigmaY[gj]);
-    std::swap(fData.sigmaZ[gi], fData.sigmaZ[gj]);
-}
-
 void TRestTrackEvent::SortTrackHits(int n, std::function<bool(int, int)> compareCondition) {
     const int start = GetTrackStartIndex(n);
     const int count = fData.trackNHits[n];
@@ -274,103 +259,6 @@ void TRestTrackEvent::MergeTrackHits(int n, int i, int j) {
     }
 
     RemoveTrackHit(n, j);
-}
-
-///////////////////////////////////////////////
-/// \brief Retrieves the relative Z position of the most energetic track's
-/// half-energy integral, to crosscheck if the track is upwards or downwards.
-///
-double TRestTrackEvent::GetMaxTrackRelativeZ() {
-    TRestTrack tckX = GetMaxEnergyTrackInX();
-    TRestTrack tckY = GetMaxEnergyTrackInY();
-
-    if (tckX.GetEvent() == nullptr || tckY.GetEvent() == nullptr) {
-        RESTWarning << "Track is empty, skipping" << RESTendl;
-        return -1;
-    }
-
-    TRestHits hitsX = tckX.GetHits();
-    TRestHits hitsY = tckY.GetHits();
-
-    std::vector<std::pair<double, double>> zEn;
-    double totEn = 0;
-
-    for (unsigned int i = 0; i < hitsX.GetNumberOfHits(); i++) {
-        zEn.emplace_back(hitsX.GetZ(i), hitsX.GetEnergy(i));
-        totEn += hitsX.GetEnergy(i);
-    }
-    for (unsigned int i = 0; i < hitsY.GetNumberOfHits(); i++) {
-        zEn.emplace_back(hitsY.GetZ(i), hitsY.GetEnergy(i));
-        totEn += hitsY.GetEnergy(i);
-    }
-
-    std::sort(zEn.begin(), zEn.end());
-
-    double integ = 0;
-    size_t pos = 0;
-    for (pos = 0; pos < zEn.size(); pos++) {
-        integ += zEn[pos].second;
-        if (integ >= totEn / 2.) break;
-    }
-
-    double length = zEn.front().first - zEn.back().first;
-    double diff = zEn.front().first - zEn[pos].first;
-
-    return length == 0 ? 0 : diff / length;
-}
-
-///////////////////////////////////////////////
-/// \brief Retrieves the origin and end of the track combining the most energetic
-/// XZ and YZ tracks, each one from TRestTrack::GetBoundaries (end on the half
-/// with more energy, TRestHitsAnalysis::GetTrackEnds).
-///
-void TRestTrackEvent::GetMaxTrackBoundaries(XYZVector& orig, XYZVector& end) {
-    TRestTrack tckX = GetMaxEnergyTrackInX();
-    TRestTrack tckY = GetMaxEnergyTrackInY();
-
-    if (tckX.GetEvent() == nullptr || tckY.GetEvent() == nullptr) {
-        RESTWarning << "Track is empty, skipping" << RESTendl;
-        return;
-    }
-
-    XYZVector origX, endX, origY, endY;
-    tckX.GetBoundaries(origX, endX);
-    tckY.GetBoundaries(origY, endY);
-
-    double originZ = (origX.Z() + origY.Z()) / 2.;
-    double endZ = (endX.Z() + endY.Z()) / 2.;
-
-    orig = XYZVector(origX.X(), origY.Y(), originZ);
-    end = XYZVector(endX.X(), endY.Y(), endZ);
-}
-
-///////////////////////////////////////////////
-/// \brief Reduces the hits of a track into `nodes` nodes (TRestHitsAnalysis::KMeansClustering), starting
-/// equally spaced along the hits order, and adds them to `output` as a track whose parent is this one.
-///
-int TRestTrackEvent::KMeansClustering(int trackIndex, int nodes, TRestTrackEvent& output, int maxIt,
-                                      bool fixBoundaries) const {
-    const TRestHits& hits = fTrackHits[trackIndex];
-    const auto points = hits.GetPoints();
-    if (nodes < 2 || points.empty()) return -1;
-
-    std::vector<XYZVector> centroids(nodes);
-    for (int n = 0; n < nodes; n++) centroids[n] = points[(n * (points.size() - 1)) / (nodes - 1)];
-    const auto result =
-        TRestHitsAnalysis::KMeansClustering(points, hits.GetEnergies(), centroids, maxIt, fixBoundaries);
-    if (result.empty()) return -1;
-
-    const REST_HitType type = hits.GetType(0);
-    int newTrackIndex = output.AddTrack(output.GetNumberOfTracks() + 1, GetTrackID(trackIndex));
-    const double nan = std::numeric_limits<double>::quiet_NaN();
-    for (const auto& node : result) {
-        // Undefined coordinates back to NaN, as in the hits (GetPoints sets them to 0)
-        const XYZVector position(TRestHitsData::IsDefined(type, 0) ? node.position.X() : nan,
-                                 TRestHitsData::IsDefined(type, 1) ? node.position.Y() : nan,
-                                 TRestHitsData::IsDefined(type, 2) ? node.position.Z() : nan);
-        output.AddHitToTrack(position, node.energy, 0, type, node.sigma);
-    }
-    return newTrackIndex;
 }
 
 void TRestTrackEvent::PrintOnlyTracks() const {

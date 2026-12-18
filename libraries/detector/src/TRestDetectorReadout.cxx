@@ -661,14 +661,7 @@ bool TRestDetectorReadout::LoadDecoding(const std::string& decFilename) {
 
 /// \brief Converts the current decoding map into text format.
 /// \return Multiline decoding text.
-std::string TRestDetectorReadout::GetDecodingAsString() const {
-    std::stringstream ss;
-    ss << "# daqChannel\tphysicalID\n";
-    for (const auto& [physicalID, daqID] : fPhysicalToDAQMap) {
-        ss << daqID << "\t" << physicalID << "\n";
-    }
-    return ss.str();
-}
+std::string TRestDetectorReadout::GetDecodingAsString() const { return DecodingToString(fPhysicalToDAQMap); }
 
 /// \brief Imports only geometry from an input ROOT file.
 /// \param fIn Input ROOT file.

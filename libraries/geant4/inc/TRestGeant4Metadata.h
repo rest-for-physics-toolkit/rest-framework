@@ -138,9 +138,6 @@ class TRestGeant4ActiveVolumeMetadata : public TRestMetadata {
 /// \author JuanAn García <juanangp@unizar.es>
 class TRestGeant4Metadata : public TRestMetadata {
    public:
-    /// Defines if metadata is the result of a merge of other metadata
-    bool fIsMerge = false;
-
     /// Class used to store and retrieve geometry info
     TRestGeant4GeometryInfo fGeant4GeometryInfo;
 
@@ -192,9 +189,6 @@ class TRestGeant4Metadata : public TRestMetadata {
     /// `biasingStageParticles` (written by restG4): particles stored in stage k when entering biasing volume
     /// k, in its energy range (N values); empty without biasing
     std::vector<int64_t> fBiasingStageParticles;
-
-    /// The maximum target step size, in mm, allowed in Geant4 for the target volume (Obsolete)
-    TRestWithUnits fMaxTargetStepSize = 0.0;  //!
 
     /// A time gap, in us, determining if an energy hit should be considered (and stored) as an independent
     /// event
@@ -284,10 +278,9 @@ class TRestGeant4Metadata : public TRestMetadata {
     virtual ~TRestGeant4Metadata();
 
     // Copy constructor and assignment operator
-    /// \brief Plain copy of all the values (use Merge to add the event counts of combined simulations).
+    /// \brief Plain copy of all the values.
     TRestGeant4Metadata(const TRestGeant4Metadata& metadata);
-    /// \brief Plain assignment of all the values (use Merge to add the event counts of combined
-    /// simulations).
+    /// \brief Plain assignment of all the values.
     TRestGeant4Metadata& operator=(const TRestGeant4Metadata& metadata);
 
     /// Returns the class name used by REST metadata introspection
@@ -317,11 +310,6 @@ class TRestGeant4Metadata : public TRestMetadata {
     void SyncRuntimeMapsFromMetadata();
     /// \brief Copies the ID tables of the geometry and physics information to the stored ones.
     void SyncMetadataMapsFromRuntime();
-    /// \brief Merges another metadata object into this one for combined simulations: the values of `other`
-    /// are copied, but the number of events, of requested entries, the simulation wall time, the cry
-    /// showers and exposure and the counts of the biasing stages (if they have the same stages), which are
-    /// added.
-    void Merge(const TRestGeant4Metadata& other);
 
     // --- Immutable Getters for Internal Structures ---
     inline long GetSeed() const { return fSeed; }  ///< `seed`
@@ -359,7 +347,6 @@ class TRestGeant4Metadata : public TRestMetadata {
     inline bool IsIsotopeFullChainStop(const std::string& isotope) const {
         return fFullChainStopIsotopes.count(isotope) > 0;
     }
-    inline double GetMaxTargetStepSize() const { return fMaxTargetStepSize; }  ///< Obsolete (mm)
     inline double GetSubEventTimeDelay() const { return fSubEventTimeDelay; }  ///< `subEventTimeDelay` (us)
     inline bool GetSaveAllEvents() const { return fSaveAllEvents; }            ///< `saveAllEvents`
     inline bool PrintProgress() const { return fPrintProgress; }               ///< `printProgress`
@@ -459,12 +446,6 @@ class TRestGeant4Metadata : public TRestMetadata {
         }
     }
 
-    /// \brief True if the physical volume is sensitive
-    bool IsSensitiveVolume(const std::string& volumeName) {
-        return std::find(fSensitiveVolumes.begin(), fSensitiveVolumes.end(), volumeName) !=
-               fSensitiveVolumes.end();
-    }
-
     // --- Fast Lookup and Modernized Volume Properties ---
     /// \brief Number of active physical volumes
     inline unsigned int GetNumberOfActiveVolumes() const {
@@ -542,8 +523,6 @@ class TRestGeant4Metadata : public TRestMetadata {
 
     /// \brief Index of an active physical volume in the active volume list (-1 if not active)
     int GetActiveVolumeID(const std::string& name) const;
-    /// \brief True if the volume is active (IsActiveVolume)
-    bool isVolumeStored(const std::string& volume) const;
     /// \brief Adds an active physical volume, or updates its chance and maximum step (mm)
     void SetActiveVolume(const std::string& name, double chance, double maxStep = 0.0);
 
@@ -581,7 +560,6 @@ class TRestGeant4Metadata : public TRestMetadata {
 
     friend class SteppingAction;
     friend class DetectorConstruction;
-    friend class TRestGeant4Hits;
 };
 
 #endif

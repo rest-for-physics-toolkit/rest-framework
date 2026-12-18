@@ -240,7 +240,8 @@ TEST(DetectorHitsEvent, SortAndEventSeed) {
     EXPECT_DOUBLE_EQ(event.GetEnergy(2), 1);
     EXPECT_EQ(event.GetParticleID(0), 13);
     EXPECT_EQ(event.GetParticleID(2), 11);
-    EXPECT_TRUE(event.GetHits()->isSortedByEnergy());
+    for (size_t i = 0; i + 1 < event.GetNumberOfHits(); i++)
+        EXPECT_GE(event.GetEnergy(i), event.GetEnergy(i + 1));
 
     event.Sort([&event](int a, int b) { return event.GetZ(a) < event.GetZ(b); });
     EXPECT_DOUBLE_EQ(event.GetZ(0), 0);
@@ -310,30 +311,22 @@ TEST(DetectorSignalEvent, AddRemoveAndAccess) {
 
 TEST(DetectorSignalEvent, SignalOperations) {
     TRestDetectorSignalEvent event;
-    event.AddSignal(1, {{2, 20}, {0, 10}});
+    event.AddSignal(1, {{2, 20}, {0, 10}, {1, 15}});
     event.AddSignal(2, {{0, 1}, {2, 3}});
 
     auto& first = event.GetSignalByID(1);
-    // A point added to the first signal does not change the second one
-    first.AddPoint(1, 15);
     EXPECT_EQ(first.GetNPoints(), 3);
-    EXPECT_EQ(event.GetSignalByID(2).GetCharge(), (std::vector<double>{1, 3}));
-
     first.Sort();
+    // Sorting the first signal does not change the second one
+    EXPECT_EQ(event.GetSignalByID(2).GetCharge(), (std::vector<double>{1, 3}));
     EXPECT_EQ(first.GetTime(), (std::vector<double>{0, 1, 2}));
     EXPECT_EQ(first.GetCharge(), (std::vector<double>{10, 15, 20}));
     EXPECT_EQ(first.GetTimeIndex(2), 2);
     EXPECT_EQ(first.GetTimeIndex(5), -1);
 
-    first.IncreaseAmplitude(1, 5);  // existing time
-    first.IncreaseAmplitude(3, 4);  // new point
-    EXPECT_EQ(first.GetNPoints(), 4);
-    EXPECT_DOUBLE_EQ(first.GetPoint(1).second, 20);
-    EXPECT_DOUBLE_EQ(first.GetPoint(3).second, 4);
-
     first.MultiplySignalBy(2);
     first.AddOffset(-1);
-    EXPECT_EQ(first.GetCharge(), (std::vector<double>{19, 39, 39, 7}));
+    EXPECT_EQ(first.GetCharge(), (std::vector<double>{19, 29, 39}));
 
     // Addition point by point, only with the same times
     auto& second = event.GetSignalByID(2);

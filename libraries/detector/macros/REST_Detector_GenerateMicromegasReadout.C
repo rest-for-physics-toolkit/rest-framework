@@ -35,6 +35,7 @@ int REST_Detector_GenerateMicromegasReadout(const std::string& yamlFile = "Micro
                                             bool checkOverlaps = false) {
     std::cout << "[+] ROOT Macro -> Instantiating TRestMicromegasReadout directly..." << std::endl;
 
+    delete mmReadout;  // the readout of a previous call
     mmReadout = new TRestMicromegasReadout(yamlFile, "readout");
 
     try {
