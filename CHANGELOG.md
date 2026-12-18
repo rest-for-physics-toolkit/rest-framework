@@ -7,6 +7,17 @@ requests.
 
 ## Unreleased
 
+- `TRestGeant4QuenchingProcess` resolves its volumes to volume IDs at initialization, as
+  `TRestGeant4AnalysisProcess`: the volumes inside an assembly (Geant4 name `av_1_impr_1_<logical>_pv_0`)
+  matched by their logical volume are now quenched (they were left unquenched without warning, e.g. the gas
+  and the vetoes of IAXO-D1), and each hit costs one lookup of its volume ID instead of name copies and string
+  maps. The sensitive volumes are found by ID too: inside an assembly the observables
+  `sensitiveVolumeEnergyBefore/After` were 0 and the sensitive energy of the event was set to 0.
+- Faster restG4: the volume of each step (ID, active, kill), the sensitive volumes and the active volumes
+  with `chance` are resolved once per thread instead of name lookups at every step; the particle and process
+  names are inserted the first time a thread sees their ID (two shared locks per step before);
+  `removeUnwantedTracks` and `registerEmptyTracks: false` remove the tracks in one pass
+  (`TRestGeant4Event::KeepTracks`); no regular expression per new track with `fullChain`. Same results.
 - Faster events: `TRestRawSignalChannelSelectionProcess` removes the signals in one pass
   (`TRestRawSignalEvent::RemoveSignalsIf`; it moved the samples and rebuilt the views once per removed signal,
   e.g. keeping the veto of IAXO removes most of them), `TRestDetectorSignalEvent` finds signal IDs with an

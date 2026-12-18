@@ -1,11 +1,12 @@
 #include "TRestGeant4QuenchingProcess.h"
 
+#include <TMath.h>
+
 #include <algorithm>
 #include <cmath>
 
 #include "TRestGeant4Event.h"
 #include "TRestGeant4Metadata.h"
-#include "TRestGeant4Track.h"
 #include "TRestParticles.h"
 #include "TRestRun.h"
 #include "TRestTools.h"
@@ -89,15 +90,14 @@ double LindhardQuenchingFactor(double recoilEnergy, int A, int Z) {
     return Clamp01(k * g / (1 + k * g));
 }
 
-/// Lindhard factor of a track: the one of its initial kinetic energy for a nucleus (A and Z from its PDG
-/// encoding 10LZZZAAAI) or a proton (A = Z = 1), 1 for any other particle
-double TrackLindhardFactor(const TRestGeant4Track& track) {
-    const int particleID = track.GetParticleID();
+/// Lindhard factor of a track: the one of its initial kinetic energy (keV) for a nucleus (A and Z from its
+/// PDG encoding 10LZZZAAAI) or a proton (A = Z = 1), 1 for any other particle
+double TrackLindhardFactor(int particleID, double initialKineticEnergy) {
     if (REST_Particles::IsIon(particleID)) {
-        return LindhardQuenchingFactor(track.GetInitialKineticEnergy(), REST_Particles::GetIonA(particleID),
+        return LindhardQuenchingFactor(initialKineticEnergy, REST_Particles::GetIonA(particleID),
                                        REST_Particles::GetIonZ(particleID));
     }
-    if (particleID == 2212) return LindhardQuenchingFactor(track.GetInitialKineticEnergy(), 1, 1);
+    if (particleID == 2212) return LindhardQuenchingFactor(initialKineticEnergy, 1, 1);
     return 1.0;
 }
 
@@ -105,27 +105,6 @@ bool IsNeutralParticleWithoutBirksQuenching(const string& particleName) {
     const auto name = ToLower(particleName);
     return name == "gamma" || name == "opticalphoton" || name == "geantino" || name == "chargedgeantino" ||
            name.find("neutrino") != string::npos;
-}
-
-/// The length of the Geant4 step of a hit: the energy of a hit is deposited along the step ending at it,
-/// which starts at the previous hit of the track (in the same volume). The fallback length for the first hit
-/// of the track, or if the previous hit is in another volume (the steps in between are not stored)
-double EstimateStepLength(const TRestGeant4Track& track, int hitIndex, double fallbackStepLength) {
-    if (hitIndex <= 0 || hitIndex >= static_cast<int>(track.GetNumberOfHits())) {
-        return fallbackStepLength;
-    }
-
-    if (track.GetHitVolumeID(hitIndex - 1) != track.GetHitVolumeID(hitIndex)) {
-        return fallbackStepLength;
-    }
-
-    const double stepLength = (track.GetHitPosition(hitIndex) - track.GetHitPosition(hitIndex - 1)).R();
-
-    if (!std::isfinite(stepLength) || stepLength <= 0) {
-        return fallbackStepLength;
-    }
-
-    return stepLength;
 }
 
 double BirksQuenchingFactor(double energy, double stepLength, double birksConstant) {
@@ -194,42 +173,53 @@ void TRestGeant4QuenchingProcess::InitProcess() {
     const auto& geometryInfo = fGeant4Metadata->GetGeant4GeometryInfo();
 
     fVolumes.clear();
-    fVolumeModels.clear();
-    fVolumeBirksConstants.clear();
-    fVolumeBirksFallbackStepLengths.clear();
+    fVolumeQuenching.clear();
+
+    // The sensitive volumes by ID, as TRestGeant4AnalysisProcess (their names or, inside an assembly, their
+    // logical volumes; the energy by name finds only the Geant4 names)
+    const auto& sensitiveVolumes = fGeant4Metadata->GetSensitiveVolumes();
+    fSensitiveVolumeIDs =
+        geometryInfo.GetVolumeIDsFromNames({sensitiveVolumes.begin(), sensitiveVolumes.end()});
 
     RegisterObservable("sensitiveQuenched", fObs.sensitiveQuenched);
     RegisterObservable("sensitiveVolumeEnergyBefore", fObs.sensitiveVolumeEnergyBefore);
     RegisterObservable("sensitiveVolumeEnergyAfter", fObs.sensitiveVolumeEnergyAfter);
 
-    // check all the user volume expressions are valid and correspond to at least a volume
-    for (auto& userVolume : fUserVolumes) {
-        // physical volumes matching the expression or, if none, those of the matching logical volumes
-        const auto volumeNames = geometryInfo.GetVolumesMatchingExpression(userVolume.fVolume);
-
-        if (volumeNames.empty()) {
+    // The quenching of each volume ID of the hits: the volumes matching the expressions, as
+    // TRestGeant4AnalysisProcess (physical volumes or, if none, those of the matching logical volumes,
+    // and the volumes of an assembly whose logical volume matches); a later entry overrides an earlier one
+    const auto volumeIDs = geometryInfo.GetVolumeIDs();
+    if (!volumeIDs.empty() && volumeIDs.back() >= 0) fVolumeQuenching.resize(volumeIDs.back() + 1);
+    auto setQuenching = [this](int id, const std::string& model, double birksConstant, double fallback) {
+        if (id < 0 || id >= static_cast<int>(fVolumeQuenching.size())) return;
+        auto& quenching = fVolumeQuenching[id];
+        quenching.model = model == "birks" ? VolumeQuenching::kBirks : VolumeQuenching::kLindhard;
+        quenching.birksConstant = birksConstant;
+        quenching.birksFallbackStepLength = fallback;
+    };
+    for (const auto& userVolume : fUserVolumes) {
+        const auto ids = geometryInfo.GetVolumeIDsMatchingExpression(userVolume.fVolume);
+        if (ids.empty()) {
             throw std::runtime_error("TRestGeant4QuenchingProcess '" + fName + "': no volume matches '" +
                                      userVolume.fVolume + "'");
         }
-
-        for (const auto& volumeNameString : volumeNames) {
-            RESTDebug << "Volume: " << volumeNameString << RESTendl;
-            fVolumes.insert(volumeNameString);
-            fVolumeModels[volumeNameString] = userVolume.fModel;
-            fVolumeBirksConstants[volumeNameString] = userVolume.fBirksConstant;
-            fVolumeBirksFallbackStepLengths[volumeNameString] = userVolume.fBirksFallbackStepLength;
+        for (const int id : ids) {
+            setQuenching(id, userVolume.fModel, userVolume.fBirksConstant,
+                         userVolume.fBirksFallbackStepLength);
         }
     }
 
     // `model`: all the other volumes of the geometry, with the Birks parameters of the process
     if (!fModel.empty()) {
-        for (const auto& volumeName : geometryInfo.GetAllPhysicalVolumes()) {
-            if (fVolumes.count(volumeName)) continue;
-            fVolumes.insert(volumeName);
-            fVolumeModels[volumeName] = fModel;
-            fVolumeBirksConstants[volumeName] = fBirksConstant;
-            fVolumeBirksFallbackStepLengths[volumeName] = fBirksFallbackStepLength;
+        for (const int id : volumeIDs) {
+            if (id >= 0 && fVolumeQuenching[id].model != VolumeQuenching::kNone) continue;
+            setQuenching(id, fModel, fBirksConstant, fBirksFallbackStepLength);
         }
+    }
+
+    for (const int id : volumeIDs) {
+        if (GetVolumeQuenching(id).model == VolumeQuenching::kNone) continue;
+        fVolumes.insert(geometryInfo.GetVolumeFromID(id));
     }
 
     // The event energies are recomputed from the hits: without tracks they would all become 0
@@ -240,12 +230,22 @@ void TRestGeant4QuenchingProcess::InitProcess() {
     }
 
     RESTDebug << "TRestGeant4QuenchingProcess initialized with volumes" << RESTendl;
-    for (const auto& volume : fVolumes) {
-        RESTDebug << " " << volume << " (" << fVolumeModels[volume] << ")" << RESTendl;
+    for (const int id : volumeIDs) {
+        const auto model = GetVolumeQuenching(id).model;
+        if (model == VolumeQuenching::kNone) continue;
+        RESTDebug << " " << geometryInfo.GetVolumeFromID(id) << " ("
+                  << (model == VolumeQuenching::kBirks ? "birks" : "lindhard") << ")" << RESTendl;
     }
 }
 
-/// \brief Computes per-signal and event-level pulse-shape observables for one event.
+const TRestGeant4QuenchingProcess::VolumeQuenching& TRestGeant4QuenchingProcess::GetVolumeQuenching(
+    int volumeID) const {
+    static const VolumeQuenching kNotQuenched;
+    if (volumeID < 0 || volumeID >= static_cast<int>(fVolumeQuenching.size())) return kNotQuenched;
+    return fVolumeQuenching[volumeID];
+}
+
+/// \brief Quenches the hits of the event in the selected volumes and recomputes its energies.
 bool TRestGeant4QuenchingProcess::ProcessEvent(const TRestEvent& input, TRestEvent& output) {
     output.CopyFrom(&input);
 
@@ -259,9 +259,8 @@ bool TRestGeant4QuenchingProcess::ProcessEvent(const TRestEvent& input, TRestEve
     fObs.sensitiveVolumeEnergyBefore = 0.0;
     fObs.sensitiveVolumeEnergyAfter = 0.0;
 
-    const auto sensitiveVolumes = fGeant4Metadata->GetSensitiveVolumes();
-    for (const auto& sensitiveVolumeName : sensitiveVolumes) {
-        fObs.sensitiveVolumeEnergyBefore += g4Event->GetEnergyInVolume(sensitiveVolumeName);
+    for (const int id : fSensitiveVolumeIDs) {
+        fObs.sensitiveVolumeEnergyBefore += g4Event->GetEnergyInVolume(id);
     }
 
     // The deposited energies (total, per volume and per volume, particle and process) are recomputed
@@ -277,72 +276,66 @@ bool TRestGeant4QuenchingProcess::ProcessEvent(const TRestEvent& input, TRestEve
 
     g4Event->ClearCache();
 
-    for (int trackIndex = 0; trackIndex < static_cast<int>(g4Event->GetNumberOfTracks()); ++trackIndex) {
-        auto track = g4Event->GetTrack(trackIndex);
-
-        const std::string particleName = track.GetParticleName();
+    // The hits of each track in the flat arrays of the event (one lookup of the volume ID per hit)
+    auto& hits = eventData.hitsStorage;
+    for (size_t trackIndex = 0; trackIndex < eventData.trackIDs.size(); ++trackIndex) {
+        const int particleID = eventData.trackParticleIDs[trackIndex];
         // Lindhard: one factor per nuclear recoil track, applied to all its hits in the lindhard volumes
-        const double lindhardFactor = TrackLindhardFactor(track);
+        const double lindhardFactor =
+            TrackLindhardFactor(particleID, eventData.trackInitialEnergies[trackIndex]);
+        const bool birksQuenched =
+            !IsNeutralParticleWithoutBirksQuenching(g4Event->GetParticleName(particleID));
 
-        const size_t nHits = track.GetNumberOfHits();
+        const size_t start = static_cast<size_t>(eventData.trackStartIndices[trackIndex]);
+        const size_t nHits = static_cast<size_t>(eventData.trackNHits[trackIndex]);
 
         double trackNewDepositedEnergy = 0.0;
 
-        for (size_t hitIndex = 0; hitIndex < nHits; ++hitIndex) {
-            const std::string physicalVolumeName = track.GetHitVolumeName(hitIndex);
-
-            std::string cleanVolumeName =
-                fGeant4Metadata->GetGeant4GeometryInfo().GetGeant4NameFiltered(physicalVolumeName);
-
-            const double depositedEnergy = track.GetHitEnergy(hitIndex);
+        for (size_t hit = start; hit < start + nHits; ++hit) {
+            const int volumeID = eventData.hitVolumeID[hit];
+            const double depositedEnergy = hits.energy[hit];
 
             double quenchingFactor = 1.0;
 
-            if ((fVolumes.count(cleanVolumeName) || fVolumes.count(physicalVolumeName)) &&
-                depositedEnergy > 0) {
-                const std::string targetVol =
-                    fVolumes.count(cleanVolumeName) ? cleanVolumeName : physicalVolumeName;
-
-                const auto model =
-                    fVolumeModels.count(targetVol) ? fVolumeModels[targetVol] : std::string("lindhard");
-
-                if (model == "birks") {
-                    if (!IsNeutralParticleWithoutBirksQuenching(particleName)) {
-                        const double stepLength = EstimateStepLength(
-                            track, static_cast<int>(hitIndex), fVolumeBirksFallbackStepLengths[targetVol]);
-
-                        quenchingFactor = BirksQuenchingFactor(depositedEnergy, stepLength,
-                                                               fVolumeBirksConstants[targetVol]);
+            const auto& quenching = GetVolumeQuenching(volumeID);
+            if (depositedEnergy > 0) {
+                if (quenching.model == VolumeQuenching::kBirks && birksQuenched) {
+                    // The step ends at the hit and starts at the previous hit of the track in the same volume
+                    double stepLength = quenching.birksFallbackStepLength;
+                    if (hit > start && eventData.hitVolumeID[hit - 1] == volumeID) {
+                        using ROOT::Math::XYZVector;
+                        const double length = (XYZVector(hits.x[hit], hits.y[hit], hits.z[hit]) -
+                                               XYZVector(hits.x[hit - 1], hits.y[hit - 1], hits.z[hit - 1]))
+                                                  .R();
+                        if (std::isfinite(length) && length > 0) stepLength = length;
                     }
-
-                } else if (model == "lindhard") {
+                    quenchingFactor =
+                        BirksQuenchingFactor(depositedEnergy, stepLength, quenching.birksConstant);
+                } else if (quenching.model == VolumeQuenching::kLindhard) {
                     quenchingFactor = lindhardFactor;
                 }
             }
 
             const auto visibleEnergy = depositedEnergy * quenchingFactor;
 
-            if (fApplyToHitEnergies) {
-                track.SetHitEnergy(hitIndex, visibleEnergy);
-            }
+            if (fApplyToHitEnergies) hits.energy[hit] = static_cast<float>(visibleEnergy);
 
             if (visibleEnergy > 0) {
                 trackNewDepositedEnergy += visibleEnergy;
 
-                g4Event->AddEnergyInVolumeForParticleForProcess(visibleEnergy, track.GetHitVolumeID(hitIndex),
-                                                                track.GetParticleID(),
-                                                                track.GetHitProcess(hitIndex));
+                g4Event->AddEnergyInVolumeForParticleForProcess(visibleEnergy, volumeID, particleID,
+                                                                eventData.hitProcessID[hit]);
             }
         }
 
-        g4Event->fEventData.trackDepositedEnergy[trackIndex] = trackNewDepositedEnergy;
+        eventData.trackDepositedEnergy[trackIndex] = trackNewDepositedEnergy;
     }
 
     g4Event->ClearCache();
     g4Event->RefreshViews();
 
-    for (const auto& sensitiveVolumeName : sensitiveVolumes) {
-        fObs.sensitiveVolumeEnergyAfter += g4Event->GetEnergyInVolume(sensitiveVolumeName);
+    for (const int id : fSensitiveVolumeIDs) {
+        fObs.sensitiveVolumeEnergyAfter += g4Event->GetEnergyInVolume(id);
     }
     g4Event->fEventData.sensitiveVolumeEnergy = fObs.sensitiveVolumeEnergyAfter;
 

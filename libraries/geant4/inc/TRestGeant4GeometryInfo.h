@@ -107,6 +107,14 @@ class TRestGeant4GeometryInfo {
         return fVolumeNameReverseMap.count(volumeName) ? fVolumeNameReverseMap.at(volumeName) : -1;
     }
 
+    /// \brief The IDs of the volume ID map, in increasing order.
+    inline std::vector<int> GetVolumeIDs() const {
+        std::vector<int> ids;
+        ids.reserve(fVolumeNameMap.size());
+        for (const auto& entry : fVolumeNameMap) ids.push_back(entry.first);
+        return ids;
+    }
+
     // --- Geometric Path and Translation Methods ---
     /// \brief Converts a Geant4 path into the REST alternative naming convention: the '/' after the first
     /// one are replaced by the path separator.

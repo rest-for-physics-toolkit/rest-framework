@@ -5,6 +5,7 @@
 #include <cmath>
 #include <limits>
 #include <map>
+#include <set>
 #include <string>
 #include <tuple>
 #include <unordered_map>
@@ -263,6 +264,10 @@ class TRestGeant4Event : public TRestEvent {
     /// \brief Removes the hits of the track at `trackIndex` (its number of hits becomes 0 and the start
     /// indices of the next tracks are shifted). Out of range: nothing is done.
     void RemoveTrackHits(std::size_t trackIndex);
+    /// \brief Removes the tracks whose ID is not in `trackIDs`, with their hits, in one pass over the track
+    /// and hit vectors, and rebuilds the track ID index. The children lists are not updated: call
+    /// RebuildSecondaries after it.
+    void KeepTracks(const std::set<int>& trackIDs);
 
     /// \brief Creates the branches of fEventData in the tree.
     void CreateBranches(TTree* tree) override;

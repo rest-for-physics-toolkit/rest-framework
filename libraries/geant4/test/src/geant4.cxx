@@ -295,6 +295,20 @@ TEST(Geant4Event, CopyAndRemoveTrackHits) {
     // The copy is independent
     EXPECT_EQ(copy.GetTrack(0).GetNumberOfHits(), 2u);
 
+    // KeepTracks: the other tracks and their hits removed in one pass, the track ID index rebuilt
+    copy.KeepTracks({2, 4});
+    ASSERT_EQ(copy.GetNumberOfTracks(), 2u);
+    EXPECT_EQ(copy.GetEventHits().GetNumberOfHits(), 2u);
+    EXPECT_EQ(copy.GetTrack(0).GetTrackID(), 2);
+    EXPECT_NEAR(copy.GetTrack(0).GetHitPosition(0).X(), 51, 1e-6);
+    EXPECT_EQ(copy.GetTrackIDToTrackIndex().at(4), 1);
+    EXPECT_EQ(copy.GetTrackByID(4).GetParentID(), 3);
+    EXPECT_NEAR(copy.GetTrackByID(4).GetHitPosition(0).X(), -45, 1e-6);
+    EXPECT_NEAR(copy.GetTrackByID(4).GetHitEnergy(0), 7, 1e-6);
+    copy.KeepTracks({});
+    EXPECT_EQ(copy.GetNumberOfTracks(), 0u);
+    EXPECT_EQ(copy.GetEventHits().GetNumberOfHits(), 0u);
+
     event.Initialize();
     EXPECT_EQ(event.GetNumberOfTracks(), 0u);
     EXPECT_DOUBLE_EQ(event.GetTotalDepositedEnergy(), 0);
@@ -1039,10 +1053,13 @@ TEST(Geant4QuenchingProcess, BirksAndLindhard) {
     // Without a run (no input file), the metadata is given directly
     process.fGeant4Metadata = &metadata;
     process.Initialize();
+    using Quenching = TRestGeant4QuenchingProcess::VolumeQuenching;
     EXPECT_EQ(process.GetVolumes(), (std::set<std::string>{"gas", "scint"}));
-    EXPECT_EQ(process.fVolumeModels.at("scint"), "birks");
-    EXPECT_EQ(process.fVolumeModels.at("gas"), "lindhard");
-    EXPECT_DOUBLE_EQ(process.fVolumeBirksConstants.at("scint"), 0.01);
+    EXPECT_EQ(process.GetVolumeQuenching(kScint).model, Quenching::kBirks);
+    EXPECT_EQ(process.GetVolumeQuenching(kGas).model, Quenching::kLindhard);
+    EXPECT_DOUBLE_EQ(process.GetVolumeQuenching(kScint).birksConstant, 0.01);
+    EXPECT_EQ(process.GetVolumeQuenching(-1).model, Quenching::kNone);
+    EXPECT_EQ(process.GetVolumeQuenching(7).model, Quenching::kNone);
 
     const TRestGeant4Event input = MakeEvent();
     TRestGeant4Event output;
@@ -1074,6 +1091,39 @@ TEST(Geant4QuenchingProcess, BirksAndLindhard) {
     EXPECT_NEAR(electron.GetDepositedEnergy(), 10 / 1.2 + 20 / 1.2 + 30 / 1.15, 1e-3);
     // The input is not modified
     EXPECT_NEAR(input.GetEnergyInVolume(kScint), 67, 1e-6);
+
+    // `model`: the volumes not in `volume`, with the Birks parameters of the process
+    TRestGeant4QuenchingProcess others(
+        "quenching",
+        YAML::Load("{model: birks, birksConstant: 0.02, volume: [{name: '^gas$', model: lindhard}]}"));
+    others.fGeant4Metadata = &metadata;
+    others.Initialize();
+    EXPECT_EQ(others.GetVolumes(), (std::set<std::string>{"gas", "scint"}));
+    EXPECT_EQ(others.GetVolumeQuenching(kGas).model, Quenching::kLindhard);
+    EXPECT_EQ(others.GetVolumeQuenching(kScint).model, Quenching::kBirks);
+    EXPECT_DOUBLE_EQ(others.GetVolumeQuenching(kScint).birksConstant, 0.02);
+
+    // A volume inside an assembly: its Geant4 name (the one of the volume ID map) holds its logical volume,
+    // not the physvol name of the geometry; the volume is matched by its logical volume, also as sensitive
+    TRestGeant4Metadata assembly(
+        "geant4Metadata",
+        YAML::Load("seed: 1\nactiveVolumes: [{name: gasVolume, sensitive: true}]\n"
+                   "volumeNameMap: {0: av_1_impr_1_gasVolume_pv_0, 1: scint}\n"
+                   "particleNamesMap: {11: e-, 22: gamma, 2112: neutron, 1000180400: Ar40}\n"
+                   "processNamesMap: {0: Init, 2002: eIoni, 4111: hadElastic}\n"));
+    assembly.fGeant4GeometryInfo.LoadGeometry(geometry.geometry);
+    TRestGeant4QuenchingProcess inAssembly("quenching",
+                                           YAML::Load("{volume: [{name: '^gasVolume$', model: lindhard}]}"));
+    inAssembly.fGeant4Metadata = &assembly;
+    inAssembly.Initialize();
+    EXPECT_EQ(inAssembly.GetVolumeQuenching(kGas).model, Quenching::kLindhard);
+    EXPECT_EQ(inAssembly.GetVolumeQuenching(kScint).model, Quenching::kNone);
+    TRestGeant4Event assemblyOutput;
+    ASSERT_TRUE(inAssembly.ProcessEvent(input, assemblyOutput));
+    EXPECT_NEAR(assemblyOutput.GetTrackByID(2).GetHitEnergy(0), 5 * factor, 1e-4);
+    EXPECT_NEAR(assemblyOutput.GetTrackByID(3).GetHitEnergy(0), 10, 1e-5);
+    // The sensitive energy of the event (it was 0: the sensitive volume was looked for by name)
+    EXPECT_NEAR(assemblyOutput.GetSensitiveVolumeEnergy(), gas, 1e-3);
 
     // The event energies are recomputed from the hits: a simulation without tracks is an error
     TRestGeant4Metadata noTracks("geant4Metadata", YAML::Load("seed: 1\nstoreTracks: false\n" + kTables));

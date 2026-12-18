@@ -356,6 +356,48 @@ void OutputManager::UpdatePrimaryData(const G4Event* event) {
     if (fEvent) fEvent->UpdatePrimaryData(event);
 }
 
+void OutputManager::BuildActiveVolumeTables() {
+    const auto* metadata = fSimulationManager->GetRestMetadata();
+    const auto& geometryInfo = metadata->GetGeant4GeometryInfo();
+    const auto activeVolumes = metadata->GetActiveVolumes();
+    fActiveVolumeNotStored.assign(activeVolumes.size(), 0);
+    fActiveVolumeChances.clear();
+    fActiveIndexOfVolumeID.clear();
+    for (std::size_t i = 0; i < activeVolumes.size(); ++i) {
+        const int index = static_cast<int>(i);
+        const double chance = metadata->GetStorageChance(activeVolumes[i]);
+        if (chance < 1) fActiveVolumeChances.emplace_back(index, chance);
+        const int id = geometryInfo.GetIDFromVolume(activeVolumes[i]);
+        if (id >= 0) fActiveIndexOfVolumeID.emplace(id, index);
+    }
+    fActiveVolumeTablesBuilt = true;
+}
+
+const OutputManager::VolumeInfo& OutputManager::GetVolumeInfo(const G4VPhysicalVolume* volume) {
+    const auto it = fVolumeInfo.find(volume);
+    if (it != fVolumeInfo.end()) return it->second;
+
+    if (!fActiveVolumeTablesBuilt) BuildActiveVolumeTables();
+    const auto* metadata = fSimulationManager->GetRestMetadata();
+    // The Geant4 physical volume name (unique in the geometry, DetectorConstruction checks it), as the
+    // active and kill volumes and the volume IDs
+    const std::string& name = volume->GetName();
+    VolumeInfo info;
+    info.id = metadata->GetGeant4GeometryInfo().GetIDFromVolume(name);
+    info.kill = metadata->IsKillVolume(name);
+    if (metadata->IsActiveVolume(name)) {
+        const auto activeVolumes = metadata->GetActiveVolumes();
+        const auto active = std::find(activeVolumes.begin(), activeVolumes.end(), name);
+        info.activeIndex = static_cast<int>(active - activeVolumes.begin());
+    }
+    return fVolumeInfo.emplace(volume, info).first->second;
+}
+
+bool OutputManager::IsVolumeIDStoredInEvent(int volumeID) const {
+    const auto it = fActiveIndexOfVolumeID.find(volumeID);
+    return it != fActiveIndexOfVolumeID.end() && IsActiveVolumeStoredInEvent(it->second);
+}
+
 void OutputManager::BeginOfEventAction() {
     // This should only be executed once at BeginOfEventAction
     UpdateEvent();
@@ -375,12 +417,10 @@ void OutputManager::BeginOfEventAction() {
 
     // activeVolumes chance: the hits of each active volume are stored in this event with its probability
     // (legacy semantics; the Geant4 random engine of the thread, reproducible with the seed)
-    fVolumesNotStored.clear();
-    const auto* metadata = fSimulationManager->GetRestMetadata();
-    for (unsigned int i = 0; i < metadata->GetNumberOfActiveVolumes(); i++) {
-        const auto& volume = metadata->GetActiveVolumeName(i);
-        const double chance = metadata->GetStorageChance(volume);
-        if (chance < 1 && G4UniformRand() >= chance) fVolumesNotStored.insert(volume);
+    if (!fActiveVolumeTablesBuilt) BuildActiveVolumeTables();
+    std::fill(fActiveVolumeNotStored.begin(), fActiveVolumeNotStored.end(), 0);
+    for (const auto& [index, chance] : fActiveVolumeChances) {
+        if (G4UniformRand() >= chance) fActiveVolumeNotStored[index] = 1;
     }
 
     if (fSimulationManager->GetRestMetadata()->GetSimulationMaxTimeSeconds() != 0 &&
@@ -540,9 +580,8 @@ void OutputManager::ApplyBiasingVolume(const G4Step* step, const TRestGeant4Bias
     if (t < 0) return;
 
     // A kill volume (TRestGeant4Event::InsertStep) has already stopped the track: nothing to bias
-    const auto* metadata = fSimulationManager->GetRestMetadata();
     const auto* preVolume = pre->GetPhysicalVolume();
-    if (preVolume != nullptr && metadata->IsKillVolume(preVolume->GetName())) return;
+    if (preVolume != nullptr && GetVolumeInfo(preVolume).kill) return;
 
     auto* track = const_cast<G4Track*>(step->GetTrack());
     track->SetTrackStatus(fStopAndKill);

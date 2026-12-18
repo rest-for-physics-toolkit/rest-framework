@@ -3,6 +3,7 @@
 
 #include <set>
 #include <string>
+#include <vector>
 
 #include "TRestEventProcess.h"
 class TRestGeant4Event;
@@ -51,8 +52,10 @@ class TRestGeant4QuenchingInfo : public TRestMetadata {
 ///   one). Not applied to gamma, opticalphoton, geantino, chargedgeantino and neutrinos.
 ///
 /// Only the volumes given are quenched, each one with its model (required): those of `volume` and, with
-/// `model`, all the other volumes of the geometry; the rest keep their energy. A `volume` expression that
-/// matches no volume of the geometry throws at InitProcess.
+/// `model`, all the other volumes of the geometry; the rest keep their energy. The expressions are resolved
+/// to volume IDs at InitProcess as in TRestGeant4AnalysisProcess, also the volumes inside an assembly
+/// (Geant4 name av_<n>_impr_<n>_<logical>_pv_<n>) whose logical volume matches; a later entry overrides an
+/// earlier one. A `volume` expression that matches no volume of the geometry throws at InitProcess.
 ///
 ///     quenching:
 ///       class: "TRestGeant4QuenchingProcess"
@@ -94,12 +97,24 @@ class TRestGeant4QuenchingProcess : public TRestEventProcess {
     QuenchingObservables fObs;
 
    public:
+    /// The quenching of a volume ID: its model and Birks parameters
+    struct VolumeQuenching {
+        enum Model { kNone, kLindhard, kBirks };
+        Model model = kNone;
+        double birksConstant = 0;            ///< mm/keV
+        double birksFallbackStepLength = 0;  ///< mm
+    };
+
+   private:
+    /// The quenching of each volume ID (indexed by the ID), resolved from the expressions (InitProcess)
+    std::vector<VolumeQuenching> fVolumeQuenching;  //!
+    /// The volume IDs of the sensitive volumes of the metadata (InitProcess)
+    std::set<int> fSensitiveVolumeIDs;  //!
+
+   public:
     std::vector<TRestGeant4QuenchingInfo> fUserVolumes;  ///< `volume`: the volume entries
 
-    std::set<std::string> fVolumes;  ///< The volume names resolved from the expressions (InitProcess)
-    std::map<std::string, std::string> fVolumeModels;     ///< Model of each resolved volume
-    std::map<std::string, double> fVolumeBirksConstants;  ///< Birks constant of each resolved volume
-    std::map<std::string, double> fVolumeBirksFallbackStepLengths;  ///< Fallback step of each volume
+    std::set<std::string> fVolumes;  ///< The names of the volumes quenched (InitProcess)
 
     /// `birksConstant`: default Birks constant of the volumes
     TRestWithUnits fBirksConstant = 0.000126;  // mm/keV, equivalent to 0.126 mm/MeV
@@ -116,8 +131,10 @@ class TRestGeant4QuenchingProcess : public TRestEventProcess {
     /// The simulation metadata: that of the run (InitProcess) or, without one, the one given
     TRestGeant4Metadata* fGeant4Metadata = nullptr;
 
-    /// \brief The volume names resolved from the expressions
+    /// \brief The names of the volumes quenched
     std::set<std::string> GetVolumes() const { return fVolumes; }
+    /// \brief The quenching of a volume ID (model kNone if the volume is not quenched)
+    const VolumeQuenching& GetVolumeQuenching(int volumeID) const;
 
     /// \brief Process without configuration.
     TRestGeant4QuenchingProcess();
