@@ -136,6 +136,54 @@ requests.
   a YAML file (TRestMetadata(file, section)), restG4 `-t`, `-s`, `--runNumber` values that are not integers
   in range (std::terminate before) and restG4 with `nEvents` 0 and no other end (it simulated 2146483647
   events). The unused visualisation macros of restG4 (macros/mac) removed.
+- Drift and avalanche values given in the configuration are used instead of those of the medium:
+  `driftVelocity`, `longDiff`, `transDiff`, `attachment` of TRestDetectorHitsDriftProcess and `gain`, `theta`
+  (both given: no gain table needed), `transparency`, `sharingSigma` of TRestDetectorAvalancheProcess; not
+  given (-1), from the medium or the gain table as before; the values used are written. `channelResponses`
+  of TRestDetectorLightCollectionProcess are registered (unknown keys rejected). The readout macros check the
+  configuration. TRestDetectorSignalRecoveryProcess: `channelIds` renamed `deadChannels`, as in
+  TRestDetectorHitsToSignalProcess; a dead channel not in the readout is an error.
+- Data dropped with a counter or a warning: observables `NHitsOutside` of TRestDetectorHitsDriftProcess (hits
+  out of the drift volume or of the grid of a drift response) and `NSignalsWithoutChannel` of
+  TRestDetectorSignalToHitsProcess (written only when requested); TRestRawMultiFEMINOSToSignalProcess warns
+  when a file ends inside an event; `${ENV:VAR}` with VAR undefined warns (still empty).
+- The cuts behave the same in TRestDataSet, the dataset processes and TRestAnalysisPlot (run parameters,
+  dates and units); a cut not defined is an error naming where it is used (`TRestCut::Find`,
+  `TRestCut::JoinExpressions`). TRestDataSet reads only the input files with runs selected by
+  `runConditions` (a left-out file with another analysis tree broke the generation).
+- A configuration of the input file replaced by the manager (e.g. the `pipeline` of a chained processing) is
+  kept in `RESTMetadataStore/history/<n>` (`TRestYAMLUtils::ReadMetadataHistory`; it was overwritten). With
+  `nThreads` > 1 the stored pipeline has the values resolved by the processes (those of thread 0; it had the
+  unresolved ones, e.g. `driftVelocity` 0 instead of that of the medium).
+- Reproducible results: restGarfield gain tables, drift and amplification responses have a `seed` and give
+  the same result whatever `--jobs`; the fields of the registry are kept in the same order on Linux and macOS
+  (the stored YAML keys could differ); the shuffles of hits drawing from `gRandom` removed (unused);
+  `REST_Geant4_ListIsotopes` sorts equal counts by name.
+- File lists sorted by name (`TRestTools::GetFilesMatchingPattern`: `REST_MergeRuns` shifted the event IDs
+  of merged simulations in directory order); a directory that cannot be read gives no files with a warning;
+  `SearchFileInPath` (the GDML of restG4) returns the shallowest match, then the first by name.
+- TRestDataSetGainMap: an empty spectrum gives NaN energies (not calibrated; it gave 0 keV).
+  TRestDataSetChannelGain: the channels out of the readout no longer bias the balance between groups.
+- TRestDataSetCombine: runs without number (simulations) are matched by their start and end times (they all
+  paired with the first run -1); two runs matching the same run throw. `agetFit`: the fit window is built
+  from the pulse (it depended on the time of the maximum and was empty for t <= 0, the hit lost); a failed
+  fit gives the maximum point.
+- GDML readouts (TRestGDMLReadout): the channel bounding box is computed from the navigator paths (it was
+  NaN: gain maps of veto readouts threw); the visibility and colours of the volumes are set again.
+- restG4 stores the Geant4 version as `11.3.2` (it was `4.11.3.2`). `TRestYAMLUtils::GetMetadataClass`
+  returns an undefined section when the class is not found: the "section not found" checks of restG4,
+  restG4Optics, restGarfield and restDAQ never fired.
+- Same results on Linux and macOS: TRestDetectorPhotosensorProcess keeps the avalanches with equal times in
+  insertion order; the spatial generator makes one random draw per statement (box and sphere volumes, sphere
+  and wall surfaces draw other numbers).
+- restG4 reproducible with threads: the primaries and CRY are seeded per event and the events written in
+  event ID order, so the output is the same with any number of threads (the serial outputs change too); the
+  Geant4 engine is MixMaxRng (RanecuEngine used only `seed % 215`: jobs i and i + 215 were identical).
+- TRestRawMultiFEMINOSToSignalProcess: the Feminos timestamp tick is 10 ns (it used 20 ns: event times
+  doubled; checked on an LSC run against the file times).
+- TRestGeant4QuenchingProcess `lindhard`: the hits of each nucleus or proton track get the Lindhard factor of
+  its initial kinetic energy and its own A and Z (it quenched the projectile and left the recoil tracks
+  unquenched, a near no-op for neutrons); it throws with `storeTracks: false`. Neutron simulations change.
 - restG4: the `maxStep` of an active volume applies to every charged particle (a G4StepLimiter for each, as
   G4StepLimiterPhysics). Before, only e-, e+, mu-, mu+ and the ions of `ionLimitStepList` were limited:
   alphas, protons and the other ions kept the Geant4 steps (mm in a gas), with the energy of a long step at
