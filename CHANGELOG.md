@@ -7,6 +7,9 @@ requests.
 
 ## Unreleased
 
+- `TRestPlotTools` (tools, installed): the line and fill styles and colors by name and the `Evaluator` of
+  the `{expression|format}` of texts, used by `TRestAnalysisPlot` (before internal to core), available to
+  the macros.
 - `TRestRawPulsesViewer` removed: `REST_Raw_PulsesViewer(fileName, group = 72)` opens the file in
   `TRestBrowser` with the new plot option `group=N` of `TRestRawSignalEvent` and `TRestDetectorSignalEvent`
   (`DrawEvent`): a pad per block of N signal IDs, 72 an ASIC of the Feminos cards. A file being taken is

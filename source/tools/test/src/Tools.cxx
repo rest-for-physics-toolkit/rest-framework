@@ -2,9 +2,11 @@
 /// CountString, Format, NormalizeOption, ReplaceDelimited, ReplaceIdentifiers...), numbers, times, files
 /// and paths (GetFilesMatchingPattern, GetFullPath, SearchFileInPath, isRootFile...), the automatic run
 /// number and the geometries stored in ROOT files (WriteGeometry, ReadGeometryHash), and the particle names
-/// and IDs of REST_Particles (TRestParticles.h), and the version of the code (REST_Version). The files are
-/// created in a work directory per test.
+/// and IDs of REST_Particles (TRestParticles.h), the plot helpers (TRestPlotTools.h) and the version of the
+/// code (REST_Version). The files are created in a work directory per test.
 
+#include <Rtypes.h>
+#include <TAttLine.h>
 #include <TFile.h>
 #include <TGeoManager.h>
 #include <TGeoMaterial.h>
@@ -12,6 +14,7 @@
 #include <TGeoVolume.h>
 #include <TNamed.h>
 #include <TRestParticles.h>
+#include <TRestPlotTools.h>
 #include <TRestStatistics.h>
 #include <TRestTools.h>
 #include <TRestVersion.h>
@@ -380,6 +383,35 @@ TEST(Tools, Statistics) {
     EXPECT_DOUBLE_EQ(TRestStatistics::InterpolateLinear(xs, ys, 2), 10);
     EXPECT_DOUBLE_EQ(TRestStatistics::InterpolateLinear(xs, ys, 4), 0);
     EXPECT_DOUBLE_EQ(TRestStatistics::InterpolateLinear({2}, {7}, 0), 7);
+}
+
+// Styles and colors by name, and the {expression|format} of the texts (TRestPlotTools)
+TEST(Tools, PlotTools) {
+    using namespace TRestPlotTools;
+    EXPECT_EQ(ParseStyle("dashed", kLineStyles, kSolid), kDashed);
+    EXPECT_EQ(ParseStyle("3", kLineStyles, kSolid), 3);
+    EXPECT_EQ(ParseStyle("", kLineStyles, kSolid), kSolid);
+    EXPECT_EQ(ParseStyle("unknown", kFillStyles, 1001), 1001);  // with a warning
+    EXPECT_EQ(ParseColor("kRed+2", kBlack), kRed + 2);
+    EXPECT_EQ(ParseColor("blue", kBlack), kBlue);
+    EXPECT_EQ(ParseColor("azure-3", kBlack), kAzure - 3);
+    EXPECT_EQ(ParseColor("7", kBlack), 7);
+    EXPECT_EQ(ParseColor("nocolor", kBlack), kBlack);  // with a warning
+
+    Evaluator evaluator;
+    evaluator.numbers = {{"entries", 1234}, {"time", 3.6}};
+    evaluator.texts = {{"tag", "Background"}};
+    evaluator.statistics = {{"mean(energy)", 5.9}};
+    evaluator.run = YAML::Load("runNumber: 344");
+    // Texts as they are, integers without exponent, a printf format, significant digits, a statistic
+    EXPECT_EQ(evaluator.Replace("{tag} run {run.runNumber}: {entries} events"),
+              "Background run 344: 1234 events");
+    EXPECT_EQ(evaluator.Replace("{entries / time|%.1f} Hz"), "342.8 Hz");
+    EXPECT_EQ(evaluator.Replace("{mean(energy)|2} keV"), "5.9 keV");
+    EXPECT_EQ(evaluator.Replace("{unknown.key}"), "?");  // not evaluated, with a warning
+    ASSERT_TRUE(evaluator.Evaluate("2 * mean(energy)").has_value());
+    EXPECT_DOUBLE_EQ(*evaluator.Evaluate("2 * mean(energy)"), 11.8);
+    EXPECT_FALSE(evaluator.Evaluate("mean(other)").has_value());
 }
 
 TEST(Version, VersionCommitAndSummary) {
