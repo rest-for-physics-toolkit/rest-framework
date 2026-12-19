@@ -7,6 +7,17 @@ requests.
 
 ## Unreleased
 
+## 3.3.0 (2026-12-19)
+
+Code review of the framework (#26) and its follow-ups (#27, #28): bugs fixed with changes of results, faster
+restG4, initialization and event processing, configuration errors that were accepted silently now throw,
+and unused legacy API removed. Not compatible with 3.2.0: the simulations change (restG4 seeded per event
+with MixMaxRng, `maxStep` for every charged particle, Lindhard quenching per recoil, simulated noise rounded
+instead of truncated: retune the noise amplitudes), the event times of the Feminos files read by
+TRestRawMultiFEMINOSToSignalProcess are halved (10 ns tick), the Micromegas strips are centred at
+`positionRelative` (regenerate the readouts stored in ROOT files, and the datasets and gain maps), and
+`ionLimitStepList`, `TRestRawPulsesViewer` and the removed `TRestHits` methods are no longer available.
+
 - `TRestMicromegasReadout`: the strips are centred at `positionRelative` (the X strips were 1 pitch below
   it along their axis and the Y strips 0.375 pitch above it), the strip n of each axis at
   (n - (nChannels - 1) / 2) * pitch from it, and `globalRotation` turns the plane about its normal through
