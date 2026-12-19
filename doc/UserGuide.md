@@ -1027,7 +1027,7 @@ The [detector library](../libraries/detector/README.md) describes the detector:
 readoutManager:
   class: "TRestDetectorReadoutManager"
   readouts:
-    - inputFileName: "https://github.com/rest-for-physics-toolkit/rest-common-data/releases/download/v1.3/AlphaCAMM.root"
+    - inputFileName: "https://github.com/rest-for-physics-toolkit/rest-common-data/releases/download/v1.4/AlphaCAMM.root"
       instanceName: "AlphaCAMM_Readout"
       decodingName: "nominal_decoding"
 medium:

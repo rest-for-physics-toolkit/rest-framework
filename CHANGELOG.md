@@ -14,7 +14,7 @@ requests.
   positions of the strips, so the hits, gain maps and position cuts. The readouts stored in ROOT files
   keep the geometry they were built with: those generated before must be regenerated
   (`REST_Detector_GenerateReadouts`), otherwise the channels of the simulated hits and the positions of
-  the strips do not match.
+  the strips do not match. The examples read the readouts of rest-common-data v1.4, regenerated.
 - `TRestPlotTools` (tools, installed): the line and fill styles and colors by name and the `Evaluator` of
   the `{expression|format}` of texts, used by `TRestAnalysisPlot` (before internal to core), available to
   the macros.
