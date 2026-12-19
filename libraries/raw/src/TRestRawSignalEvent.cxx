@@ -11,7 +11,7 @@
 
 #include "TRestRawSignalEvent.h"
 
-#include <TMultiGraph.h>
+#include <TGraph.h>
 #include <TPad.h>
 
 #include <algorithm>
@@ -71,7 +71,9 @@ TPad* TRestRawSignalEvent::DrawEvent(const std::string& option) const {
     int sRangeInit = 0;
     int sRangeEnd = 0;
 
-    const std::string optStr = TRestTools::ToLower(option);
+    std::string optStr = TRestTools::ToLower(option);
+    const int group = TakeGroupOption(optStr);
+    optStr = TRestTools::Trim(optStr);
     const auto isNumber = [](const std::string& str) {
         return !str.empty() && std::all_of(str.begin(), str.end(), ::isdigit);
     };
@@ -127,18 +129,11 @@ TPad* TRestRawSignalEvent::DrawEvent(const std::string& option) const {
         std::cout << std::endl;
     }
 
-    TMultiGraph* mg = new TMultiGraph();
-    const std::string title = "Event ID " + std::to_string(GetID()) + ";Time Bin;ADC Channels";
-    mg->SetTitle(title.c_str());
-
+    std::vector<std::pair<int, TGraph*>> graphs;
     for (int sID : signalIDs) {
-        const auto& signal = GetSignalByID(sID);
-        TGraph* g = (TGraph*)signal.GetGraph().Clone();
-        g->SetLineColor((sID % 72) + 1);
-        mg->Add(g, "L");
+        graphs.emplace_back(sID, static_cast<TGraph*>(GetSignalByID(sID).GetGraph().Clone()));
     }
-
-    DrawOwned(mg, "A");
+    DrawSignals(graphs, group, "Event ID " + std::to_string(GetID()), ";Time Bin;ADC Channels");
     fPad->Modified();
 
     if (safePad) safePad->cd();

@@ -109,6 +109,9 @@ class TRestBrowser {
     /// \brief Selects an event type of the file and plots the shown entry with it.
     /// \param eventType Event class name.
     void SetEvent(const std::string& eventType);
+    /// \brief Sets the plot option (the text box of the control panel) and plots the shown entry with it.
+    /// \param option Option of TRestEvent::DrawEvent, e.g. "group=72" for the signal events.
+    void SetPlotOption(const std::string& option);
     /// \brief Sets the title of the control panel window (nothing before the control panels exist).
     inline void SetWindowName(const std::string& windowName) {
         if (frmMain != nullptr) frmMain->SetWindowName(windowName.c_str());

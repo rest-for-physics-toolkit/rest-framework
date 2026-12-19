@@ -11,7 +11,13 @@
 
 #include "TRestEvent.h"
 
+#include <TGraph.h>
+#include <TMultiGraph.h>
+#include <TVirtualPad.h>
+
+#include <cctype>
 #include <cmath>
+#include <cstdlib>
 
 #include "TRestLogManager.h"
 #include "TRestRun.h"
@@ -54,4 +60,48 @@ void TRestEvent::PrintEvent() const {
     RESTLog << "  Timestamp: " << TRestTools::GetTimeStampFromUnixTime(GetTime()) << RESTendl;
     if (fInfo.subEventTag[0] != '\0') RESTLog << "  Tag: " << fInfo.subEventTag << RESTendl;
     if (!fInfo.ok) RESTLog << "  [Status NOT OK]" << RESTendl;
+}
+
+int TRestEvent::TakeGroupOption(std::string& option) {
+    const std::string lower = TRestTools::ToLower(option);
+    const size_t start = lower.find("group=");
+    if (start == std::string::npos) return 0;
+    size_t end = start + 6;
+    while (end < option.size() && std::isdigit(static_cast<unsigned char>(option[end]))) end++;
+    const std::string value = option.substr(start + 6, end - start - 6);
+    option.erase(start, end - start);
+    return value.empty() ? 0 : std::atoi(value.c_str());
+}
+
+void TRestEvent::DrawSignals(const std::vector<std::pair<int, TGraph*>>& graphs, int group,
+                             const std::string& title, const std::string& axes) {
+    // The graphs of each block of IDs (one block, 0, without group)
+    std::map<int, TMultiGraph*> blocks;
+    for (const auto& [id, graph] : graphs) {
+        graph->SetLineColor(id % (group > 0 ? group : 72) + 1);
+        const int block = group > 0 ? id / group : 0;
+        auto& multiGraph = blocks[block];
+        if (multiGraph == nullptr) {
+            multiGraph = new TMultiGraph();
+            const std::string ids = group > 0 ? ", IDs " + std::to_string(block * group) + "-" +
+                                                    std::to_string((block + 1) * group - 1)
+                                              : "";
+            multiGraph->SetTitle((title + ids + axes).c_str());
+        }
+        multiGraph->Add(graph, "L");
+    }
+    if (blocks.empty()) return;
+
+    TVirtualPad* pad = gPad;
+    if (group > 0) {
+        const int nBlocks = static_cast<int>(blocks.size());
+        const int nColumns = static_cast<int>(std::ceil(std::sqrt(nBlocks)));
+        pad->Divide(nColumns, (nBlocks + nColumns - 1) / nColumns);
+    }
+    int n = 1;
+    for (const auto& block : blocks) {
+        if (group > 0) pad->cd(n++);
+        DrawOwned(block.second, "A");
+    }
+    pad->cd();
 }

@@ -64,10 +64,9 @@ the zero suppression, [10, 500] and 2 otherwise).
 
 ## Viewers and macros
 
-| Class / macro | Description |
+| Macro | Description |
 | --- | --- |
-| `TRestRawPulsesViewer` | Event viewer of raw signal files (formerly DrawPulses of FEMDAQ): the signals of each event in one pad per ASIC, navigation by entry, save as PDF; follows a file being written by restDAQ. Its drawing, `DrawASICs`, works in any pad (tested in batch mode). |
-| `REST_Raw_PulsesViewer(fileName = "")` | Opens a `TRestRawPulsesViewer`, with the file `fileName` if given. |
+| `REST_Raw_PulsesViewer(fileName = "", group = 72)` | Event viewer of raw signal files (formerly DrawPulses of FEMDAQ): `TRestBrowser` with the plot option `group=72`, the signals of each event in one pad per ASIC of the Feminos cards (72 signal IDs). Without a file, it is chosen in the browser. A file being taken by restDAQ is followed with `REST_DAQViewer` (connectors). |
 
 ```
 restRoot
@@ -75,7 +74,8 @@ restRoot
 ```
 
 A single event can also be drawn with `TRestRawSignalEvent::DrawEvent(option)`, where the option selects
-the signals (an ID, or a range such as `"4320-4391"`).
+the signals (an ID, or a range such as `"4320-4391"`) and `group=N` draws a pad per block of N signal IDs
+(also in `TRestDetectorSignalEvent::DrawEvent`).
 
 ## Examples
 

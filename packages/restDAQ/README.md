@@ -77,7 +77,7 @@ followed while they are taken with the event display of the connectors library: 
 `REST_DAQViewer("analysis.yaml", "file.root")` (TRestDAQViewer), with the readouts and the pulse parameters
 of a rest-for-physics-toolkit configuration (template: `libraries/connectors/examples/DAQViewer.yaml`). The
 signals of each event, a pad per ASIC:
-`REST_Raw_PulsesViewer("file.root")` (TRestRawPulsesViewer, raw library).
+`REST_Raw_PulsesViewer("file.root")` (TRestBrowser with the plot option `group=72`, raw library).
 
 ## Architecture
 

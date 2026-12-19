@@ -17,6 +17,7 @@
 #include <type_traits>
 #include <vector>
 
+class TGraph;
 class TRestRun;
 class TPad;
 
@@ -103,6 +104,18 @@ class TRestEvent {
             parsed.value = std::stod(option.substr(openValue + 1, closeValue - openValue - 1));
         return parsed;
     }
+
+    /// \brief Takes the token "group=N" (case insensitive) out of a draw option of the signal events.
+    /// \return N, the signal IDs per pad of DrawSignals, 0 without the token or without a number.
+    static int TakeGroupOption(std::string& option);
+
+    /// \brief Draws signals (signal ID, graph) in the current pad, which owns the graphs. With group > 0, a
+    /// pad per block of `group` IDs (ID / group, ascending) in a grid of ceil(sqrt(n)) columns, titled
+    /// "<title>, IDs <first>-<last>" and the color ID % group + 1; otherwise one TMultiGraph, the color
+    /// ID % 72 + 1.
+    /// \param axes Axis titles, ";x;y".
+    static void DrawSignals(const std::vector<std::pair<int, TGraph*>>& graphs, int group,
+                            const std::string& title, const std::string& axes);
 
     /// \brief Margins of the event viewers, so the axis titles are not clipped.
     static void SetPadMargins(TVirtualPad* pad) {

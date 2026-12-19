@@ -7,6 +7,10 @@ requests.
 
 ## Unreleased
 
+- `TRestRawPulsesViewer` removed: `REST_Raw_PulsesViewer(fileName, group = 72)` opens the file in
+  `TRestBrowser` with the new plot option `group=N` of `TRestRawSignalEvent` and `TRestDetectorSignalEvent`
+  (`DrawEvent`): a pad per block of N signal IDs, 72 an ASIC of the Feminos cards. A file being taken is
+  followed with `REST_DAQViewer`. `TRestBrowser::SetPlotOption` sets the plot option from code.
 - restG4: `magneticField` applied in every thread (it was ignored with `--threads`, the workers had no
   field), and no field installed when it is zero (every charged step went through the field propagator).
 - Class documentation in the `.cxx` of every class of core, raw and track (and

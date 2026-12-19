@@ -431,6 +431,12 @@ void TRestBrowser::SetEvent(const std::string& eventType) {
     if (fRestRun != nullptr && fRestRun->IsOpen() && !pureAnalysis) LoadEventEntry(fEventRow);
 }
 
+void TRestBrowser::SetPlotOption(const std::string& option) {
+    if (fPlotOptionTextBox == nullptr) return;
+    fPlotOptionTextBox->SetText(option.c_str());
+    PlotAction();
+}
+
 void TRestBrowser::NextPlotOptionAction() {
     std::string text = fPlotOptionTextBox->GetText();
     if (text.empty()) {

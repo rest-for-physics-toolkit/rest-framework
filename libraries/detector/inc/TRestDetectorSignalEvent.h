@@ -328,8 +328,9 @@ class TRestDetectorSignalEvent : public TRestEvent {
 
     /// \brief Prints the event header and the points of each signal.
     void PrintEvent() const override;
-    /// \brief Draws all the signals as lines in one TMultiGraph (color from the signal ID); the option is
-    /// not used. \return The pad, nullptr for an empty event.
+    /// \brief Draws all the signals as lines in one TMultiGraph (color from the signal ID); with the option
+    /// "group=N", a pad per block of N signal IDs (TRestEvent::DrawSignals).
+    /// \return The pad, nullptr for an empty event.
     TPad* DrawEvent(const std::string& option = "") const override;
 
     /// \brief Builds an empty event.
