@@ -1,8 +1,9 @@
 /// Unit tests of TRestDataSet: generation from small run files written with TRestRun (selection of the runs
-/// with runConditions, TRestCut on the entries, observables, new columns with run parameters), writing and
-/// opening the dataset file, the file name patterns of the runs ([runRange], [runTag|Mixed]...), merging
-/// datasets, and the errors (repeated runs, missing cuts or files); and TRestAnalysisPlot on a run file (its
-/// histograms, panel and output file). The files are written in a work directory per test.
+/// with runConditions, the files left out not read, TRestCut on the entries, observables, new columns with
+/// run parameters), writing and opening the dataset file, the file name patterns of the runs ([runRange],
+/// [runTag|Mixed]...), merging datasets, and the errors (repeated runs, missing cuts or files); and
+/// TRestAnalysisPlot on a run file (its histograms, panel and output file). The files are written in a work
+/// directory per test.
 
 #include <TCanvas.h>
 #include <TFile.h>
@@ -210,6 +211,34 @@ TEST(DataSet, MergeDataSets) {
     EXPECT_THROW(mixedDataSet.Generate(), std::runtime_error);  // run files and datasets
 }
 
+TEST(DataSet, ExcludedFilesNotRead) {
+    const fs::path dir = TestUtils::WorkDir();
+    WriteRuns(dir);
+    // Run 4 with another analysis tree (an older processing), left out by runConditions
+    TestUtils::RunFile older;
+    older.runNumber = 4;
+    older.runTag = "Calib";
+    older.observable = "old_energy";
+    TestUtils::WriteRunFile(dir / "runs", older);
+
+    TRestDataSet dataSet("dataSet", DataSetConfig(dir, "runConditions: {number: \"runNumber < 4\"}\n"));
+    dataSet.Generate();
+    ASSERT_EQ(dataSet.GetRuns().size(), 3u);
+    EXPECT_EQ(*dataSet.GetDataFrame().Count(), 15u);
+    const auto& columns = dataSet.GetColumns();
+    EXPECT_NE(std::find(columns.begin(), columns.end(), "ana_energy"), columns.end());
+    EXPECT_EQ(std::find(columns.begin(), columns.end(), "old_energy"), columns.end());
+    fs::create_directories(dir / "datasets");
+    dataSet.Write((dir / "datasets" / "D_[runRange].root").string());
+    TRestDataSet opened((dir / "datasets" / "D_00001_00003.root").string());
+    EXPECT_EQ(*opened.GetDataFrame().Count(), 15u);
+
+    // Only run 4: its own tree
+    TRestDataSet onlyOlder("onlyOlder", DataSetConfig(dir, "runConditions: {number: \"runNumber == 4\"}\n"));
+    onlyOlder.Generate();
+    EXPECT_EQ(Column<double>(onlyOlder, "old_energy"), (std::vector<double>{10, 20, 30, 40, 50}));
+}
+
 TEST(DataSet, Errors) {
     const fs::path dir = TestUtils::WorkDir();
     WriteRuns(dir);
@@ -248,6 +277,11 @@ TEST(DataSet, Errors) {
     EXPECT_THROW(noPattern.Define("x", "1"), std::runtime_error);
     // An empty run condition
     EXPECT_THROW(TRestDataSet("bad", DataSetConfig(dir, "runConditions: {a: \"\"}\n")), std::runtime_error);
+    // inputFileName (a dataset already generated) with a key of the generation: thrown before opening it
+    EXPECT_THROW(TRestDataSet("both", DataSetConfig(dir, "inputFileName: Dataset.root\n")),
+                 std::runtime_error);
+    EXPECT_THROW(TRestDataSet("both", YAML::Load("{inputFileName: Dataset.root, cuts: [fiducial]}")),
+                 std::runtime_error);
 }
 
 // ---------------------------------------------------------------------------
@@ -267,7 +301,11 @@ void CollectTexts(TVirtualPad* pad, std::vector<std::string>& texts) {
 TEST(AnalysisPlot, HistogramsPanelAndOutputFile) {
     const fs::path dir = TestUtils::WorkDir();
     const std::string runFile = TestUtils::WriteRunFile(dir, TestUtils::RunFile());
-    const std::string cut = "high: {class: TRestCut, conditions: {e: \"ana_energy > 25\"}}\n";
+    // A cut with run parameters, a text and units, as in a dataset
+    const std::string cut =
+        "high: {class: TRestCut, conditions: {e: \"ana_energy > 25\"}}\n"
+        "byRun: {class: TRestCut, conditions: {v: 'runInfo.meshVoltage > 0.2 kV && runTag == \"Test\"', "
+        "e: \"ana_energy > 0.035 MeV\"}}\n";
     TRestManager manager("manager", YAML::Load("class: TRestManager\n" + cut));
     YAML::Node config = YAML::Load(R"(
 class: TRestAnalysisPlot
@@ -278,6 +316,9 @@ panels:
       - {text: "Entries {entries}", position: [0.1, 0.8]}
       - {text: "Mean {mean(ana_energy)|%.1f}", position: [0.1, 0.6]}
       - {text: "Tag {run.runTag}", position: [0.1, 0.4]}
+      - {text: "Typo {mean(ana_energi)}", position: [0.1, 0.3]}
+      - {text: "Integer {entries|%d}", position: [0.1, 0.2]}
+      - {text: "Percent {100*entries/allEntries|%.0f%%}", position: [0.1, 0.1]}
   - cuts: [high]
     labels:
       - {text: "Fraction {entries/allEntries|%.2f}", position: [0.1, 0.8]}
@@ -287,6 +328,7 @@ plots:
     histos:
       - {name: all, variables: [{name: ana_energy, range: [0, 60], nBins: 6}]}
       - {name: high, cuts: [high], variables: [{name: ana_energy, range: [0, 60], nBins: 6}]}
+      - {name: byRun, cuts: [byRun], variables: [{name: ana_energy, range: [0, 60], nBins: 6}]}
 )");
     config["outputFileName"] = (dir / "plots_[runTag].root").string();
     TRestAnalysisPlot plot("plots", config);
@@ -304,6 +346,9 @@ plots:
     EXPECT_DOUBLE_EQ(high->GetEntries(), 3);
     EXPECT_DOUBLE_EQ(all->GetBinContent(all->FindBin(20)), 1);
     EXPECT_DOUBLE_EQ(high->GetBinContent(high->FindBin(20)), 0);
+    auto* byRun = file->Get<TH1>("byRun");
+    ASSERT_NE(byRun, nullptr);
+    EXPECT_DOUBLE_EQ(byRun->GetEntries(), 2);  // 40 and 50 keV
     // The metadata of the manager in the new file
     EXPECT_EQ(TRestMetadata::ReadMetadata(file.get(), "high")["class"].as<std::string>(), "TRestCut");
 
@@ -312,7 +357,10 @@ plots:
     ASSERT_NE(canvas, nullptr);
     std::vector<std::string> texts;
     CollectTexts(canvas, texts);
-    for (const std::string text : {"Entries 5", "Mean 30.0", "Tag Test", "Fraction 0.60"}) {
+    // An observable that is not a column: "?" with a warning (a jitted filter failed at the event loop and
+    // aborted every plot); a format that is not a conversion of a double (%d): the default; %% kept
+    for (const std::string text :
+         {"Entries 5", "Mean 30.0", "Tag Test", "Fraction 0.60", "Typo ?", "Integer 5", "Percent 100%"}) {
         EXPECT_NE(std::find(texts.begin(), texts.end(), text), texts.end()) << text;
     }
 }

@@ -62,11 +62,14 @@ void TRestGeant4GeometryInfo::LoadGeometryFromGdml(const std::string& gdmlFilena
          << endl;
 
     // The GDML with its entities and the parameters of the configuration resolved, as restG4 reads it
-    fGeoManager = TRestGDMLParser::Import(gdmlFilename);
-    if (!fGeoManager) {
+    TGeoManager* geometry = TRestGDMLParser::Import(gdmlFilename);
+    if (!geometry) {
         throw runtime_error("TRestGeant4GeometryInfo::LoadGeometryFromGdml: failed to load the GDML '" +
                             gdmlFilename + "'");
     }
+    // The metadata is copied (threads, Merge): the last copy deletes it
+    fImportedGeometry = std::shared_ptr<TGeoManager>(geometry, TRestTools::GeometryDeleter());
+    fGeoManager = geometry;
 
     // Check if the root geometry structure utilizes assembly constructs
     fIsAssembly = false;
@@ -158,19 +161,6 @@ std::vector<std::string> TRestGeant4GeometryInfo::GetAllPhysicalVolumesMatchingE
     return matched;
 }
 
-/// \brief Compatibility wrapper translating alternative paths into Geant4 formatted ones.
-std::string TRestGeant4GeometryInfo::GetAlternativePathFromGeant4Path(const std::string& g4Path) const {
-    const auto firstSeparator = g4Path.find('/');
-    if (firstSeparator == std::string::npos) return g4Path;
-
-    std::string alternativePath = g4Path;
-    for (size_t pos = firstSeparator; pos != std::string::npos;
-         pos = alternativePath.find('/', pos + fPathSeparator.size())) {
-        alternativePath.replace(pos, 1, fPathSeparator);
-    }
-    return alternativePath;
-}
-
 std::set<std::string> TRestGeant4GeometryInfo::GetVolumesMatchingExpression(
     const std::string& expression) const {
     auto physicalVolumes = GetAllPhysicalVolumesMatchingExpression(expression);
@@ -232,15 +222,6 @@ std::string TRestGeant4GeometryInfo::GetAlternativeNameFromGeant4PhysicalName(
     return g4Name;
 }
 
-std::set<std::string> TRestGeant4GeometryInfo::GetAlternativeNamesFromGeant4PhysicalName(
-    const std::string& g4Name) const {
-    auto it = fG4ToAltNames.find(g4Name);
-    if (it != fG4ToAltNames.end()) {
-        return it->second;
-    }
-    return {g4Name};
-}
-
 std::string TRestGeant4GeometryInfo::GetGeant4PhysicalNameFromAlternativeName(
     const std::string& altName) const {
     auto it = fAltToG4Name.find(altName);
@@ -248,15 +229,6 @@ std::string TRestGeant4GeometryInfo::GetGeant4PhysicalNameFromAlternativeName(
         return it->second;
     }
     return altName;
-}
-
-std::vector<std::string> TRestGeant4GeometryInfo::GetAllAlternativePhysicalVolumes() const {
-    std::vector<std::string> altVolumes;
-    altVolumes.reserve(fAltToG4Name.size());
-    for (const auto& pair : fAltToG4Name) {
-        altVolumes.push_back(pair.first);
-    }
-    return altVolumes.empty() ? GetAllPhysicalVolumes() : altVolumes;
 }
 
 /// \brief Prints structural layout summaries retrieved dynamically from the active geometry manager.
@@ -293,21 +265,6 @@ ROOT::Math::XYZVector TRestGeant4GeometryInfo::GetPosition(const std::string& ph
 
     const double* translation = placement.GetTranslation();
     return ROOT::Math::XYZVector(translation[0], translation[1], translation[2]);
-}
-
-ROOT::Math::Rotation3D TRestGeant4GeometryInfo::GetRotation(const std::string& physicalVolumeName) const {
-    TGeoHMatrix placement;
-    if (!FindPhysicalNode(fGeoManager, fPathSeparator, physicalVolumeName, placement)) return {};
-
-    const double* r = placement.GetRotationMatrix();
-    // Construct standard MathCore 3D rotation from raw matrix elements array directly
-    return ROOT::Math::Rotation3D(r[0], r[1], r[2], r[3], r[4], r[5], r[6], r[7], r[8]);
-}
-
-std::string TRestGeant4GeometryInfo::GetMaterialNameOfLogical(const std::string& logicalVolumeName) const {
-    if (!fGeoManager) return "";
-    TGeoVolume* vol = fGeoManager->GetVolume(logicalVolumeName.c_str());
-    return (vol && vol->GetMaterial()) ? vol->GetMaterial()->GetName() : "";
 }
 
 std::vector<std::string> TRestGeant4GeometryInfo::GetAllPhysicalVolumesFromLogical(

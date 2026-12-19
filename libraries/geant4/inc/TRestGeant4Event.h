@@ -5,6 +5,7 @@
 #include <cmath>
 #include <limits>
 #include <map>
+#include <set>
 #include <string>
 #include <tuple>
 #include <unordered_map>
@@ -19,9 +20,6 @@ class TRestGeant4Metadata;
 class TTree;
 class TRestGeant4Event;
 class TRestGeant4Track;
-class G4Event;
-class G4Track;
-class G4Step;
 
 // ============================================================================
 // TRestGeant4EventData
@@ -139,8 +137,7 @@ struct TRestGeant4EventData {
 /// particle, process and volume IDs are in the TRestGeant4Metadata of the run (GetGeant4Metadata). An
 /// event with SubID > 0 is a sub-event (e.g. a delayed radioactive decay, subEventTimeDelay).
 ///
-/// The constructor from a G4Event and InsertTrack, UpdateTrack, InsertStep and UpdatePrimaryData are
-/// implemented in restG4 (they need Geant4).
+/// restG4 fills it from Geant4 (its EventBuilder).
 ///
 /// \author Javier Galán <javier.galan@unizar.es>
 /// \author JuanAn García <juanangp@unizar.es>
@@ -149,9 +146,6 @@ class TRestGeant4Event : public TRestEvent {
     /// Index in volumeIDs of each volume, and in cross* of each volume, particle and process
     std::unordered_map<int, size_t> fVolumeIndexMap;
     std::map<std::tuple<int, int, int>, size_t> fCrossIndexMap;
-
-    bool fHasPendingInitialStep = false;       //!
-    std::size_t fPendingInitialStepIndex = 0;  //!
 
     std::vector<int>* fPtr_primaryParticleIDs = nullptr;
     std::vector<double>* fPtr_primaryEnergies = nullptr;
@@ -225,17 +219,6 @@ class TRestGeant4Event : public TRestEvent {
     /// Index in the track vectors of each track ID (rebuilt when its size differs from the tracks)
     mutable std::map<int, int> fTrackIDToTrackIndex;
 
-    /// \brief Builds the event from one Geant4 event payload (restG4): ID, time and primaries.
-    explicit TRestGeant4Event(const G4Event* event);
-    /// \brief Inserts a G4Track (restG4), whose initial step must have been inserted with InsertStep
-    bool InsertTrack(const G4Track* track);
-    /// \brief Updates an existing track with the latest Geant4 state.
-    void UpdateTrack(const G4Track* track);
-    /// \brief  Appends one Geant4 step into the corresponding track hit sequence.
-    void InsertStep(const G4Step* step);
-    /// \brief Synchronizes primary vertex data after Geant4 primary generation.
-    void UpdatePrimaryData(const G4Event* event);
-
     /// \brief Returns "TRestGeant4Event".
     std::string GetClassName() const override { return "TRestGeant4Event"; }
 
@@ -250,19 +233,18 @@ class TRestGeant4Event : public TRestEvent {
         fVolumeIndexMap.clear();
         fCrossIndexMap.clear();
         fTrackIDToTrackIndex.clear();
-        fHasPendingInitialStep = false;
-        fPendingInitialStepIndex = 0;
     }
 
     /// \brief True for a sub-event (SubID > 0)
     bool IsSubEvent() const { return GetSubID() > 0; }
 
-    /// \brief No-op, kept for compatibility.
-    void ClearCache() {}
-
     /// \brief Removes the hits of the track at `trackIndex` (its number of hits becomes 0 and the start
     /// indices of the next tracks are shifted). Out of range: nothing is done.
     void RemoveTrackHits(std::size_t trackIndex);
+    /// \brief Removes the tracks whose ID is not in `trackIDs`, with their hits, in one pass over the track
+    /// and hit vectors, and rebuilds the track ID index. The children lists are not updated: call
+    /// RebuildSecondaries after it.
+    void KeepTracks(const std::set<int>& trackIDs);
 
     /// \brief Creates the branches of fEventData in the tree.
     void CreateBranches(TTree* tree) override;

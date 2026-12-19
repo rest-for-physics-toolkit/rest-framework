@@ -1,12 +1,13 @@
 #ifndef TRESTGEANT4MANAGER_H
 #define TRESTGEANT4MANAGER_H
 
-#include "TRestMetadata.h"
+#include <memory>
 
-class TRestGeant4CRY;
-class TRestGeant4Metadata;
-class TRestGeant4PhysicsLists;
-class TRestRun;
+#include "TRestGeant4CRY.h"
+#include "TRestGeant4Metadata.h"
+#include "TRestGeant4PhysicsLists.h"
+#include "TRestMetadata.h"
+#include "TRestRun.h"
 
 /// \class TRestGeant4Manager
 /// \brief Top-level orchestrator that loads configured metadata classes.
@@ -14,7 +15,8 @@ class TRestRun;
 /// `TRestGeant4Manager` parses configuration and instantiates metadata objects. It is the top section of
 /// a restG4 configuration: each child section with a registered `class` is created, and the TRestRun,
 /// the TRestGeant4Metadata, the TRestGeant4PhysicsLists and the TRestGeant4CRY (the options of CRY for the
-/// `cry` generator, linked to it; not used with another generator) are kept (other classes are ignored).
+/// `cry` generator, linked to it; not used with another generator) are kept, owned by the manager (other
+/// classes are ignored; a second section of one of these classes is an error).
 ///
 ///     g4Manager:
 ///       class: "TRestGeant4Manager"
@@ -35,22 +37,32 @@ class TRestRun;
 ///
 /// \author JuanAn García <juanangp@unizar.es>
 class TRestGeant4Manager : public TRestMetadata {
-   public:
-    /// \brief Pointer to Geant4 run metadata loaded from configuration.
-    TRestGeant4Metadata* fG4Metadata = nullptr;
-    /// \brief Pointer to configured Geant4 physics list collection.
-    TRestGeant4PhysicsLists* fG4PhysicsLists = nullptr;
-    /// \brief The options of CRY for the cry generator (nullptr with another generator).
-    TRestGeant4CRY* fCRY = nullptr;
+   private:
+    /// The run (also fRunInfo)
+    std::unique_ptr<TRestRun> fRun;
+    /// The Geant4 metadata (generator, geometry, storage...)
+    std::unique_ptr<TRestGeant4Metadata> fG4Metadata;
+    /// The physics lists
+    std::unique_ptr<TRestGeant4PhysicsLists> fG4PhysicsLists;
+    /// The options of CRY for the cry generator (none with another generator)
+    std::unique_ptr<TRestGeant4CRY> fCRY;
 
+   public:
     /// \brief Manager configured from a YAML node.
     TRestGeant4Manager(const std::string& instanceName, const YAML::Node& node);
     /// \brief Manager configured from the section `sectionName` of a YAML file.
     TRestGeant4Manager(const std::string& fileName, const std::string& sectionName);
-    ~TRestGeant4Manager() override = default;
+    ~TRestGeant4Manager() override;
 
     /// \brief Returns "TRestGeant4Manager".
     std::string GetClassName() const override { return "TRestGeant4Manager"; }
+
+    /// \brief The Geant4 metadata, nullptr if the configuration has none.
+    TRestGeant4Metadata* GetGeant4Metadata() const { return fG4Metadata.get(); }
+    /// \brief The physics lists, nullptr if the configuration has none.
+    TRestGeant4PhysicsLists* GetPhysicsLists() const { return fG4PhysicsLists.get(); }
+    /// \brief The options of CRY of the cry generator, nullptr with another generator.
+    TRestGeant4CRY* GetCRY() const { return fCRY.get(); }
 
     /// \brief Resolves linked metadata objects from the YAML section: creates the child sections and keeps
     /// the run (fRunInfo), the Geant4 metadata, the physics lists and the CRY options, given to the cry

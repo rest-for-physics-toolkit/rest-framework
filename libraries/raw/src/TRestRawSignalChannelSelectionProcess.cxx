@@ -1,7 +1,35 @@
+/// \class TRestRawSignalChannelSelectionProcess
+/// Selects the signals (DAQ channels) of a TRestRawSignalEvent by their signal ID.
+///
+/// The signal IDs are given one by one (`...ChannelIds`) or as inclusive [min, max] ranges
+/// (`...ChannelRange`, an inverted range throws):
+/// - `keepChannelIds`, `keepChannelRange`: only these signals are kept. Without them all are kept.
+/// - `removeChannelIds`, `removeChannelRange`: these signals are removed, also when they are kept.
+///
+/// It is the only selection of channels of the raw processes (they have no `signalsRange`), e.g.:
+/// - Separate the detectors of a file: keep the veto channels to analyse them alone, remove them for the
+///   Micromegas (see libraries/raw/examples/VetoAnalysis.yaml). Removing whole cards keeps the common
+///   noise of the remaining ones.
+/// - Dead channels: remove them to evaluate their impact on the detector response.
+///
+/// The event is dropped (not processed further) when no signal remains. No observables.
+///
+/// Example (the veto without channel 300):
+/// \code
+/// keepVeto:
+///   class: "TRestRawSignalChannelSelectionProcess"
+///   keepChannelRange:
+///     - [288, 346]
+///   removeChannelIds: [300]
+/// \endcode
+
 #include "TRestRawSignalChannelSelectionProcess.h"
 
 #include <algorithm>
 #include <stdexcept>
+#include <string>
+#include <utility>
+#include <vector>
 
 #include "TRestRawSignalEvent.h"
 
@@ -59,24 +87,19 @@ TRestRawSignalChannelSelectionProcess::TRestRawSignalChannelSelectionProcess(con
 void TRestRawSignalChannelSelectionProcess::LoadConfig() {
     TRestEventProcess::LoadConfig();
 
-    if (!fNode || fNode.IsNull()) {
-        RESTError << "TRestRawSignalChannelSelectionProcess::LoadConfig - YAML node is missing" << RESTendl;
-        return;
-    }
-
     UpdateParamsFromYAML<TRestRawSignalChannelSelectionProcess>(fNode);
 
-    for (auto* ranges : {&fRemoveChannelRange, &fKeepChannelRange}) {
-        ranges->erase(std::remove_if(ranges->begin(), ranges->end(),
-                                     [this](const std::pair<int, int>& r) {
-                                         if (r.first <= r.second) return false;
-                                         RESTWarning << "TRestRawSignalChannelSelectionProcess: range ["
-                                                     << r.first << ", " << r.second
-                                                     << "] is inverted and will be ignored" << RESTendl;
-                                         return true;
-                                     }),
-                      ranges->end());
-    }
+    // An inverted range throws: dropping it could leave the keep list empty, which keeps every channel
+    auto checkRanges = [this](const std::string& key, const std::vector<std::pair<int, int>>& ranges) {
+        for (const auto& [lo, hi] : ranges) {
+            if (lo > hi) {
+                throw std::runtime_error("TRestRawSignalChannelSelectionProcess '" + fName + "': inverted " +
+                                         key + " [" + std::to_string(lo) + ", " + std::to_string(hi) + "]");
+            }
+        }
+    };
+    checkRanges("removeChannelRange", fRemoveChannelRange);
+    checkRanges("keepChannelRange", fKeepChannelRange);
 
     UpdateYAMLFromParams<TRestRawSignalChannelSelectionProcess>(fNode);
 }
@@ -97,16 +120,8 @@ bool TRestRawSignalChannelSelectionProcess::ProcessEvent(const TRestEvent& input
     }
 
     outEvent->CopyFrom(&input);
-
-    const int nSignals = outEvent->GetNumberOfSignals();
-    for (int s = nSignals - 1; s >= 0; --s) {
-        const auto& sig = outEvent->GetSignal(s);
-
-        if (IsRemoved(sig.GetSignalID())) {
-            outEvent->RemoveSignal(s);
-        }
-    }
-
+    // In one pass (keeping the veto channels of IAXO removes most of the signals)
+    outEvent->RemoveSignalsIf([this](int signalID) { return IsRemoved(signalID); });
     outEvent->RefreshViews();
 
     if (outEvent->GetNumberOfSignals() == 0) return false;

@@ -1,6 +1,7 @@
-/// Unit tests of TRestCut (conditions on the observables: expression, evaluation on the current values of
-/// the branches of an analysis tree) and TRestRunInfo (parameters of a run: GetParameter,
-/// GetParameterValue with units, file name patterns, FromConfig). The trees are built in memory.
+/// Unit tests of TRestCut (conditions on the observables: expression, cuts found and joined by name,
+/// evaluation on the current values of the branches of an analysis tree) and TRestRunInfo (parameters of a
+/// run: GetParameter, GetParameterValue with units, file name patterns, FromConfig). The trees are built in
+/// memory.
 
 #include <TRestCut.h>
 #include <TRestRunInfo.h>
@@ -46,6 +47,20 @@ TEST(Cut, Expression) {
     TRestCut empty;
     EXPECT_EQ(empty.GetExpression(), "");
     EXPECT_THROW(MakeCut("{a: \"\"}"), std::runtime_error);  // empty condition
+
+    // Several cuts by name (datasets, dataset processes, plots): the cuts without conditions are skipped
+    TRestCut energy("energy", YAML::Load("class: TRestCut\nconditions: {e: \"ana_energy > 2 keV\"}"));
+    const std::vector<TRestCut*> cuts = {&cut, &empty, &energy};
+    EXPECT_EQ(TRestCut::Find(cuts, "energy", "test"), &energy);
+    EXPECT_EQ(TRestCut::JoinExpressions(cuts, {"cut", "TRestCut", "energy"}, "test"),
+              "((x > 1) && (y < 2 || z == 0)) && ((ana_energy > 2 keV))");
+    EXPECT_EQ(TRestCut::JoinExpressions(cuts, {}, "test"), "");
+    try {
+        TRestCut::JoinExpressions(cuts, {"energy", "missing"}, "context");
+        FAIL() << "a missing cut must throw";
+    } catch (const std::runtime_error& error) {
+        EXPECT_EQ(std::string(error.what()), "context: TRestCut 'missing' not found");
+    }
 }
 
 TEST(Cut, EvaluateOnTree) {

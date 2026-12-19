@@ -13,6 +13,9 @@ class TRestHits;
 /// \brief Reduces each track (any type) to nodes along the line that best fits its hits, e.g. for alpha
 /// tracks. The output event holds one track per input track.
 ///
+/// The parameters (YAML keys), the observables and an example are described in the class documentation
+/// (TRestTrackLinearizationProcess.cxx).
+///
 /// \author JuanAn García <juanangp@unizar.es>
 class TRestTrackLinearizationProcess : public TRestEventProcess {
    private:
@@ -47,9 +50,10 @@ class TRestTrackLinearizationProcess : public TRestEventProcess {
     /// \brief Constructor from the section `sectionName` of the YAML file `fileName` (calls LoadConfig).
     TRestTrackLinearizationProcess(const std::string& fileName, const std::string& sectionName);
 
-    /// \brief Reads the registered fields from the YAML section.
+    /// \brief Reads the registered fields from the YAML section; throws unless maxNodes >= 2,
+    /// maxIterations >= 1 and nodeDistance >= 0.
     void LoadConfig() override;
-    /// \brief Resets the counters and checks the parameters (maxNodes >= 2, maxIterations >= 1).
+    /// \brief Resets the counters.
     void InitProcess() override;
     /// \brief Writes to the output event one linearized track per input track.
     /// \return Always true.

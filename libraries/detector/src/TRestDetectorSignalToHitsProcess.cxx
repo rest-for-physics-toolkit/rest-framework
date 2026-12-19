@@ -4,7 +4,8 @@
 /// for strips, the centre of a scintillator; undefined ones are NaN) and the pulse gives the energy and the
 /// time of the hits. The hit type (X, Y, XY, ...) is deduced from the coordinates that are defined. In a
 /// detector with drift, the coordinate along the drift is obtained from the time afterwards, by
-/// TRestDetectorHitsTimeProjectionProcess.
+/// TRestDetectorHitsTimeProjectionProcess. The signals of channels not in the readout give no hits; they
+/// are counted in the observable NSignalsWithoutChannel.
 ///
 /// Methods (energy, time of each hit):
 /// - onlyMax, tripleMax, tripleMaxAverage, gaussFit, landauFit, agetFit: one hit at the pulse maximum.
@@ -15,7 +16,8 @@
 ///   of the maximum in that range. For pulses without drift (scintillators, solid state, bolometers).
 /// - qCenter: one hit at the charge-weighted mean time, energy = mean charge per point (as legacy).
 /// - all: one hit per signal point.
-/// - intWindow: one hit per integration window of intWindow, if the mean charge is over threshold.
+/// - intWindow: one hit per integration window of intWindow, with the mean value of its points as energy,
+///   if it is over threshold.
 ///
 /// Differences with legacy: no driftVelocity (TRestDetectorHitsTimeProjectionProcess).
 ///
@@ -98,13 +100,9 @@ void TRestDetectorSignalToHitsProcess::LoadConfig() {
 }
 
 void TRestDetectorSignalToHitsProcess::InitProcess() {
-    auto* readouts = fManager ? dynamic_cast<TRestDetectorReadoutManager*>(
-                                    fManager->GetMetadataClass("TRestDetectorReadoutManager"))
-                              : nullptr;
-    if (!readouts) {
-        throw std::runtime_error("TRestDetectorSignalToHitsProcess: no TRestDetectorReadoutManager found");
-    }
-    fReadout = readouts->SelectReadout(fReadoutName, "TRestDetectorSignalToHitsProcess");
+    fReadout =
+        TRestDetectorReadoutManager::FindReadout(fManager, fReadoutName, "TRestDetectorSignalToHitsProcess");
+    RegisterObservable("NSignalsWithoutChannel", fNSignalsWithoutChannel);
 
     // The stored metadata keeps the readout used, not the default of the YAML
     UpdateYAMLFromParams<TRestDetectorSignalToHitsProcess>(fNode);
@@ -121,6 +119,7 @@ bool TRestDetectorSignalToHitsProcess::ProcessEvent(const TRestEvent& input, TRe
 
     hitsEvent->Initialize();
     hitsEvent->SetEventInfo(&input);
+    fNSignalsWithoutChannel = 0;
 
     for (int s = 0; s < signalEvent->GetNumberOfSignals(); s++) {
         const auto& signal = signalEvent->GetSignal(s);
@@ -129,6 +128,7 @@ bool TRestDetectorSignalToHitsProcess::ProcessEvent(const TRestEvent& input, TRe
 
         auto channelPos = fReadout->GetPositionFromChannel(daqID);
         if (std::isnan(channelPos.X()) && std::isnan(channelPos.Y()) && std::isnan(channelPos.Z())) {
+            fNSignalsWithoutChannel++;
             RESTDebug << "TRestDetectorSignalToHitsProcess: channel " << daqID << " not found in readout"
                       << RESTendl;
             continue;
@@ -175,8 +175,8 @@ bool TRestDetectorSignalToHitsProcess::ProcessEvent(const TRestEvent& input, TRe
                 for (int j = 0; j < graph.GetN(); j++) graph.SetPointY(j, smoothed[j]);
             }
             const auto hit = GetMax(graph, fMethod);
-            // Failures (empty signal, failed agetFit) return (-1, -1), rejected by the amplitude: negative
-            // times are valid. A failed gaussFit or landauFit gives the maximum point
+            // An empty signal returns (-1, -1), rejected by the amplitude: negative times are valid. A
+            // failed fit gives the maximum point
             if (std::isfinite(hit.first) && hit.second > 0) hits.push_back(hit);
         }
 

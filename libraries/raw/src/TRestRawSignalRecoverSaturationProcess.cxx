@@ -10,13 +10,20 @@
 /// Signals whose maximum is below minSaturationValue are skipped unless processAllSignals is true. With
 /// processAllSignals, signals with fewer than minSaturatedBins flat bins at the maximum are also processed:
 /// the nBinsIfNotSaturated bins around the maximum are replaced by the fit values (each bin is moved by
-/// the difference between the fit and its own value). Recovered values are clamped to the short range.
+/// the difference between the fit and its own value). The amount added to each bin is the difference
+/// rounded to the nearest integer, clamped to the short range; the observables add up these amounts.
 ///
 /// Parameters: minSaturatedBins (3), minSaturationValue (4095), processAllSignals (false),
 /// nBinsIfNotSaturated (20), baselineRange ([5,55]), baselineOption (""), pointsThreshold (2),
 /// signalThreshold (5), pointsOverThreshold (5), fitMargin (10), nPointsFlat (512).
 ///
-/// Observables: AddedAmplitude, AddedIntegral, SignalsSaturated, SignalsRecovered, SignalsIDsRecovered.
+/// Observables:
+/// - **AddedAmplitude**: sum over the recovered signals of the largest amount added to a bin (amounts are
+///   integers: the difference between the fit and the bin rounded to the nearest integer).
+/// - **AddedIntegral**: sum of the amounts added to all the recovered bins.
+/// - **SignalsSaturated**: signals considered saturated (or processed, with processAllSignals).
+/// - **SignalsRecovered**: signals modified by the fit.
+/// - **SignalsIDsRecovered**: IDs of the recovered signals (vector).
 ///
 /// Example:
 ///
@@ -49,13 +56,8 @@ static const bool TRestRawSignalRecoverSaturationProcess_FieldsRegistered = []()
     reg.RegisterField<P>("processAllSignals", &P::fProcessAllSignals);
     reg.RegisterField<P>("nBinsIfNotSaturated", &P::fNBinsIfNotSaturated);
     reg.RegisterField<P>("minSaturationValue", &P::fMinSaturationValue);
-    reg.RegisterField<P>("baselineRange", &P::fBaselineRange);
-    reg.RegisterField<P>("baselineOption", &P::fBaselineOption);
-    reg.RegisterField<P>("pointsThreshold", &P::fPointsThreshold);
-    reg.RegisterField<P>("signalThreshold", &P::fSignalThreshold);
-    reg.RegisterField<P>("pointsOverThreshold", &P::fPointsOverThreshold);
+    TRestRawPulseParameters::RegisterFields<P>(&P::fPulse, false);
     reg.RegisterField<P>("fitMargin", &P::fFitMargin);
-    reg.RegisterField<P>("nPointsFlat", &P::fNPointsFlat);
     return true;
 }();
 
@@ -89,14 +91,8 @@ TRestRawSignalRecoverSaturationProcess::TRestRawSignalRecoverSaturationProcess(c
 void TRestRawSignalRecoverSaturationProcess::LoadConfig() {
     TRestEventProcess::LoadConfig();
 
-    if (!fNode || fNode.IsNull()) {
-        RESTError << "TRestRawSignalRecoverSaturationProcess::LoadConfig - YAML node is missing" << RESTendl;
-        return;
-    }
-
     UpdateParamsFromYAML<TRestRawSignalRecoverSaturationProcess>(fNode);
-    fBaselineOption = TRestTools::NormalizeOption("baselineOption", fBaselineOption,
-                                                  TRestPulseShapeAnalysis::kBaselineOptions);
+    fPulse.Normalize();
     UpdateYAMLFromParams<TRestRawSignalRecoverSaturationProcess>(fNode);
 }
 
@@ -119,7 +115,7 @@ bool TRestRawSignalRecoverSaturationProcess::ProcessEvent(const TRestEvent& inpu
 
     fObs.clear();
 
-    const auto thrParams = std::make_pair(fPointsThreshold, fSignalThreshold);
+    const auto thrParams = fPulse.GetThresholds();
     const bool debug = GetVerboseLevel() >= TRestLogManager::REST_Verbose_Level::REST_Debug;
     auto skip = [&](const TRestRawSignal& sig, const std::string& reason) {
         if (debug)
@@ -160,8 +156,8 @@ bool TRestRawSignalRecoverSaturationProcess::ProcessEvent(const TRestEvent& inpu
         }
 
         double baseline = 0, sigma = 0;
-        if (!GetBaselineSigma(data, fBaselineRange.first, fBaselineRange.second, baseline, sigma,
-                              fBaselineOption)) {
+        if (!GetBaselineSigma(data, fPulse.fBaselineRange.first, fPulse.fBaselineRange.second, baseline,
+                              sigma, fPulse.fBaselineOption)) {
             skip(signal, "baseline calculation failed");
             continue;
         }
@@ -169,8 +165,8 @@ bool TRestRawSignalRecoverSaturationProcess::ProcessEvent(const TRestEvent& inpu
         std::vector<float> subtracted(nPoints);
         for (int i = 0; i < nPoints; i++) subtracted[i] = data[i] - baseline;
         std::pair<int, int> range = {0, nPoints};
-        const auto pointsOverThr =
-            GetPointsOverThreshold(subtracted, range, thrParams, fPointsOverThreshold, fNPointsFlat, sigma);
+        const auto pointsOverThr = GetPointsOverThreshold(
+            subtracted, range, thrParams, fPulse.fPointsOverThreshold, fPulse.fNPointsFlat, sigma);
 
         if (pointsOverThr.empty()) {
             skip(signal, "no points over threshold (baseline " + std::to_string(baseline) + ", sigma " +
@@ -219,15 +215,16 @@ bool TRestRawSignalRecoverSaturationProcess::ProcessEvent(const TRestEvent& inpu
         double signalAddedAmplitude = 0, signalAddedIntegral = 0;
         std::vector<int> deltas(nPoints, 0);
         for (int b : saturatedBins) {
-            // Difference to each bin value (the window of processAllSignals is not flat), keeping the
-            // recovered value within the range of a short sample
-            const double value =
-                std::clamp(fit->Eval(b) - data[b], (double)SHRT_MIN - data[b], (double)SHRT_MAX - data[b]);
-            if (value > 0 || fProcessAllSignals) {
-                deltas[b] = (int)value;
+            // Difference to each bin value (the window of processAllSignals is not flat), rounded to the
+            // nearest integer once (the amount stored and the one in the observables), keeping the recovered
+            // value within the range of a short sample
+            const int delta = (int)std::lround(
+                std::clamp(fit->Eval(b) - data[b], (double)SHRT_MIN - data[b], (double)SHRT_MAX - data[b]));
+            if (delta > 0 || (fProcessAllSignals && delta != 0)) {
+                deltas[b] = delta;
                 anyBinRecovered = true;
-                signalAddedIntegral += value;
-                signalAddedAmplitude = std::max(signalAddedAmplitude, value);
+                signalAddedIntegral += delta;
+                signalAddedAmplitude = std::max(signalAddedAmplitude, (double)delta);
             }
         }
 

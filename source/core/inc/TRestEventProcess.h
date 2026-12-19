@@ -1,6 +1,8 @@
 #ifndef TRESTEVENTPROCESS_H
 #define TRESTEVENTPROCESS_H
 
+#include <TRandom3.h>
+
 #include "TRestEvent.h"
 #include "TRestMetadata.h"
 // RegisterObservable uses TRestRun (TRestRun.h does not include this header): every process gets it
@@ -12,28 +14,8 @@ class TRestManager;
 /// \class TRestEventProcess
 /// \brief Abstract base for event-processing pipeline stages.
 ///
-/// A process consumes an input event and writes into an output event object.
-/// Returning `false` from `ProcessEvent` indicates that the event is rejected. The event is also rejected
-/// after the process if it does not pass the TRestCut of `cuts` (names of TRestCut in the manager).
-///
-/// Common configuration keys of every process (besides those of the derived class):
-///
-/// \code{.yaml}
-/// pipeline:
-///   class: TRestEventProcessManager
-///   myProcess:
-///     class: TRestSomeProcess
-///     verbose: info
-///     observables: ["all"]         # names offered by the process, "all" or "none" (default)
-///     cuts: ["fiducial"]           # TRestCut of the manager applied after the process
-/// \endcode
-///
-/// The observables are written in the analysis tree as `<processName>_<observable>`. A name in
-/// `observables` that the process does not offer throws at initialization.
-///
-/// A derived process implements GetInputEvent / GetOutputEvent (event class names; "None" as input for a
-/// generator creating the events, empty for processes of any event type taking the event of the
-/// previous one), InitProcess (registering its observables with RegisterObservable) and ProcessEvent.
+/// The parameters (YAML keys), the observables and an example are described in the class documentation
+/// (TRestEventProcess.cxx).
 ///
 /// \author Igor G. Irastorza
 /// \author Kaixiang Ni
@@ -55,6 +37,10 @@ class TRestEventProcess : public TRestMetadata {
     std::vector<std::string> fObservables = {"none"};
     /// Names of the TRestCut (in the manager) applied to the event after the process
     std::vector<std::string> fCutNames = {};
+    /// Seed of fRandom, the `seed` field of the processes that register it (0: a random seed). Otherwise
+    /// fRandom is re-seeded at each event with TRestEvent::EventSeed (seed, process name, event and
+    /// subevent IDs): independent of the threads and of the events processed before.
+    unsigned long fSeed = 0;
 
     /// \brief Default constructor.
     TRestEventProcess();
@@ -134,6 +120,17 @@ class TRestEventProcess : public TRestMetadata {
     void RegisterObservable(const std::string& name, T& variable) {
         if (!ShouldRegisterObservable(name)) return;
         fRunInfo->SetObservable(GetName() + "_" + name, variable);
+    }
+
+   protected:
+    /// Random generator of the processes with a `seed` field (InitRandom, SeedRandom)
+    TRandom3 fRandom;  //!
+
+    /// \brief Seeds fRandom with fSeed (0: a random seed); called in InitProcess
+    void InitRandom() { fRandom.SetSeed(fSeed); }
+    /// \brief Re-seeds fRandom for the event if fSeed is not 0; called at the start of ProcessEvent
+    void SeedRandom(const TRestEvent& event) {
+        if (fSeed != 0) fRandom.SetSeed(TRestEvent::EventSeed(fSeed, event, GetName()));
     }
 
    private:

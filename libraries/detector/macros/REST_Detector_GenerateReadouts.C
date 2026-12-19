@@ -28,7 +28,9 @@
 ///      name: "TREXDM_Plane1_Readout"
 ///      ...
 ///
-/// The paths of the YAML (decoding files, GDML) are relative to the working directory.
+/// The paths of the YAML (decoding files, GDML) are relative to the working directory. A key that is not a
+/// parameter of the readout (e.g. a typo of decodingFile) is an error (TRestMetadata::CheckConfig), as in the
+/// other readout macros.
 /// \param yamlFile YAML file with the readout sections (other sections are ignored).
 /// \param outputFile ROOT file written (RECREATE): nothing is kept if a readout fails.
 /// \param decodingName Name of the decoding stored with each readout.
@@ -87,6 +89,7 @@ int REST_Detector_GenerateReadouts(const std::string& yamlFile, const std::strin
             } else {
                 readout = std::make_unique<TRestFibreReadout>(yamlFile, section);
             }
+            readout->CheckConfig();  // a key that is not a parameter (e.g. a typo) is an error
             std::cout << "[+] " << section << ": " << className << " " << readout->GetName() << std::endl;
             readout->BuildGeometry();
         } catch (const std::exception& e) {

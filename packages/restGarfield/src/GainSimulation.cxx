@@ -1,10 +1,10 @@
 #include "GainSimulation.h"
 
 #include <cmath>
-#include <ctime>
 #include <filesystem>
 #include <memory>
 #include <stdexcept>
+#include <string>
 #include <vector>
 
 #include "Garfield/AvalancheMicroscopic.hh"
@@ -13,9 +13,9 @@
 #include "Garfield/MediumMagboltz.hh"
 #include "Garfield/Sensor.hh"
 #include "Garfield/SolidBox.hh"
+#include "GarfieldUtils.h"
 #include "TFile.h"
 #include "TRestDetectorTransportManager.h"
-#include "TRestVersion.h"
 #include "TransportSimulation.h"
 
 namespace {
@@ -28,8 +28,10 @@ constexpr double kInitialEnergy = 0.1;
 constexpr double kLateralSize = 50.;
 
 /// Sizes (electrons reaching the anode, z = 0) of the avalanches of one electron started at the mesh
-/// (z = gap) in a uniform field (V/cm) across a gap (cm)
-std::vector<double> SimulateAvalanches(Garfield::MediumMagboltz& gas, double gap, double field, int n) {
+/// (z = gap) in a uniform field (V/cm) across a gap (cm); each avalanche seeded from the seed, the name of
+/// the table, the field node and its index (SeedGarfield)
+std::vector<double> SimulateAvalanches(Garfield::MediumMagboltz& gas, double gap, double field, int n,
+                                       long seed, const std::string& name, int node) {
     const double half = kLateralSize * gap;
     Garfield::SolidBox box(0, 0, gap / 2, half, half, gap / 2);
     Garfield::GeometrySimple geometry;
@@ -48,6 +50,7 @@ std::vector<double> SimulateAvalanches(Garfield::MediumMagboltz& gas, double gap
     std::vector<double> sizes;
     const double tolerance = 1e-6 * gap;
     for (int i = 0; i < n; i++) {
+        SeedGarfield(seed, name, node, i);
         avalanche.AvalancheElectron(0, 0, gap - tolerance, 0, kInitialEnergy);
         int collected = 0;
         for (unsigned int e = 0; e < avalanche.GetNumberOfElectronEndpoints(); e++) {
@@ -71,6 +74,7 @@ void RunGainSimulation(const TRestDetectorMedium& medium, TRestDetectorGainTable
     const std::string fileName = mediumFile.string();
     const double gap = simulation.fGap;
     const double penning = simulation.fUsePenning ? simulation.fPenningRate : 0;
+    const long seed = ResolveSeed(simulation.fSeed);
 
     for (const double pressure : simulation.GetPressures(medium)) {
         const auto fields = simulation.GetFieldGrid(pressure);
@@ -106,8 +110,9 @@ void RunGainSimulation(const TRestDetectorMedium& medium, TRestDetectorGainTable
             table.fPenning = penning;
             std::vector<std::vector<double>> sizes;
             for (const double field : fields) {
-                sizes.push_back(
-                    SimulateAvalanches(*gas, gap * kCmPerMm, field * kVcmPerVmm, simulation.fAvalanches));
+                sizes.push_back(SimulateAvalanches(*gas, gap * kCmPerMm, field * kVcmPerVmm,
+                                                   simulation.fAvalanches, seed, "gain " + key,
+                                                   static_cast<int>(sizes.size())));
                 // Mean gain and Polya theta from the moments: sigma^2 / G^2 = 1 / (1 + theta)
                 double sum = 0, sum2 = 0;
                 for (const double size : sizes.back()) {
@@ -126,13 +131,9 @@ void RunGainSimulation(const TRestDetectorMedium& medium, TRestDetectorGainTable
                 }
             }
 
-            YAML::Node generator = YAML::Clone(simulation.GetYAMLNode());
-            generator["program"] = "Garfield++ AvalancheMicroscopic (uniform field)";
-            const std::time_t now = std::time(nullptr);
-            char date[32];
-            std::strftime(date, sizeof(date), "%Y-%m-%d %H:%M:%S", std::localtime(&now));
-            generator["date"] = date;
-            generator["code"] = REST_Version::GetSummary();
+            YAML::Node generator =
+                MakeGenerator("Garfield++ AvalancheMicroscopic (uniform field)", simulation.GetYAMLNode());
+            generator["seed"] = seed;
 
             // Locked (other processes may write other media or tables) until the file is closed
             const MediumFileLock lock(mediumFile);

@@ -17,10 +17,10 @@
 
 /// \brief Particles and isotopes produced in a restG4 simulation (legacy REST_Geant4_ListIsotopes,
 /// REST_Geant4_FindIsotopes and REST_Geant4_FindGammasEmitted): the number of tracks of each particle but
-/// e-, e+ and gamma (isotopes, alphas, neutrons...), in decreasing order, with the volumes where they are
-/// created (GetInitialVolume), written also to `outputFile` if given ("name count" per line, as legacy);
-/// and the spectrum of the initial kinetic energy (keV) of the gammas, drawn, in [gammaMin, gammaMax] (the
-/// whole range if gammaMax <= gammaMin) with `bins` bins.
+/// e-, e+ and gamma (isotopes, alphas, neutrons...), in decreasing order (by name if equal), with the
+/// volumes where they are created (GetInitialVolume), written also to `outputFile` if given ("name count"
+/// per line, as legacy); and the spectrum of the initial kinetic energy (keV) of the gammas, drawn, in
+/// [gammaMin, gammaMax] (the whole range if gammaMax <= gammaMin) with `bins` bins.
 ///
 /// \param fileName restG4 file with TRestGeant4Event (with tracks).
 /// \param outputFile Text file for the particle counts (not written if empty).
@@ -58,8 +58,10 @@ int REST_Geant4_ListIsotopes(const std::string& fileName, const std::string& out
         }
     }
 
+    // By count; equal counts by name (the order of the map): stable, the same with every standard library
     std::vector<std::pair<std::string, long long>> sorted(counts.begin(), counts.end());
-    std::sort(sorted.begin(), sorted.end(), [](const auto& a, const auto& b) { return a.second > b.second; });
+    std::stable_sort(sorted.begin(), sorted.end(),
+                     [](const auto& a, const auto& b) { return a.second > b.second; });
     std::cout << "REST_Geant4_ListIsotopes: " << run.GetEntries() << " entries of " << fileName << std::endl;
     std::ofstream output;
     if (!outputFile.empty()) output.open(outputFile);

@@ -110,13 +110,7 @@ class TRestRawSignal {
 /// \class TRestRawSignalEvent
 /// \brief Event container holding all digitized waveforms of one acquisition trigger.
 ///
-/// Each signal is a vector of 16-bit ADC samples identified by its signal ID (the DAQ channel, decoded into
-/// a readout channel by the detector library). The samples are stored contiguously (TRestRawSignalData)
-/// and accessed through TRestRawSignal views. In the event tree (named `TRestRawSignalEvent`) the signals
-/// are written in the branches `fSigSamples`, `fSigIDs` and `fSigOffsets`, besides the ones of TRestEvent.
-///
-/// Signal IDs are unique in an event: AddSignal ignores, with a warning, an ID that already exists.
-/// Adding or removing signals invalidates the references returned by GetSignal.
+/// The details are described in the class documentation (TRestRawSignalEvent.cxx).
 ///
 /// \author Javier Galán <javier.galan@unizar.es>
 /// \author JuanAn García <juanangp@unizar.es>
@@ -236,6 +230,37 @@ class TRestRawSignalEvent : public TRestEvent {
             fSignalData.offsets[i] -= sizeToRemove;
         }
         fSignalsViews.clear();
+    }
+
+    /// \brief Removes, in one pass, the signals whose ID satisfies `remove`; the others keep their order.
+    /// Linear in the samples of the event (RemoveSignal on each one moves the samples after it each time).
+    /// \return Number of signals removed.
+    template <class Predicate>
+    int RemoveSignalsIf(Predicate remove) {
+        const int nSignals = static_cast<int>(fSignalData.signalIDs.size());
+        int kept = 0;
+        size_t sample = 0;
+        for (int s = 0; s < nSignals; ++s) {
+            const int id = fSignalData.signalIDs[s];
+            if (remove(id)) continue;
+            const size_t start = static_cast<size_t>(fSignalData.offsets[s]);
+            const size_t end = (s + 1 < nSignals) ? static_cast<size_t>(fSignalData.offsets[s + 1])
+                                                  : fSignalData.allSamples.size();
+            // Moved towards the front (the destination is before the source, or already in place)
+            if (sample != start) {
+                std::copy(fSignalData.allSamples.begin() + start, fSignalData.allSamples.begin() + end,
+                          fSignalData.allSamples.begin() + sample);
+            }
+            fSignalData.signalIDs[kept] = id;
+            fSignalData.offsets[kept] = static_cast<int>(sample);
+            sample += end - start;
+            ++kept;
+        }
+        fSignalData.allSamples.resize(sample);
+        fSignalData.signalIDs.resize(kept);
+        fSignalData.offsets.resize(kept);
+        fSignalsViews.clear();
+        return nSignals - kept;
     }
 
     /// \brief Removes the first signal matching the given channel ID (nothing if not found).

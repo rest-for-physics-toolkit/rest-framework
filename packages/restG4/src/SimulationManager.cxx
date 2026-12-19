@@ -48,7 +48,7 @@ void PeriodicPrint(SimulationManager* simulationManager) {
         std::this_thread::sleep_for(std::chrono::seconds(2));
 
         if (!restG4Metadata->PrintProgress() &&
-            restG4Metadata->GetVerboseLevel() < TRestLogManager::REST_Verbose_Level::REST_Silent) {
+            restG4Metadata->GetVerboseLevel() < TRestLogManager::REST_Verbose_Level::REST_Warning) {
             continue;
         }
 
@@ -108,24 +108,28 @@ void PeriodicPrint(SimulationManager* simulationManager) {
     }
 }
 
-static SimulationManager* gCurrentSimulationManager = nullptr;
+namespace {
+// Set by the CTRL-C handler, read at the start of each event: the handler only does async-signal-safe
+// work (a flag and the default action back, so a second CTRL-C ends the program at once)
+volatile std::sig_atomic_t gInterruptRequested = 0;
+bool gInterruptHandlerInstalled = false;
 
-void interruptSignalHandler(int sig) {
-    cout << "\nStopping Run! Program was manually stopped by user (CTRL+C)!" << endl;
-
-    if (gCurrentSimulationManager) {
-        gCurrentSimulationManager->StopSimulation();
-    }
+void InterruptSignalHandler(int signum) {
+    gInterruptRequested = 1;
+    std::signal(signum, SIG_DFL);
 }
+}  // namespace
 
 void SimulationManager::BeginOfRunAction() {
     if (G4Threading::IsMultithreadedApplication() && G4Threading::G4GetThreadId() != -1) {
         return;
     }
 
-    gCurrentSimulationManager = this;
-
-    std::signal(SIGINT, interruptSignalHandler);
+    // Once: the biasing stages are several runs, a CTRL-C in one of them must not be rearmed
+    if (!gInterruptHandlerInstalled) {
+        std::signal(SIGINT, InterruptSignalHandler);
+        gInterruptHandlerInstalled = true;
+    }
 
     // The start of the simulation: the biasing stages are several runs, the time limit is for all of them
     if (fTimeStartUnix == 0) fTimeStartUnix = chrono::steady_clock::now().time_since_epoch().count();
@@ -135,8 +139,9 @@ void SimulationManager::BeginOfRunAction() {
     fPeriodicPrintThreadEndFlag = false;
 #ifndef GEANT4_WITHOUT_G4RunManagerFactory
     // gives segfault in old Geant4 versions such as 10.4.3, didn't look into it
+    // The progress every 2 s: at the verbose levels warning and above, or with printProgress at any level
     if (GetRestMetadata()->PrintProgress() ||
-        GetRestMetadata()->GetVerboseLevel() >= TRestLogManager::REST_Verbose_Level::REST_Silent) {
+        GetRestMetadata()->GetVerboseLevel() >= TRestLogManager::REST_Verbose_Level::REST_Warning) {
         fPeriodicPrintThread = make_unique<thread>(&PeriodicPrint, this);
     }
 #endif
@@ -149,7 +154,7 @@ void SimulationManager::EndOfRunAction() {
 
     fPeriodicPrintThreadEndFlag = true;
 
-    WriteEvents();
+    WriteEvents(true, true);
 
     if (fPeriodicPrintThread != nullptr) {
         if (fPeriodicPrintThread->joinable()) {
@@ -180,22 +185,20 @@ void SimulationManager::EndOfRunAction() {
     }
 }
 
+// The run, the metadata and the physics lists are owned by the TRestGeant4Manager of the Application
 SimulationManager::~SimulationManager() {
-    delete fRestRun;
-    delete fRestGeant4Metadata;
-    delete fRestGeant4PhysicsLists;
-
     for (auto& outputManager : fOutputManagerContainer) {
         delete outputManager;
     }
 }
 
-void SimulationManager::InsertEvent(std::unique_ptr<TRestGeant4Event>& event) {
+void SimulationManager::InsertEvents(int eventID, vector<unique_ptr<TRestGeant4Event>>& events) {
     lock_guard<mutex> guard(fSimulationManagerMutex);
-    fEventContainer.push(std::move(event));
+    fPendingEvents[eventID] = std::move(events);
+    events.clear();
 }
 
-void SimulationManager::WriteEvents(bool blocking) {
+void SimulationManager::WriteEvents(bool blocking, bool flush) {
     unique_lock<mutex> writeLock(fWriteMutex, defer_lock);
     if (blocking) {
         writeLock.lock();
@@ -205,20 +208,26 @@ void SimulationManager::WriteEvents(bool blocking) {
 
     // The queue is taken in batches: the workers keep inserting events while these are written, and the
     // stored events are counted (and the run stopped at the requested entries) after each batch, not only
-    // when the queue is empty (with many threads it may never be)
+    // when the queue is empty (with many threads it may never be). A batch holds the events of the
+    // consecutive Geant4 events from the next ID: an event waits for the events of lower IDs
     while (true) {
-        std::queue<unique_ptr<TRestGeant4Event> > events;
+        vector<unique_ptr<TRestGeant4Event>> events;
         {
             lock_guard<mutex> guard(fSimulationManagerMutex);
-            events.swap(fEventContainer);
+            while (!fPendingEvents.empty() && (flush || fPendingEvents.begin()->first == fNextEventID)) {
+                auto first = fPendingEvents.begin();
+                for (auto& event : first->second) events.push_back(std::move(event));
+                fNextEventID = first->first + 1;
+                fPendingEvents.erase(first);
+            }
+            if (flush) fNextEventID = 0;  // the event IDs of the next run start again from 0
         }
         if (events.empty()) {
             break;
         }
 
-        while (!events.empty()) {
-            fEvent.MoveFrom(std::move(*events.front()));
-            events.pop();
+        for (auto& event : events) {
+            fEvent.MoveFrom(std::move(*event));
 
             if (!fRestGeant4Metadata->GetStoreTracks()) {
                 fEvent.ClearTracks();
@@ -234,8 +243,7 @@ void SimulationManager::WriteEvents(bool blocking) {
         // of the file by ROOT; the metadata is only written at the end
         const double elapsed = GetElapsedTime();
         if (elapsed - fLastAutoSaveTime > kAutoSaveSeconds && !fRestRun->HasNullOutput()) {
-            for (auto& [name, tree] : fRestRun->fOutputEventTrees) tree->AutoSave("SaveSelf");
-            if (fRestRun->fOutputAnalysisTree) fRestRun->fOutputAnalysisTree->AutoSave("SaveSelf");
+            fRestRun->AutoSave();
             fLastAutoSaveTime = elapsed;
         }
 
@@ -342,7 +350,45 @@ OutputManager::OutputManager(const SimulationManager* simulationManager)
 }
 
 void OutputManager::UpdatePrimaryData(const G4Event* event) {
-    if (fEvent) fEvent->UpdatePrimaryData(event);
+    if (fEvent) fEventBuilder.UpdatePrimaryData(*fEvent, event);
+}
+
+void OutputManager::BuildActiveVolumeTables() {
+    const auto* metadata = fSimulationManager->GetRestMetadata();
+    const auto& geometryInfo = metadata->GetGeant4GeometryInfo();
+    const auto activeVolumes = metadata->GetActiveVolumes();
+    fActiveVolumeNotStored.assign(activeVolumes.size(), 0);
+    fActiveVolumeChances.clear();
+    fActiveIndexOfVolumeID.clear();
+    for (std::size_t i = 0; i < activeVolumes.size(); ++i) {
+        const int index = static_cast<int>(i);
+        const double chance = metadata->GetStorageChance(activeVolumes[i]);
+        if (chance < 1) fActiveVolumeChances.emplace_back(index, chance);
+        const int id = geometryInfo.GetIDFromVolume(activeVolumes[i]);
+        if (id >= 0) fActiveIndexOfVolumeID.emplace(id, index);
+    }
+    fActiveVolumeTablesBuilt = true;
+}
+
+const OutputManager::VolumeInfo& OutputManager::GetVolumeInfo(const G4VPhysicalVolume* volume) {
+    const auto it = fVolumeInfo.find(volume);
+    if (it != fVolumeInfo.end()) return it->second;
+
+    if (!fActiveVolumeTablesBuilt) BuildActiveVolumeTables();
+    const auto* metadata = fSimulationManager->GetRestMetadata();
+    // The Geant4 physical volume name (unique in the geometry, DetectorConstruction checks it), as the
+    // active and kill volumes and the volume IDs
+    const std::string& name = volume->GetName();
+    VolumeInfo info;
+    info.id = metadata->GetGeant4GeometryInfo().GetIDFromVolume(name);
+    info.kill = metadata->IsKillVolume(name);
+    info.activeIndex = metadata->GetActiveVolumeID(name);  // -1 if not active
+    return fVolumeInfo.emplace(volume, info).first->second;
+}
+
+bool OutputManager::IsVolumeIDStoredInEvent(int volumeID) const {
+    const auto it = fActiveIndexOfVolumeID.find(volumeID);
+    return it != fActiveIndexOfVolumeID.end() && IsActiveVolumeStoredInEvent(it->second);
 }
 
 void OutputManager::BeginOfEventAction() {
@@ -352,18 +398,22 @@ void OutputManager::BeginOfEventAction() {
     fBiasingKilledSecondaries.clear();
     fBiasingSequence = 0;
 
+    if (gInterruptRequested && !fSimulationManager->GetAbortFlag()) {
+        G4cout << "Stopping Run! Program was manually stopped by user (CTRL+C), a second CTRL+C ends it "
+                  "at once"
+               << G4endl;
+        fSimulationManager->StopSimulation();
+    }
     if (fSimulationManager->GetAbortFlag()) {
         G4RunManager::GetRunManager()->AbortRun(true);
     }
 
     // activeVolumes chance: the hits of each active volume are stored in this event with its probability
     // (legacy semantics; the Geant4 random engine of the thread, reproducible with the seed)
-    fVolumesNotStored.clear();
-    const auto* metadata = fSimulationManager->GetRestMetadata();
-    for (unsigned int i = 0; i < metadata->GetNumberOfActiveVolumes(); i++) {
-        const auto& volume = metadata->GetActiveVolumeName(i);
-        const double chance = metadata->GetStorageChance(volume);
-        if (chance < 1 && G4UniformRand() >= chance) fVolumesNotStored.insert(volume);
+    if (!fActiveVolumeTablesBuilt) BuildActiveVolumeTables();
+    std::fill(fActiveVolumeNotStored.begin(), fActiveVolumeNotStored.end(), 0);
+    for (const auto& [index, chance] : fActiveVolumeChances) {
+        if (G4UniformRand() >= chance) fActiveVolumeNotStored[index] = 1;
     }
 
     if (fSimulationManager->GetRestMetadata()->GetSimulationMaxTimeSeconds() != 0 &&
@@ -388,6 +438,7 @@ void OutputManager::UpdateEvent() {
         // volumes, sub-event data and sub-event ID, the caller sets it for the next sub-event)
         fEvent->Initialize();
     }
+    fEventBuilder.Reset();
     fEvent->SetID(event->GetEventID());
     fEvent->SetOK(true);
     // Unix time with nanoseconds: a rate in bins shorter than a second
@@ -403,7 +454,7 @@ void OutputManager::UpdateEvent() {
     }
 
     // The primaries of the current Geant4 event (also set by the primary generator, before)
-    fEvent->UpdatePrimaryData(event);
+    fEventBuilder.UpdatePrimaryData(*fEvent, event);
 
     const auto metadata = fSimulationManager->GetRestMetadata();
     if (metadata == nullptr) {
@@ -472,17 +523,19 @@ void OutputManager::FinishAndSubmitEvent() {
         fEvent->fEventData.eventTimeWall = elapsed.count() / 1000.;  // seconds
         fEvent->fEventData.eventTimeWallPrimaryGeneration = fEventTimeWallPrimaryGeneration;
 
-        fSimulationManager->InsertEvent(fEvent);
-        fSimulationManager->WriteEvents(false);
+        fSubmittedEvents.push_back(std::move(fEvent));
     }
     UpdateEvent();
 }
 
+void OutputManager::EndOfEventAction(int eventID) {
+    FinishAndSubmitEvent();
+    fSimulationManager->InsertEvents(eventID, fSubmittedEvents);
+    fSimulationManager->WriteEvents(false);
+}
+
 void OutputManager::RecordTrack(const G4Track* track) {
-    if (!IsValidTrack(track)) {
-        return;
-    }
-    if (!fEvent->InsertTrack(track)) {
+    if (!fEventBuilder.InsertTrack(*fEvent, track)) {
         return;
     }
 
@@ -492,14 +545,9 @@ void OutputManager::RecordTrack(const G4Track* track) {
     }
 }
 
-void OutputManager::UpdateTrack(const G4Track* track) {
-    if (!IsValidTrack(track)) {
-        return;
-    }
-    fEvent->UpdateTrack(track);
-}
+void OutputManager::UpdateTrack(const G4Track* track) { fEventBuilder.UpdateTrack(*fEvent, track); }
 
-void OutputManager::RecordStep(const G4Step* step) { fEvent->InsertStep(step); }
+void OutputManager::RecordStep(const G4Step* step) { fEventBuilder.InsertStep(*fEvent, step); }
 
 void OutputManager::AddSensitiveEnergy(double energy) { fEvent->AddEnergyToSensitiveVolume(energy); }
 
@@ -517,10 +565,9 @@ void OutputManager::ApplyBiasingVolume(const G4Step* step, const TRestGeant4Bias
                                              {to.x() / mm, to.y() / mm, to.z() / mm});
     if (t < 0) return;
 
-    // A kill volume (TRestGeant4Event::InsertStep) has already stopped the track: nothing to bias
-    const auto* metadata = fSimulationManager->GetRestMetadata();
+    // A kill volume (EventBuilder::InsertStep) has already stopped the track: nothing to bias
     const auto* preVolume = pre->GetPhysicalVolume();
-    if (preVolume != nullptr && metadata->IsKillVolume(preVolume->GetName())) return;
+    if (preVolume != nullptr && GetVolumeInfo(preVolume).kill) return;
 
     auto* track = const_cast<G4Track*>(step->GetTrack());
     track->SetTrackStatus(fStopAndKill);

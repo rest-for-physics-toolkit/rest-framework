@@ -16,23 +16,7 @@
 /// processing (files, input format...). TRestRun is a TRestRunInfo plus the processing; the runs of a
 /// TRestDataSet are TRestRunInfo (built from the TRestRun stored in the run files, no file opened).
 ///
-/// Its keys are part of the TRestRun section of a configuration:
-///
-/// \code{.yaml}
-/// run:
-///   class: TRestRun
-///   runNumber: 123
-///   subRunNumber: 0
-///   runType: calibration
-///   runUser: rest
-///   runTag: AlphaCAMM
-///   runDescription: Calibration with an Am-241 source
-///   experimentName: AlphaCAMM
-///   runInfo:
-///     meshVoltage: 300 V
-///     driftVoltage: 1000 V
-///   # mergedSubRuns, startTime, endTime, entriesSaved and exposureTime are written by REST
-/// \endcode
+/// The details are described in the class documentation (TRestRunInfo.cxx).
 ///
 /// \author Igor G. Irastorza
 /// \author Kaixiang Ni

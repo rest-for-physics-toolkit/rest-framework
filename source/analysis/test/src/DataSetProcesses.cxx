@@ -423,6 +423,14 @@ TEST(DataSetLogOdds, Errors) {
     EXPECT_THROW(TRestDataSetLogOdds("logOdds", YAML::Load("{observables: [{observable: x, range: [0, 1], "
                                                            "nBins: -1}]}")),
                  std::runtime_error);
+    // referenceSelection checked also without referenceFileName (a typo was ignored); any case accepted
+    EXPECT_THROW(TRestDataSetLogOdds("logOdds", YAML::Load("{referenceSelection: closets, observables: "
+                                                           "[{observable: x, range: [0, 1]}]}")),
+                 std::invalid_argument);
+    EXPECT_EQ(TRestDataSetLogOdds("logOdds", YAML::Load("{referenceSelection: Closest, observables: "
+                                                        "[{observable: x, range: [0, 1]}]}"))
+                  .fReferenceSelection,
+              "closest");
 
     // No entries of an observable in its range
     const std::string path = WriteDataSet(TestDirectory() / "Dataset.root", {{"x", {1, 2, 3}}});

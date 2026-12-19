@@ -48,9 +48,9 @@ struct AnalysisTree {
 
     AnalysisTree() : tree(std::make_unique<TTree>("AnalysisTree", "AnalysisTree")) {
         tree->SetDirectory(nullptr);
-        run.fOutputAnalysisTree = tree.get();
+        run.SetOutputAnalysisTree(tree.get());
     }
-    ~AnalysisTree() { run.fOutputAnalysisTree = nullptr; }
+    ~AnalysisTree() { run.SetOutputAnalysisTree(nullptr); }
 
     /// Current value of the observable processName_name
     template <typename T>
@@ -175,12 +175,15 @@ TEST(TrackEvent, RemoveSortAndMerge) {
     event.RemoveTrackHit(0, 0);
     EXPECT_EQ(event.GetNumberOfHits(0), 2);
     EXPECT_NEAR(event.GetTrack(0).GetHits().GetX(0), 1, 1e-6);
+    // The sigmas of the next track follow its first hit, one earlier now (TRACK-8)
+    EXPECT_NEAR(event.GetSigmaZ(1, 1), 0.3, 1e-6);
 
     // Removing the first track keeps the hits of the second one
     event.RemoveTrack(0);
     ASSERT_EQ(event.GetNumberOfTracks(), 1);
     EXPECT_EQ(event.GetTrackID(0), 2);
     EXPECT_EQ(event.GetTotalHits(), 2);
+    EXPECT_NEAR(event.GetSigmaZ(0, 1), 0.3, 1e-6);
     EXPECT_NEAR(event.GetTrackEnergy(0), 6, 1e-6);
 
     event.RemoveTracks();
@@ -334,6 +337,11 @@ TEST(TrackLinearizationProcess, NodesAlongTheLine) {
         EXPECT_NEAR(std::min(nodes.GetZ(0), nodes.GetZ(last)), 0, 1e-3);
         EXPECT_NEAR(std::max(nodes.GetZ(0), nodes.GetZ(last)), 20, 1e-3);
         EXPECT_NEAR(output.GetTrackEnergy(0), 41, 1e-3);
+    }
+
+    // Parameters out of range throw at configuration (were only logged, every track copied unchanged)
+    for (const std::string yaml : {"{maxNodes: 1}", "{maxIterations: 0}", "{nodeDistance: -1 mm}"}) {
+        EXPECT_THROW(TRestTrackLinearizationProcess("linear", YAML::Load(yaml)), std::runtime_error) << yaml;
     }
 }
 

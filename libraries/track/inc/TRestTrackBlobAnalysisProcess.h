@@ -13,6 +13,9 @@ class TRestHits;
 /// (after TRestTrackPathMinimizationProcess): their positions, distance and the energy of the nodes inside
 /// spheres around them, for the main track or the main track of each projection.
 ///
+/// The parameters (YAML keys), the observables and an example are described in the class documentation
+/// (TRestTrackBlobAnalysisProcess.cxx).
+///
 /// \author Javier Galán <javier.galan@unizar.es>
 /// \author JuanAn García <juanangp@unizar.es>
 class TRestTrackBlobAnalysisProcess : public TRestEventProcess {

@@ -1,3 +1,50 @@
+/// \class TRestDataSetProcess
+/// Process of a TRestDataSetProcessManager: computes its parameters from a reference dataset (e.g.
+/// the calibration line from the peaks of a calibration) and adds columns to the dataset processed with them.
+///
+/// A process works in two steps, called by the manager for each dataset:
+/// 1. ObtainParameters: the parameters (results, registered fields) are read from the reference if it was
+///    processed by this process, otherwise computed on it (ComputeParameters, implemented by each process:
+///    peak fits in TRestDataSetCalibration and TRestDataSetGainMap, PDFs in TRestDataSetLogOdds). The
+///    reference is only read, its columns are not changed.
+/// 2. Apply: the columns computed with the parameters are added to the dataset processed (e.g. the
+///    calibrated energy of a background with the parameters of a calibration).
+///
+/// Parameters common to all the dataset processes:
+/// * referenceFileName: dataset where the parameters are computed, used as it is (the previous processes
+///   of the pipeline are not applied to it). Empty: the dataset processed, with the columns of the
+///   previous processes. A pattern (* and ?) must match a single dataset, unless referenceSelection is
+///   given. `restManager --r <process>=<file>` sets it.
+/// * referenceSelection: how a dataset is chosen among those matching referenceFileName: "closest" in time
+///   to the dataset processed (the smallest gap between their start and end times, 0 if they overlap;
+///   then the closest middle times, then the first by name), e.g. the calibration taken nearest to a
+///   background. Empty (default): a single match. Another value throws at configuration.
+/// * cuts: names of the TRestCut (defined in the manager) applied to the reference; they can use run
+///   parameters, dates and units as those of TRestDataSet (GetCutExpression).
+///
+/// If the reference has in its metadata a process with the same name and class (a dataset processed by
+/// it), its stored configuration, with its results, is used and nothing is computed.
+///
+/// Results:
+/// * referenceUsed: the dataset used as reference (chosen by referenceSelection).
+/// * parametersFileName: the dataset where the parameters were computed. The same as referenceUsed unless
+///   they were read from it: then the one where they were originally computed (stored with them), e.g. a
+///   background B with a calibration A as reference, A processed with the parameters computed on C:
+///   referenceUsed is A and parametersFileName is C.
+///
+/// The objects of a process (spectra, fits, PDFs) are in the folder RESTDataSetStore/<class>/<name> of the
+/// dataset (e.g. RESTDataSetStore/TRestDataSetCalibration/calib), its configuration with the results in
+/// RESTMetadataStore as any metadata.
+///
+/// \code{.yaml}
+/// calib:
+///   class: TRestDataSetCalibration   # a derived class, with its own keys
+///   referenceFileName: "Dataset_Calibration_*.root"
+///   referenceSelection: closest
+///   cuts: ["energy"]
+///   # referenceUsed and parametersFileName are results, written by REST
+/// \endcode
+
 #include "TRestDataSetProcess.h"
 
 #include <TDirectory.h>
@@ -34,6 +81,28 @@ std::string TRestDataSetProcess::AsDouble(ROOT::RDF::RNode& frame, const std::st
     return name;
 }
 
+void TRestDataSetProcess::CheckFolds(const std::string& context, int folds, const std::string& foldColumn) {
+    if (folds < 1) throw std::runtime_error(context + ": folds " + std::to_string(folds) + " (at least 1)");
+    if (folds > 1 && foldColumn.empty()) throw std::runtime_error(context + ": folds without foldColumn");
+}
+
+std::string TRestDataSetProcess::GetFoldExpression(int folds, const std::string& foldColumn) {
+    if (folds == 1) return "0";
+    const std::string n = std::to_string(folds) + "LL";
+    return "static_cast<int>((static_cast<long long>(" + foldColumn + ") % " + n + " + " + n + ") % " + n +
+           ")";
+}
+
+/// \brief Checks the fields of the base class, called by the LoadConfig of the derived classes:
+/// referenceSelection empty or "closest" (normalised, any case), also without referenceFileName (a typo
+/// would otherwise pass until a reference pattern is given). Throws std::invalid_argument otherwise.
+void TRestDataSetProcess::CheckBaseConfig() {
+    if (!fReferenceSelection.empty()) {
+        fReferenceSelection =
+            TRestTools::NormalizeOption("referenceSelection", fReferenceSelection, {"closest"});
+    }
+}
+
 void TRestDataSetProcess::LoadStoredConfig(const YAML::Node& config) {
     SetYAMLNode(TRestYAMLUtils::Detach(config));
     LoadConfig();
@@ -42,10 +111,6 @@ void TRestDataSetProcess::LoadStoredConfig(const YAML::Node& config) {
 std::string TRestDataSetProcess::ResolveReference(const TRestDataSet& dataSet) const {
     const std::string context = GetClassName() + " '" + fName + "'";
     if (fReferenceFileName.empty()) return dataSet.fInputFileName;
-    if (!fReferenceSelection.empty() && fReferenceSelection != "closest") {
-        throw std::runtime_error(context + ": referenceSelection '" + fReferenceSelection +
-                                 "' is not valid (\"closest\" or empty)");
-    }
     std::vector<std::string> files;
     for (const auto& file : TRestTools::GetFilesMatchingPattern(fReferenceFileName))
         files.push_back(TRestTools::GetFullPath(file));
@@ -82,31 +147,20 @@ std::string TRestDataSetProcess::ResolveReference(const TRestDataSet& dataSet) c
     return closest;
 }
 
-std::string TRestDataSetProcess::GetCutExpression(const std::vector<std::string>& cutNames) const {
-    std::string expression;
-    for (const auto& name : cutNames) {
-        const TRestCut* cut = nullptr;
-        if (fManager) {
-            for (const auto* c : fManager->GetMetadataOfType<TRestCut>()) {
-                if (c->GetName() == name) cut = c;
-            }
-        }
-        if (!cut) {
-            throw std::runtime_error(GetClassName() + " '" + fName + "': TRestCut '" + name +
-                                     "' not found in the manager");
-        }
-        const std::string condition = cut->GetExpression();
-        if (condition.empty()) continue;
-        if (!expression.empty()) expression += " && ";
-        expression += "(" + condition + ")";
-    }
-    return expression;
+std::string TRestDataSetProcess::GetCutExpression(const TRestDataSet& dataSet, ROOT::RDF::RNode& frame,
+                                                  const std::vector<std::string>& cutNames) const {
+    const std::vector<TRestCut*> cuts =
+        fManager ? fManager->GetMetadataOfType<TRestCut>() : std::vector<TRestCut*>{};
+    const std::string expression =
+        TRestCut::JoinExpressions(cuts, cutNames, GetClassName() + " '" + fName + "' (cuts of the manager)");
+    return expression.empty() ? expression : dataSet.ExpandExpression(frame, expression);
 }
 
 void TRestDataSetProcess::ObtainParameters(const TRestDataSet& dataSet, const TRestManager* manager) {
     fManager = manager;
-    // The cuts applied to the reference
-    const std::string cutExpression = GetCutExpression(fCutNames);
+    // The cuts must be in the manager, also when the parameters are read (Apply may use them)
+    TRestCut::JoinExpressions(manager ? manager->GetMetadataOfType<TRestCut>() : std::vector<TRestCut*>{},
+                              fCutNames, GetClassName() + " '" + fName + "' (cuts of the manager)");
 
     // A dataset generated in memory (not in a file yet) is its own reference: computed, it has no processes;
     // the reference is the file it will be written to
@@ -147,15 +201,17 @@ void TRestDataSetProcess::ObtainParameters(const TRestDataSet& dataSet, const TR
 
     RESTInfo << GetClassName() << " '" << fName << "': computing the parameters on " << fReferenceUsed
              << RESTendl;
-    if (fReferenceFileName.empty()) {
-        ROOT::RDF::RNode frame = dataSet.GetDataFrame();
-        if (!cutExpression.empty()) frame = frame.Filter(cutExpression);
-        ComputeParameters(dataSet, frame);
-    } else {
-        const TRestDataSet reference(referenceFile);
+    // The cuts applied to the reference
+    auto compute = [this](const TRestDataSet& reference) {
         ROOT::RDF::RNode frame = reference.GetDataFrame();
-        if (!cutExpression.empty()) frame = frame.Filter(cutExpression);
+        const std::string cuts = GetCutExpression(reference, frame, fCutNames);
+        if (!cuts.empty()) frame = frame.Filter(cuts);
         ComputeParameters(reference, frame);
+    };
+    if (fReferenceFileName.empty()) {
+        compute(dataSet);
+    } else {
+        compute(TRestDataSet(referenceFile));
     }
     fParametersFileName = fReferenceUsed;
     UpdateYAMLFromParams<TRestDataSetProcess>(fNode);

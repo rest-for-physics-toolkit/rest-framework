@@ -4,6 +4,7 @@
 #include <cstdint>
 #include <map>
 #include <memory>
+#include <stdexcept>
 #include <string>
 
 #include "TRestRawDAQMetadata.h"
@@ -11,6 +12,13 @@
 
 /// \file RunConfig.h
 /// \brief Configuration of restDAQ (femclient).
+
+/// \brief CTRL-C during `addMetadata` (the questions of the run info): it ends femclient, also in a command
+/// file (any other command goes on after CTRL-C, see CommandFetcher)
+class SessionAborted : public std::runtime_error {
+   public:
+    using std::runtime_error::runtime_error;
+};
 
 /// \class RunConfig
 /// \brief Configuration of restDAQ: the TRestRun (run numbers, tags, runInfo, output files) and the
@@ -47,12 +55,15 @@ class RunConfig {
     void SetVerboseLevel(const std::string& vFlag);
 
     /// \brief `addMetadata`: asks for the runTag, the runType and each runInfo key of the run and writes
-    /// them in the configuration file
+    /// them in the configuration file. CTRL-C while it asks throws SessionAborted (femclient ends)
     void UpdateInfo();
 
-    /// \brief A new run (`fopen`): a new run number if the configuration has `runNumber: auto`, subrun of
-    /// the configuration
+    /// \brief A new run (`fopen`): a new run number if the configuration has `runNumber: auto` (counter of
+    /// $REST_HOME/.rest/runNumber) or `runNumber: incremental` (GetLastRunNumber + 1), subrun 1
     void NewRun();
+    /// \brief The largest run number of the output files in the data directory (the files matching the
+    /// file name of outputFileName), -1 if none
+    int GetLastRunNumber() const;
     /// \brief Name of the output file of the current run and subrun (outputFileName of the TRestRun)
     std::string GetOutputFileName() const;
     /// \brief outputFileName of the configuration, with its [parameters] and without mainDataPath
@@ -69,7 +80,10 @@ class RunConfig {
     std::string runSection;
     /// runNumber: auto, a new number in each run
     bool autoRunNumber = false;
+    /// runNumber: incremental, the last run number of the data directory + 1 in each run
+    bool incrementalRunNumber = false;
     /// outputFileName of the configuration, with its [parameters]
     std::string outputPattern;
-    int firstSubRun = 0;
+    /// The first subrun (file) of each run
+    static constexpr int kFirstSubRun = 1;
 };

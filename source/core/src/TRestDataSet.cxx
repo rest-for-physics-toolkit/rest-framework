@@ -35,7 +35,8 @@
 /// * filePattern: the files the dataset is generated from (TRestTools::GetFilesMatchingPattern, * and ?
 ///   in the file name, e.g. "data/R000*_Calibration_*.root", or datasets to merge, "Dataset_*.root").
 /// * inputFileName: a dataset already generated, opened as it is; its stored configuration is kept apart,
-///   not changed. Not for the generation.
+///   not changed. Not for the generation: it cannot be given with filePattern, observables, runConditions,
+///   cuts or columns.
 /// * observables: patterns (* and ?) of the analysis tree columns written, e.g. ["trackLineAnalysis_*",
 ///   "rawAnalysis_NumberOfSignals"]. Empty (default): all. eventID, subEventID, timeSeconds, timeNanoSecs
 ///   (if available) and runIndex are always written.
@@ -46,7 +47,8 @@
 ///   `runInfo.meshVoltage > 300 V`, is also converted to REST units), a text as a std::string (e.g.
 ///   `runTag == "Calibration"`), a date with date("YYYY/MM/DD HH:MM") (local time; also YYYY-MM-DD, with
 ///   or without HH:MM or HH:MM:SS), e.g. `startTime > date("2022/04/28 00:00")`. A run is selected if it
-///   fulfills all of them; a parameter used must be in all the runs.
+///   fulfills all of them; a parameter used must be in all the runs. The files without a run selected are
+///   not read (they may have another analysis tree, e.g. an older processing).
 /// * cuts: names of the TRestCut applied to the entries (sections of the same YAML).
 /// * columns: name: expression of new columns, in order (a column can use the previous ones), with
 ///   observables and run parameters (the value of the run of each entry), e.g.
@@ -296,6 +298,22 @@ void TRestDataSet::LoadConfig() {
 
 void TRestDataSet::ReadConfig() {
     UpdateParamsFromYAML<TRestDataSet>(fNode);
+    // inputFileName opens a dataset as it is: the keys of the generation would be ignored (and a manager
+    // would generate the dataset from filePattern while the processes take inputFileName as reference)
+    if (!fInputFileName.empty()) {
+        const std::vector<std::pair<std::string, bool>> generationKeys = {
+            {"filePattern", !fFilePattern.empty()},
+            {"observables", !fObservables.empty()},
+            {"runConditions", !fRunConditions.empty()},
+            {"cuts", !fCutNames.empty()},
+            {"columns", fColumnsConfig && fColumnsConfig.size() > 0}};
+        for (const auto& [key, given] : generationKeys) {
+            if (!given) continue;
+            throw std::runtime_error("TRestDataSet '" + fName + "': inputFileName opens a dataset already " +
+                                     "generated, it cannot be given with " + key +
+                                     " (a key of the generation)");
+        }
+    }
     for (const auto& [name, condition] : fRunConditions) {
         if (condition.empty()) {
             throw std::runtime_error("TRestDataSet '" + fName + "': empty run condition " + name);
@@ -314,7 +332,7 @@ void TRestDataSet::ReadConfig() {
     UpdateYAMLFromParams<TRestDataSet>(fNode);
 }
 
-std::string TRestDataSet::DefineRunParameters(ROOT::RDF::RNode& frame, const std::string& expression) const {
+std::string TRestDataSet::ExpandExpression(ROOT::RDF::RNode& frame, const std::string& expression) const {
     std::set<std::string> columns;
     for (const auto& column : frame.GetColumnNames()) columns.insert(column);
     std::vector<YAML::Node> parameters;
@@ -403,7 +421,6 @@ void TRestDataSet::Generate(const std::vector<TRestCut*>& cuts) {
     for (const auto& file : TRestTools::GetFilesMatchingPattern(fFilePattern)) {
         fInputFiles.push_back(TRestTools::GetFullPath(file));
     }
-    std::sort(fInputFiles.begin(), fInputFiles.end());
     if (fInputFiles.empty()) {
         throw std::runtime_error("TRestDataSet '" + fName + "': no files match " + fFilePattern);
     }
@@ -420,6 +437,7 @@ void TRestDataSet::Generate(const std::vector<TRestCut*>& cuts) {
     // The processings of each input file: its own, or those of a dataset (Run::processing)
     std::vector<std::vector<YAML::Node>> inputProcessings;
     std::optional<bool> dataSets;
+    std::vector<long long> fileEntries;
     fInputEntries = 0;
     fInputFileNode.reset();
     fInputMetadata.reset();
@@ -432,7 +450,7 @@ void TRestDataSet::Generate(const std::vector<TRestCut*>& cuts) {
             throw std::runtime_error("TRestDataSet '" + fName + "': cannot open " + fileName);
         }
         auto* tree = file->Get<TTree>("AnalysisTree");
-        if (tree) fInputEntries += tree->GetEntries();
+        fileEntries.push_back(tree ? tree->GetEntries() : 0);
         auto runs = ReadRuns(file.get());
         const bool isDataSet = runs.has_value();
         // The metadata of the first input file with runs selected are kept and written, the runs must have
@@ -473,7 +491,7 @@ void TRestDataSet::Generate(const std::vector<TRestCut*>& cuts) {
                 .Define("runIndex", [](unsigned long long entry) { return static_cast<int>(entry); },
                         {"rdfentry_"});
         for (const auto& [name, condition] : fRunConditions) {
-            runFrame = runFrame.Filter(DefineRunParameters(runFrame, condition), name);
+            runFrame = runFrame.Filter(ExpandExpression(runFrame, condition), name);
         }
         auto passed = runFrame.Take<int>("runIndex");
         selected = std::set<int>(passed->begin(), passed->end());
@@ -552,13 +570,20 @@ void TRestDataSet::Generate(const std::vector<TRestCut*>& cuts) {
     RESTInfo << "TRestDataSet '" << fName << "': " << fRuns.size() << " runs selected of " << allRuns.size()
              << RESTendl;
 
-    fFrame = std::make_unique<ROOT::RDataFrame>("AnalysisTree", fInputFiles);
+    // Only the files with runs selected are read: the others may have another analysis tree
+    std::vector<std::string> frameFiles;
+    // Input file (index in fInputFiles, as in newIndex) of each sample, from its id "fileName/AnalysisTree"
+    std::map<std::string, int> sampleIds;
+    for (size_t f = 0; f < fInputFiles.size(); f++) {
+        if (std::all_of(newIndex[f].begin(), newIndex[f].end(), [](int index) { return index < 0; }))
+            continue;
+        frameFiles.push_back(fInputFiles[f]);
+        sampleIds[fInputFiles[f] + "/AnalysisTree"] = f;
+        fInputEntries += fileEntries[f];
+    }
+    fFrame = std::make_unique<ROOT::RDataFrame>("AnalysisTree", frameFiles);
     std::vector<std::string> treeColumns = fFrame->GetColumnNames();
     ROOT::RDF::RNode frame(*fFrame);
-
-    // Input file of each sample (file), from its id "fileName/AnalysisTree"
-    std::map<std::string, int> sampleIds;
-    for (size_t i = 0; i < fInputFiles.size(); i++) sampleIds[fInputFiles[i] + "/AnalysisTree"] = i;
     frame = frame.DefinePerSample(
         kInputFileColumn, [sampleIds](unsigned int, const ROOT::RDF::RSampleInfo& info) {
             const auto it = sampleIds.find(info.AsString());
@@ -574,21 +599,20 @@ void TRestDataSet::Generate(const std::vector<TRestCut*>& cuts) {
         frame =
             frame.Define("runIndex", [newIndex](int file) { return newIndex[file][0]; }, {kInputFileColumn});
     }
-    if (fRuns.size() < allRuns.size())
-        frame = frame.Filter([](int index) { return index >= 0; }, {"runIndex"});
+    // Runs not selected in the files read (datasets)
+    const bool runsLeftOut = std::any_of(sampleIds.begin(), sampleIds.end(), [&newIndex](const auto& sample) {
+        const auto& indices = newIndex[sample.second];
+        return std::any_of(indices.begin(), indices.end(), [](int index) { return index < 0; });
+    });
+    if (runsLeftOut) frame = frame.Filter([](int index) { return index >= 0; }, {"runIndex"});
 
     // Cuts on the entries
     fCutConfigs.clear();
     for (const auto& cutName : fCutNames) {
-        TRestCut* cut = nullptr;
-        for (auto* c : cuts) {
-            if (c && c->GetName() == cutName) cut = c;
-        }
-        if (!cut)
-            throw std::runtime_error("TRestDataSet '" + fName + "': TRestCut '" + cutName + "' not found");
+        TRestCut* cut = TRestCut::Find(cuts, cutName, "TRestDataSet '" + fName + "'");
         fCutConfigs.emplace_back(cut->GetName(), cut->GetYAMLNode());
         const std::string expression = cut->GetExpression();
-        if (!expression.empty()) frame = frame.Filter(DefineRunParameters(frame, expression), cutName);
+        if (!expression.empty()) frame = frame.Filter(ExpandExpression(frame, expression), cutName);
     }
     fDataFrame = frame;
 
@@ -620,7 +644,7 @@ void TRestDataSet::Open(const std::string& fileName) {
     // Its configuration and the TRestCut it applied, kept apart as TRestRun::fInputFileNode
     fInputMetadata = TRestYAMLUtils::ReadMetadataStore(file.get());
     const auto [instance, node] = TRestYAMLUtils::GetMetadataClass(fInputMetadata, "TRestDataSet");
-    fInputFileNode.reset(node);
+    fInputFileNode.reset(node ? node : YAML::Node());  // null without a TRestDataSet section
     if ((!fNode || !fNode.IsMap()) && !instance.empty()) SetName(instance);
 
     fRuns = std::move(*runs);
@@ -640,7 +664,7 @@ void TRestDataSet::Open(const std::string& fileName) {
 void TRestDataSet::Define(const std::string& name, const std::string& expression) {
     if (!fFrame) throw std::runtime_error("TRestDataSet '" + fName + "': Generate before Define");
     ROOT::RDF::RNode frame = fDataFrame;
-    const std::string definition = DefineRunParameters(frame, expression);
+    const std::string definition = ExpandExpression(frame, expression);
     fDataFrame = frame.Define(name, definition);
     if (std::find(fColumns.begin(), fColumns.end(), name) == fColumns.end()) fColumns.push_back(name);
 }

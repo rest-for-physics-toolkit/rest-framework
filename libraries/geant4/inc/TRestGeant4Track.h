@@ -2,6 +2,7 @@
 #define TRESTGEANT4TRACK_H
 
 #include <Math/Vector3D.h>
+#include <Rtypes.h>
 
 #include <cstddef>
 #include <optional>

@@ -32,7 +32,6 @@ class TRestDetectorAvalancheProcess : public TRestEventProcess {
     bool fCellChecked = false;  //!
     /// A hit without readout normal (no charge sharing) has been reported (once)
     bool fNormalWarned = false;  //!
-    TRandom3 fRandom;            //!
 
     /// \brief Warns once if the cell of the response and the pixel of the readout differ by more than 5 %
     void CheckCell(const TRestDetectorReadout::PixelPosition& pixel);
@@ -55,22 +54,23 @@ class TRestDetectorAvalancheProcess : public TRestEventProcess {
     /// `readout`: name of the readout (in TRestDetectorReadoutManager) locating the hits in its pixels, used
     /// with a response with the map of the cell. It can be omitted if the manager contains a single readout.
     std::string fReadoutName = "";
-    /// Seed of the random generator (0: random seed). Otherwise the generator is re-seeded at each event
-    /// with TRestEvent::EventSeed (seed, process name, event and subevent IDs): independent of the threads.
-    unsigned long fSeed = 0;
 
-    /// Written with the values used (not inputs): mean gain and Polya parameter at the field (or of the
-    /// collected avalanches of the response)
-    double fGain = 0;
-    /// Polya parameter theta at the field, written with the value used (not an input)
-    double fTheta = 0;
-    /// Transparency of the response (fraction of the electrons amplified; 1 with a gain table), written with
-    /// the value used (not an input)
-    double fTransparency = 1;
-    /// Sigma (mm) of the displacement of the hits in the readout plane from the charge sharing of the
-    /// response (TRestDetectorAmplificationResponse::GetSharingSigma; 0 with a gain table), written with the
-    /// value used (not an input)
-    double fSharingSigma = 0;
+    /// Mean gain: given (> 0), used instead of the one of the gain table; negative (default), the one of the
+    /// table at the field. Written with the value used (with responseFile, the mean of its avalanches)
+    double fGain = -1;
+    /// Polya parameter theta: given (> -1), used instead of the one of the table; -1 or less (default), the
+    /// one of the table at the field. Written with the value used (with responseFile, the one of its
+    /// avalanches)
+    double fTheta = -1;
+    /// Transparency (fraction of the electrons amplified) with responseFile: given (0 to 1), used instead of
+    /// the one of the response (not with the map of the cell); negative (default), the one of the response.
+    /// Written with the value used (1 with a gain table)
+    double fTransparency = -1;
+    /// Sigma (mm) of the displacement of the hits in the readout plane from the charge sharing, with
+    /// responseFile: given (>= 0), used instead of the one of the response
+    /// (TRestDetectorAmplificationResponse::GetSharingSigma); negative (default), the one of the response.
+    /// Written with the value used (0 with a gain table)
+    TRestWithUnits fSharingSigma = -1;
 
     /// \brief Default constructor (no configuration).
     TRestDetectorAvalancheProcess();

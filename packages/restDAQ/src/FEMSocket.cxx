@@ -82,9 +82,11 @@ void FEMSocket::Send(const char* cmd) const {
 int FEMSocket::Receive(void* buffer, size_t size, int timeoutSeconds, const std::atomic<bool>* abort) {
     const auto start = std::chrono::steady_clock::now();
     while (true) {
+        remote_size = sizeof(remote);
         const int length = recvfrom(client, buffer, size, 0, (struct sockaddr*)&remote, &remote_size);
-        if (length >= 0) return length;
-        if (errno != EWOULDBLOCK && errno != EAGAIN && errno != EINTR) {
+        // Only the replies of the target (its address, any port); a datagram of another sender is skipped
+        if (length >= 0 && remote.sin_addr.s_addr == target.sin_addr.s_addr) return length;
+        if (length < 0 && errno != EWOULDBLOCK && errno != EAGAIN && errno != EINTR) {
             if (abort && *abort) return -1;
             throw std::runtime_error("recvfrom failed: " + std::string(strerror(errno)));
         }
@@ -93,7 +95,14 @@ int FEMSocket::Receive(void* buffer, size_t size, int timeoutSeconds, const std:
             std::chrono::duration_cast<std::chrono::seconds>(std::chrono::steady_clock::now() - start)
                 .count();
         if (elapsed >= timeoutSeconds) {
-            throw std::runtime_error("TIMEOUT: No reply after " + std::to_string(elapsed) + " seconds");
+            throw CommandTimeout("TIMEOUT: No reply after " + std::to_string(elapsed) + " seconds");
         }
     }
+}
+
+int FEMSocket::Drain() {
+    char discarded[8192];
+    int count = 0;
+    while (recvfrom(client, discarded, sizeof(discarded), MSG_DONTWAIT, nullptr, nullptr) >= 0) ++count;
+    return count;
 }

@@ -221,6 +221,12 @@ void TRestFibreReadout::BuildGrids() {
                 count[t] = static_cast<int>(std::floor((size - offset) / family.fPitch + 1e-9)) + 1;
             }
         }
+        // An offset out of [0, size] leaves the family without fibres: an error of the configuration
+        if (count[0] == 0 || count[1] == 0) {
+            throw std::runtime_error("TRestFibreReadout '" + fName + "': the family along " + family.fAxis +
+                                     " (volume '" + family.fVolume +
+                                     "') has no fibres: offset out of [0, size] of the box");
+        }
         grid.nU = count[0];
         grid.nV = count[1];
         grid.ends = family.GetReadoutEnds();
@@ -285,7 +291,7 @@ void TRestFibreReadout::BuildGeometry() {
 
     // Decoding: the file if given (not empty nor the default of TRestDetectorReadout), otherwise DAQ ID =
     // physical ID
-    if (!fDecodingFile.empty() && fDecodingFile != "default_decoding.dec") {
+    if (!fDecodingFile.empty() && fDecodingFile != kDefaultDecodingFile) {
         if (!LoadDecoding(fDecodingFile)) {
             throw std::runtime_error("TRestFibreReadout::BuildGeometry - cannot load the decoding file '" +
                                      fDecodingFile + "' (not found or without channels)");

@@ -12,9 +12,12 @@ class TRestHits;
 
 /// \class TRestTrackAnalysisProcess
 /// \brief Computes observables of the tracks of a TRestTrackEvent, for any readout: scalars for the main
-/// track (the most energetic one or, with projections, the main tracks of all of them together), vectors
-/// for the other tracks and, for the given projections (hit types, e.g. XZ and YZ for strips), the main
-/// track of each one and balances. Optionally rejects events by number of tracks.
+/// track (the most energetic one or, with projections, the main tracks of all of them together), vectors for
+/// the other tracks and, for the given projections (hit types, e.g. XZ and YZ for strips), the main track of
+/// each one and balances. Optionally rejects events by number of tracks.
+///
+/// The parameters (YAML keys), the observables and an example are described in the class documentation
+/// (TRestTrackAnalysisProcess.cxx).
 ///
 /// \author Javier Galán <javier.galan@unizar.es>
 /// \author JuanAn García <juanangp@unizar.es>

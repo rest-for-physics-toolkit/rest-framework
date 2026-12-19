@@ -20,7 +20,6 @@ class TRestDetectorLightResponse;
 class TRestDetectorScintillationProcess : public TRestEventProcess {
    private:
     const TRestDetectorLightResponse* fLight = nullptr;
-    TRandom3 fRandom;  //!
 
     /// Observables
     double fNPhotons = 0;  //!
@@ -29,10 +28,6 @@ class TRestDetectorScintillationProcess : public TRestEventProcess {
     /// Name of the TRestDetectorMedium with the light response (lightYield). Empty: the only
     /// medium with `light`.
     std::string fMediumName = "";
-
-    /// Seed of the random generator (0: random seed). Otherwise the generator is re-seeded at each event
-    /// with TRestEvent::EventSeed (seed, process name, event and subevent IDs): independent of the threads.
-    unsigned long fSeed = 0;
 
     /// \brief Default constructor (no configuration).
     TRestDetectorScintillationProcess();

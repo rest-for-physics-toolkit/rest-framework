@@ -6,6 +6,7 @@
 #include <vector>
 
 #include "TRestEventProcess.h"
+#include "TRestRawPulseParameters.h"
 
 class TRestDetectorReadout;
 
@@ -50,26 +51,9 @@ class TRestRawToDetectorSignalProcess : public TRestEventProcess {
     /// with the baseline subtracted
     bool fZeroSuppression = false;
 
-    /// Bin range used to calculate the baseline and its fluctuation (zero suppression)
-    std::pair<int, int> fBaselineRange = {5, 55};
-
-    /// Baseline calculation option (zero suppression), see TRestPulseShapeAnalysis
-    std::string fBaselineOption = "";
-
-    /// Bin range where the points over threshold are searched (zero suppression)
-    std::pair<int, int> fIntegralRange = {100, 500};
-
-    /// Number of baseline sigmas for a point to be over threshold (zero suppression)
-    double fPointsThreshold = 3;
-
-    /// Number of baseline sigmas for a pulse to be accepted (zero suppression)
-    double fSignalThreshold = 5;
-
-    /// Number of consecutive points over threshold to accept a pulse (zero suppression)
-    int fPointsOverThreshold = 5;
-
-    /// Number of flat points that end a pulse over threshold (zero suppression)
-    int fNPointsFlat = 512;
+    /// Pulse detection parameters of the zero suppression (defaults: integralRange {100, 500},
+    /// pointsThreshold 3)
+    TRestRawPulseParameters fPulse = {{5, 55}, "", {100, 500}, 3, 5, 5, 512};
 
     /// Name of the readout (in TRestDetectorReadoutManager) for SignalsPhysicalID. It can be omitted if
     /// the manager contains a single readout (the data readout)

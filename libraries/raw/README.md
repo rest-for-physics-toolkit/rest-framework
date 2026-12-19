@@ -46,7 +46,7 @@ Signal processing (`TRestRawSignalEvent` to `TRestRawSignalEvent`):
 | `TRestRawSignalTimeShiftProcess` | Delays the signals of each block of channels by a whole number of samples: time offsets of the acquisition (e.g. AGET chips sampling a clock cycle apart), given in `channels` or measured on a calibration processed by it (`shiftsFile`: the time of each block in each event, observable `BlockTimes`, from the pulses of the zero suppression of `TRestRawToDetectorSignalProcess` with the same keys; offsets fitted on the medians of the pairs of blocks of different groups and applied to all the events of any run). |
 | `TRestRawSignalRecoverSaturationProcess` | Recovers ADC-saturated pulses by fitting the AGET response to the non-saturated bins; observables of the recovered signals. |
 | `TRestRawSignalShapingProcess` | Convolves the signals with a shaping kernel (gaus, exponential, shaper, shaperSin), to emulate the electronics in simulations; an event without signals passes empty. |
-| `TRestRawSignalAddNoiseProcess` | Adds white, sinusoidal and shaped noise (white noise filtered by a shaping response, correlated as the noise of real electronics) to the signals, for simulations (`seed`: reproducible noise, independent of the threads). |
+| `TRestRawSignalAddNoiseProcess` | Adds white, sinusoidal and shaped noise (white noise filtered by a shaping response, correlated as the noise of real electronics) to the signals, for simulations; the components of a sample are added up and rounded once to the nearest integer, as an ADC (`seed`: reproducible noise, independent of the threads). |
 
 Analysis (observables in the analysis tree):
 
@@ -55,7 +55,12 @@ Analysis (observables in the analysis tree):
 | `TRestRawSignalAnalysisProcess` | Baseline, amplitude, integral, peak time, rise time, width and saturation of each signal, and event-level sums, extrema and averages over the good signals. |
 
 The configuration keys, the observables and a YAML example of each process are given in its class
-documentation.
+documentation. The pulse detection keys (`baselineRange`, `baselineOption`, `integralRange`,
+`pointsThreshold`, `signalThreshold`, `pointsOverThreshold`, `nPointsFlat`) are the same in
+`TRestRawSignalAnalysisProcess`, `TRestRawSignalTimeShiftProcess`, `TRestRawSignalRecoverSaturationProcess`
+(without `integralRange`: the whole signal) and `TRestRawToDetectorSignalProcess` (`TRestRawPulseParameters`);
+each process keeps its own defaults (`integralRange` [100, 500] and `pointsThreshold` 3 in the time shift and
+the zero suppression, [10, 500] and 2 otherwise).
 
 ## Viewers and macros
 

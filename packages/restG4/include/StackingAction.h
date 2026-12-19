@@ -40,7 +40,6 @@ class StackingAction : public G4UserStackingAction {
    private:
     SimulationManager* fSimulationManager;
     double fMaxAllowedLifetime;
-    G4String fMaxAllowedLifetimeWithUnit;
 
     std::set<const G4ParticleDefinition*> fParticlesToIgnore;
 };

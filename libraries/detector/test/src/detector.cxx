@@ -78,9 +78,9 @@ struct AnalysisTree {
 
     AnalysisTree() : tree(std::make_unique<TTree>("AnalysisTree", "AnalysisTree")) {
         tree->SetDirectory(nullptr);
-        run.fOutputAnalysisTree = tree.get();
+        run.SetOutputAnalysisTree(tree.get());
     }
-    ~AnalysisTree() { run.fOutputAnalysisTree = nullptr; }
+    ~AnalysisTree() { run.SetOutputAnalysisTree(nullptr); }
 
     /// Current value of the observable processName_name
     template <typename T>
@@ -240,7 +240,8 @@ TEST(DetectorHitsEvent, SortAndEventSeed) {
     EXPECT_DOUBLE_EQ(event.GetEnergy(2), 1);
     EXPECT_EQ(event.GetParticleID(0), 13);
     EXPECT_EQ(event.GetParticleID(2), 11);
-    EXPECT_TRUE(event.GetHits()->isSortedByEnergy());
+    for (size_t i = 0; i + 1 < event.GetNumberOfHits(); i++)
+        EXPECT_GE(event.GetEnergy(i), event.GetEnergy(i + 1));
 
     event.Sort([&event](int a, int b) { return event.GetZ(a) < event.GetZ(b); });
     EXPECT_DOUBLE_EQ(event.GetZ(0), 0);
@@ -287,34 +288,45 @@ TEST(DetectorSignalEvent, AddRemoveAndAccess) {
     copy.CopyFrom(&event);
     ASSERT_EQ(copy.GetNumberOfSignals(), 1);
     EXPECT_DOUBLE_EQ(copy.GetSignalByID(20).GetPoint(0).second, 5);
+
+    // The index of the signal IDs (DET-11) follows the removals, the additions and new contents
+    event.AddSignal(10, {{0, 7}});
+    EXPECT_EQ(event.GetSignalByID(10).GetNPoints(), 1);
+    event.AddSignal(10, {{0, 8}});  // repeated after a removal: ignored
+    ASSERT_EQ(event.GetNumberOfSignals(), 2);
+    EXPECT_FALSE(event.HasSignalID(30));
+    event.AddSignal(30, {{0, 1}});
+    EXPECT_EQ(event.GetSignal(2).GetSignalID(), 30);
+    EXPECT_TRUE(event.HasSignalID(30));
+    TRestDetectorSignalEvent other;
+    other.AddSignal(40, {{0, 4}});
+    event.CopyFrom(&other);
+    EXPECT_FALSE(event.HasSignalID(30));
+    EXPECT_TRUE(event.HasSignalID(40));
+    event.Initialize();
+    EXPECT_FALSE(event.HasSignalID(40));
+    event = other;
+    EXPECT_DOUBLE_EQ(event.GetSignalByID(40).GetPoint(0).second, 4);
 }
 
 TEST(DetectorSignalEvent, SignalOperations) {
     TRestDetectorSignalEvent event;
-    event.AddSignal(1, {{2, 20}, {0, 10}});
+    event.AddSignal(1, {{2, 20}, {0, 10}, {1, 15}});
     event.AddSignal(2, {{0, 1}, {2, 3}});
 
     auto& first = event.GetSignalByID(1);
-    // A point added to the first signal does not change the second one
-    first.AddPoint(1, 15);
     EXPECT_EQ(first.GetNPoints(), 3);
-    EXPECT_EQ(event.GetSignalByID(2).GetCharge(), (std::vector<double>{1, 3}));
-
     first.Sort();
+    // Sorting the first signal does not change the second one
+    EXPECT_EQ(event.GetSignalByID(2).GetCharge(), (std::vector<double>{1, 3}));
     EXPECT_EQ(first.GetTime(), (std::vector<double>{0, 1, 2}));
     EXPECT_EQ(first.GetCharge(), (std::vector<double>{10, 15, 20}));
     EXPECT_EQ(first.GetTimeIndex(2), 2);
     EXPECT_EQ(first.GetTimeIndex(5), -1);
 
-    first.IncreaseAmplitude(1, 5);  // existing time
-    first.IncreaseAmplitude(3, 4);  // new point
-    EXPECT_EQ(first.GetNPoints(), 4);
-    EXPECT_DOUBLE_EQ(first.GetPoint(1).second, 20);
-    EXPECT_DOUBLE_EQ(first.GetPoint(3).second, 4);
-
     first.MultiplySignalBy(2);
     first.AddOffset(-1);
-    EXPECT_EQ(first.GetCharge(), (std::vector<double>{19, 39, 39, 7}));
+    EXPECT_EQ(first.GetCharge(), (std::vector<double>{19, 29, 39}));
 
     // Addition point by point, only with the same times
     auto& second = event.GetSignalByID(2);
@@ -545,6 +557,30 @@ TEST(DetectorReadout, MicromegasDriftGeometry) {
 
     // The normal must be along an axis
     EXPECT_THROW(TRestMicromegasReadout("bad", ReadoutNode("[1, 1, 0]")), std::runtime_error);
+    // Strip parameters must be positive, also without readoutParameters (its defaults, 0, are written to the
+    // node and read): was an empty plane
+    for (const std::string key : {"nChannels", "pitch", "thickness"}) {
+        YAML::Node zero = ReadoutNode();
+        zero["readoutParameters"][key] = 0;
+        EXPECT_THROW(TRestMicromegasReadout("bad", zero), std::runtime_error) << key;
+    }
+    YAML::Node noParameters = ReadoutNode();
+    noParameters.remove("readoutParameters");
+    EXPECT_THROW(TRestMicromegasReadout("bad", noParameters), std::runtime_error);
+    // A physical ID of the decoding out of [0, 2 nChannels) (2 nChannels is the gas)
+    YAML::Node outOfRange = ReadoutNode();
+    const std::string outOfRangeFile = std::string(TESTS_WORK_DIR) + "/readout_outOfRange.dec";
+    std::ofstream(outOfRangeFile) << "# daqChannel physicalID\n100\t0\n101\t" << 2 * kNChannels << "\n";
+    outOfRange["decodingFile"] = outOfRangeFile;
+    TRestMicromegasReadout withGasID("bad", outOfRange);
+    EXPECT_THROW(withGasID.BuildGeometry(), std::runtime_error);
+
+    // A key that is not a parameter (a typo of decodingFile): CheckConfig, as the readout macros do
+    YAML::Node typo = ReadoutNode();
+    typo["decodingfile"] = "decoding.dat";
+    TRestMicromegasReadout withTypo("typo", typo);
+    EXPECT_THROW(withTypo.CheckConfig(), std::runtime_error);
+    EXPECT_NO_THROW(TRestMicromegasReadout("good", ReadoutNode()).CheckConfig());
 
     // The X and Y pixels do not overlap (sampling check of the strips and the gas)
     EXPECT_EQ(readout->CheckOverlaps(), 0);
@@ -587,8 +623,8 @@ TEST(DetectorReadout, ExportAndImportWithManager) {
 TEST(DetectorReadout, PositionToChannelFromSeveralThreads) {
     // One readout shared by the threads (as the threads of restManager share the metadata of the main
     // manager), the channels of positions and the positions of channels looked up at the same time: the
-    // channels of positions searched without the lock (LocateNode), the positions of channels (cd, the
-    // navigator of gGeoManager) with the lock of the geometries (GeometryLock)
+    // channels of positions searched without the lock (LocateNode), the positions of channels computed once
+    // with the lock of the geometries (GeometryLock) and then read without it (DET-12)
     ROOT::EnableThreadSafety();
     const std::string fileName = std::string(TESTS_WORK_DIR) + "/detector_test_readout_threads.root";
     {
@@ -772,8 +808,9 @@ std::string WriteVetoGeometry() {
 }
 
 /// A TRestGDMLReadout of the veto geometry: the scintillators are the channels 10 + module (DAQ 300 and
-/// 301), with readoutInfo extra keys appended to the entry
-std::unique_ptr<TRestGDMLReadout> BuildVetoReadout(const std::string& readoutInfo) {
+/// 301), with readoutInfo extra keys appended to the entry and `volume` its expression (YAML escaped)
+std::unique_ptr<TRestGDMLReadout> BuildVetoReadout(const std::string& readoutInfo,
+                                                   const std::string& volume = "module(\\\\d)/scintillator") {
     const auto* test = ::testing::UnitTest::GetInstance()->current_test_info();
     const std::string decoding = std::string(TESTS_WORK_DIR) + "/veto_" + test->name() + ".dec";
     std::ofstream(decoding) << "# daqChannel physicalID\n300\t10\n301\t11\n";
@@ -787,8 +824,8 @@ std::unique_ptr<TRestGDMLReadout> BuildVetoReadout(const std::string& readoutInf
                            WriteVetoGeometry() +
                            "\"\n"
                            "  readoutInfo:\n"
-                           "    - {volume: \"module(\\\\d)/scintillator\", offset: 10" +
-                           readoutInfo + "}\n"));
+                           "    - {volume: \"" +
+                           volume + "\", offset: 10" + readoutInfo + "}\n"));
     readout->BuildGeometry();
     return readout;
 }
@@ -810,6 +847,11 @@ TEST(DetectorReadout, GDMLChannelsAndReadoutVolumes) {
     EXPECT_NEAR((readout->GetReadoutPosition(301) - XYZVector(200, 0, -60)).R(), 0, 1e-9);
     EXPECT_NEAR(readout->GetDistanceToReadout(300, XYZVector(-200, 0, -20)), 80, 1e-9);
     EXPECT_NEAR(readout->GetDistanceToReadout(301, XYZVector(200, 0, 0)), 60, 1e-9);
+    // Computed once per geometry (DET-10, DET-12): a geometry built again computes them again
+    readout->BuildGeometry();
+    EXPECT_NEAR((readout->GetPositionFromChannel(301) - XYZVector(200, 0, 20)).R(), 0, 1e-9);
+    EXPECT_NEAR((readout->GetReadoutPosition(301) - XYZVector(200, 0, -60)).R(), 0, 1e-9);
+    EXPECT_TRUE(std::isnan(readout->GetPositionFromChannel(999).X()));
     // The hits are not drifted
     EXPECT_TRUE(std::isnan(readout->GetDistanceToReadout(XYZVector(-200, 0, -20))));
 
@@ -818,6 +860,18 @@ TEST(DetectorReadout, GDMLChannelsAndReadoutVolumes) {
     EXPECT_EQ(readout->GetChannelFromPosition(200, -10, 30), 301);
     EXPECT_EQ(readout->GetChannelFromPosition(-200, 0, 60), -1);
     EXPECT_EQ(readout->GetChannelFromPosition(0, 0, 0), -1);
+
+    // The bounding box of the two scintillators (50 x 50 x 100 mm), found by their navigator paths
+    const auto [minimum, maximum] = readout->GetChannelsBoundingBox();
+    EXPECT_NEAR((minimum - XYZVector(-225, -25, -70)).R(), 0, 1e-9);
+    EXPECT_NEAR((maximum - XYZVector(225, 25, 70)).R(), 0, 1e-9);
+
+    // Visibility: the channels and the readout volumes (in another colour) shown
+    TGeoManager* geometry = readout->GetGeoManager();
+    EXPECT_TRUE(geometry->GetVolume("scintillatorVolume")->IsVisible());
+    EXPECT_TRUE(geometry->GetVolume("lightGuideVolume")->IsVisible());
+    EXPECT_EQ(geometry->GetVolume("lightGuideVolume")->GetLineColor(), kAzure + 1);
+    EXPECT_EQ(geometry->GetVolume("scintillatorVolume")->GetLineColor(), kGray);
 }
 
 TEST(DetectorReadout, GDMLWithoutReadoutVolume) {
@@ -826,10 +880,17 @@ TEST(DetectorReadout, GDMLWithoutReadoutVolume) {
     EXPECT_TRUE(readout->fPhysicalIDToReadoutPath.empty());
     EXPECT_TRUE(std::isnan(readout->GetReadoutPosition(300).X()));
     EXPECT_TRUE(std::isnan(readout->GetDistanceToReadout(300, XYZVector(-200, 0, -20))));
+    // Without readout volume the light guides are hidden
+    EXPECT_TRUE(readout->GetGeoManager()->GetVolume("scintillatorVolume")->IsVisible());
+    EXPECT_FALSE(readout->GetGeoManager()->GetVolume("lightGuideVolume")->IsVisible());
 
     // Errors: a readout volume not in the module, an invalid expression
     EXPECT_THROW(BuildVetoReadout(", readoutVolume: notAVolume"), std::runtime_error);
     EXPECT_THROW(BuildVetoReadout(", readoutVolume: \"(lightGuide\""), std::runtime_error);
+    // A captured group that is not a number (was skipped: channels lost) and a physical ID given twice
+    // (both groups capture the module number: 10 + n * (-1) + n = 10 for both modules)
+    EXPECT_THROW(BuildVetoReadout("", "(module)(\\\\d)/scintillator"), std::runtime_error);
+    EXPECT_THROW(BuildVetoReadout(", multiplier: -1", "module((\\\\d))/scintillator"), std::runtime_error);
 }
 
 namespace {
@@ -990,6 +1051,23 @@ TEST(DetectorMedium, FixedChargeResponse) {
     EXPECT_THROW(noCharge.GetChargeResponse("test"), std::runtime_error);
 }
 
+// The readout and the charge medium of a process, found in its manager (FindReadout, FindCharge)
+TEST(DetectorMedium, FindReadoutAndCharge) {
+    auto detector = MakeDetector();
+    std::string name;
+    EXPECT_EQ(TRestDetectorReadoutManager::FindReadout(detector.manager.get(), name, "test"),
+              detector.readout);
+    EXPECT_EQ(name, "mmTest");  // the readout of the data, stored by the process
+    EXPECT_THROW(TRestDetectorReadoutManager::FindReadout(nullptr, name, "test"), std::runtime_error);
+    EXPECT_EQ(TRestDetectorMedium::FindCharge(detector.manager.get(), "", "test").GetName(), "ArIso");
+    EXPECT_THROW(TRestDetectorMedium::FindCharge(nullptr, "", "test"), std::runtime_error);
+    EXPECT_THROW(TRestDetectorMedium::FindCharge(detector.manager.get(), "Other", "test"),
+                 std::runtime_error);
+    // Without wValue
+    auto noWValue = MakeDetector("{driftVelocity: 10}");
+    EXPECT_THROW(TRestDetectorMedium::FindCharge(noWValue.manager.get(), "", "test"), std::runtime_error);
+}
+
 TEST(DetectorMedium, DiffuseElectron) {
     TRandom3 random(5);
     // Without diffusion and attachment the electron stays where it is
@@ -1032,8 +1110,11 @@ TEST(DetectorMedium, DiffuseElectron) {
 
 TEST(DetectorHitsDriftProcess, ElectronsWithoutFluctuations) {
     auto detector = MakeDetector(kChargeNoDiffusion);
-    TRestDetectorHitsDriftProcess drift("drift", YAML::Load("{fluctuations: none, maxHits: 1000, seed: 3}"));
+    AnalysisTree analysis;
+    TRestDetectorHitsDriftProcess drift(
+        "drift", YAML::Load("{fluctuations: none, maxHits: 1000, seed: 3, observables: [NHitsOutside]}"));
     drift.SetManager(detector.manager.get());
+    drift.SetRunInfo(&analysis.run);
     drift.Initialize();
     EXPECT_EQ(drift.fMediumName, "ArIso");
 
@@ -1045,6 +1126,7 @@ TEST(DetectorHitsDriftProcess, ElectronsWithoutFluctuations) {
     ASSERT_TRUE(drift.ProcessEvent(input, output));
 
     EXPECT_EQ(output.GetID(), 1);
+    EXPECT_EQ(analysis.Get<int>("drift_NHitsOutside"), 2);
     EXPECT_DOUBLE_EQ(drift.fDriftVelocity, 10);  // from the medium
     // energy / W electrons, each one with the energy W, on the readout plane below the hit (no diffusion)
     // at its arrival time 0.5 + 20 / 10
@@ -1061,6 +1143,7 @@ TEST(DetectorHitsDriftProcess, ElectronsWithoutFluctuations) {
     TRestDetectorHitsEvent big, bigOutput;
     big.AddHit(0, 0, 10, 100);
     ASSERT_TRUE(drift.ProcessEvent(big, bigOutput));
+    EXPECT_EQ(analysis.Get<int>("drift_NHitsOutside"), 0);  // reset at each event
     EXPECT_EQ(bigOutput.GetNumberOfHits(), 1000u);
     EXPECT_NEAR(TotalEnergy(bigOutput), 100, 1e-2);
 
@@ -1068,6 +1151,25 @@ TEST(DetectorHitsDriftProcess, ElectronsWithoutFluctuations) {
     TRestDetectorHitsEvent outside, outsideOutput;
     outside.AddHit(0, 0, -3, 5);
     EXPECT_FALSE(drift.ProcessEvent(outside, outsideOutput));
+
+    // A given transport: used instead of the one of the medium (written with the value used)
+    TRestDetectorHitsDriftProcess given("drift", YAML::Load("{fluctuations: none, diffusion: false, "
+                                                            "driftVelocity: 20 mm/us, attachment: 0.5}"));
+    given.SetManager(detector.manager.get());
+    given.Initialize();
+    EXPECT_DOUBLE_EQ(given.fDriftVelocity, 20);
+    EXPECT_DOUBLE_EQ(given.fAttachment, 0.5);
+    EXPECT_DOUBLE_EQ(given.fLongitudinalDiffusion, drift.fLongitudinalDiffusion);  // from the medium
+    EXPECT_DOUBLE_EQ(given.GetYAMLNode()["driftVelocity"].as<double>(), 20);
+    TRestDetectorHitsEvent oneHit, givenOutput;
+    oneHit.AddHit(1, 2, 20, 0.0262, 0.5);
+    ASSERT_TRUE(given.ProcessEvent(oneHit, givenOutput));
+    ASSERT_EQ(givenOutput.GetNumberOfHits(), 1u);  // the whole hit (diffusion false)
+    EXPECT_NEAR(givenOutput.GetTime(0), 0.5 + 20. / 20, 1e-6);
+    EXPECT_NEAR(givenOutput.GetEnergy(0), 0.0262 * std::exp(-0.5 * 2), 1e-9);  // 0.5 / cm over 2 cm
+    TRestDetectorHitsDriftProcess zero("drift", YAML::Load("{driftVelocity: 0}"));
+    zero.SetManager(detector.manager.get());
+    EXPECT_THROW(zero.Initialize(), std::runtime_error);
 }
 
 TEST(DetectorHitsDriftProcess, DiffusionIsSeeded) {
@@ -1354,6 +1456,13 @@ TEST(DetectorHitsDriftProcess, ElectronsFromTheResponse) {
                                         YAML::Load("{responseFile: \"" + fileName + "\", diffusion: false}"));
     whole.SetManager(detector.manager.get());
     EXPECT_ANY_THROW(whole.Initialize());
+    // A transport with a response: not used
+    TRestDetectorHitsDriftProcess velocity(
+        "drift", YAML::Load("{responseFile: \"" + fileName + "\", driftVelocity: 20 mm/us}"));
+    velocity.SetManager(detector.manager.get());
+    EXPECT_THROW(velocity.Initialize(), std::runtime_error);
+    // Written without the transport (negative: not used)
+    EXPECT_LT(drift.GetYAMLNode()["driftVelocity"].as<double>(), 0);
 }
 
 TEST(DetectorHitsSmearingProcess, OneGainPerEvent) {
@@ -1733,7 +1842,12 @@ std::unique_ptr<Process> Initialized(const Detector& detector, const std::string
 
 TEST(DetectorSignalToHitsProcess, IntegralAndQCenter) {
     auto detector = MakeDetector(kChargeNoDiffusion);
-    auto process = Initialized<TRestDetectorSignalToHitsProcess>(detector, "{method: integral}");
+    AnalysisTree analysis;
+    TRestDetectorSignalToHitsProcess process(
+        "process", YAML::Load("{method: integral, observables: [NSignalsWithoutChannel]}"));
+    process.SetManager(detector.manager.get());
+    process.SetRunInfo(&analysis.run);
+    process.Initialize();
     // The drift is reconstructed afterwards, with the drift velocity of the medium
     auto reconstruction = Initialized<TRestDetectorHitsTimeProjectionProcess>(detector, "{}");
     EXPECT_DOUBLE_EQ(reconstruction->fDriftVelocity, 10);
@@ -1746,7 +1860,8 @@ TEST(DetectorSignalToHitsProcess, IntegralAndQCenter) {
     signals.AddSignal(999, {{1, 10}});  // not in the readout: skipped
 
     TRestDetectorHitsEvent onReadout, hits;
-    ASSERT_TRUE(process->ProcessEvent(signals, onReadout));
+    ASSERT_TRUE(process.ProcessEvent(signals, onReadout));
+    EXPECT_EQ(analysis.Get<int>("process_NSignalsWithoutChannel"), 1);
     EXPECT_EQ(onReadout.GetID(), 9);
     ASSERT_EQ(onReadout.GetNumberOfHits(), 2u);
     // Only the coordinates of the channels: X of the X strip, Y of the Y strip
@@ -1830,7 +1945,7 @@ TEST(DetectorSignalToHitsProcess, RoundTripWithHitsToSignal) {
 TEST(DetectorSignalRecoveryProcess, DeadChannelFromNeighbours) {
     auto detector = MakeDetector(kChargeNoDiffusion);
     TRestDetectorSignalRecoveryProcess process(
-        "recovery", YAML::Load("{channelIds: [" + std::to_string(YStrip(1)) + "]}"));
+        "recovery", YAML::Load("{deadChannels: [" + std::to_string(YStrip(1)) + "]}"));
     process.SetManager(detector.manager.get());
     process.Initialize();
 
@@ -1855,6 +1970,11 @@ TEST(DetectorSignalRecoveryProcess, DeadChannelFromNeighbours) {
     for (int s = 0; s < output.GetNumberOfSignals(); s++)
         for (double q : output.GetSignal(s).GetCharge()) after += q;
     EXPECT_NEAR(after, before, 1e-9);
+
+    // A dead channel that is not in the readout: an error (as in TRestDetectorHitsToSignalProcess)
+    TRestDetectorSignalRecoveryProcess unknown("recovery", YAML::Load("{deadChannels: [999]}"));
+    unknown.SetManager(detector.manager.get());
+    EXPECT_THROW(unknown.Initialize(), std::runtime_error);
 }
 
 // A copied event (copy constructor and assignment) has its own storage: changing the original after the
@@ -1990,6 +2110,22 @@ TEST(DetectorAvalancheProcess, PolyaGainFromTheTable) {
     EXPECT_NEAR(first.GetX(0), 1, 1e-6);
     EXPECT_NEAR(first.GetTime(0), 0.5, 1e-9);
 
+    // Given gain or theta: used instead of the table (both: no table needed, e.g. a legacy detectorGain)
+    auto givenGain = makeAvalanche("{amplificationVoltage: 384 V, gap: 128 um, gain: 2000}");
+    givenGain->Initialize();
+    EXPECT_DOUBLE_EQ(givenGain->fGain, 2000);
+    EXPECT_NEAR(givenGain->fTheta, 1, 1e-9);  // from the table
+    auto noTable = makeAvalanche("{gain: 2000, theta: 0.5}");
+    noTable->Initialize();
+    EXPECT_DOUBLE_EQ(noTable->fGain, 2000);
+    EXPECT_DOUBLE_EQ(noTable->fTheta, 0.5);
+    EXPECT_DOUBLE_EQ(noTable->fTransparency, 1);
+    // A configuration written by a run (transparency 1, sharingSigma 0 with a table) is accepted
+    makeAvalanche("{gain: 2000, theta: 0.5, transparency: 1, sharingSigma: 0}")->Initialize();
+    EXPECT_THROW(makeAvalanche("{gain: 0, theta: 0.5}")->Initialize(), std::runtime_error);
+    EXPECT_THROW(makeAvalanche("{gain: 2000, theta: 0.5, transparency: 0.5}")->Initialize(),
+                 std::runtime_error);  // only with responseFile
+
     // Errors: field out of the range of the table, no table with the gap, no voltage, no manager
     EXPECT_THROW(makeAvalanche("{amplificationVoltage: 600 V, gap: 128 um}")->Initialize(),
                  std::runtime_error);
@@ -2091,6 +2227,16 @@ TEST(DetectorAvalancheProcess, GainFromTheAmplificationResponse) {
     };
     EXPECT_THROW(initialize("{responseFile: \"" + fileName + "\", gap: 128 um}"), std::runtime_error);
     EXPECT_ANY_THROW(initialize("{responseFile: none.root}"));
+    // Given transparency and sharingSigma replace those of the response; a gain is not used
+    TRestDetectorAvalancheProcess given(
+        "avalanche",
+        YAML::Load("{responseFile: \"" + fileName + "\", transparency: 0.5, sharingSigma: 20 um}"));
+    given.SetManager(detector.manager.get());
+    given.Initialize();
+    EXPECT_DOUBLE_EQ(given.fTransparency, 0.5);
+    EXPECT_NEAR(given.fSharingSigma, 0.02, 1e-12);
+    EXPECT_NEAR(given.fGain, 400. / 3, 1e-9);
+    EXPECT_THROW(initialize("{responseFile: \"" + fileName + "\", gain: 2000}"), std::runtime_error);
     const std::string emptyFile = std::string(TESTS_WORK_DIR) + "/AmplificationResponse_Empty.root";
     {
         response.SetResult(std::vector<TRestDetectorAmplificationResponse::Avalanche>(4));
@@ -2422,7 +2568,7 @@ TEST(DataSetTardis, CutsFilterTheDataSet) {
     TRestManager manager("manager", YAML::Load("class: TRestManager\n"
                                                "even:\n"
                                                "  class: TRestCut\n"
-                                               "  conditions: {even: \"runIndex == 0\"}\n"));
+                                               "  conditions: {even: \"runNumber == 1\"}\n"));
     TRestDataSetTardis tardis("tardis",
                               YAML::Load("{class: TRestDataSetTardis, verbose: warning, cuts: [even]}"));
     TRestDataSet dataSet(input);
@@ -2431,7 +2577,7 @@ TEST(DataSetTardis, CutsFilterTheDataSet) {
     const std::string output = TardisPath("output.root");
     dataSet.Write(output);
 
-    // Entries 0, 2 and 4 (run index 0): 4 at 0 s, then 0 and 2 at 1 s
+    // Entries 0, 2 and 4 (run 1, a run parameter in the cut): 4 at 0 s, then 0 and 2 at 1 s
     const auto delays = TardisDelays(output, "tardis_timeDelay");
     ASSERT_EQ(delays.size(), 3u);
     EXPECT_TRUE(std::isnan(delays.at(4)));
@@ -2623,6 +2769,26 @@ TEST(DataSetGainMap, RejectedSegments) {
     EXPECT_NE(title.find("rejected"), std::string::npos) << title;
 }
 
+TEST(DataSetGainMap, EmptySpectrumNotCalibrated) {
+    // A range above every event: the spectra are empty, the energies NaN (not 0 keV, a valid energy)
+    YAML::Node config = YAML::Load(kGainMapConfig);
+    config["range"] = YAML::Load("[10000, 20000]");
+    TRestDataSet dataSet(WriteGainMapDataSet());
+    TRestDataSetGainMap gainMap("gainMap", config);
+    gainMap.ObtainParameters(dataSet, nullptr);
+    EXPECT_TRUE(std::isnan(gainMap.fFullSlope));
+    EXPECT_TRUE(std::isnan(gainMap.fFullIntercept));
+    EXPECT_EQ(gainMap.fRejected.size(), 2u);
+    EXPECT_EQ(gainMap.GetRejection(0, 0), "empty spectrum");
+    EXPECT_TRUE(std::isnan(gainMap.GetSlope(-5, 0)));
+    gainMap.Apply(dataSet);
+    for (const std::string column : {"gainMap_Energy", "gainMap_EnergyNoSegmentation"}) {
+        const auto energy = *dataSet.GetDataFrame().Take<double>(column);
+        ASSERT_EQ(energy.size(), 12010u) << column;
+        for (const double e : energy) ASSERT_TRUE(std::isnan(e)) << column;
+    }
+}
+
 TEST(DataSetGainMap, Errors) {
     YAML::Node noPeaks = YAML::Load(kGainMapConfig);
     noPeaks.remove("peaks");
@@ -2663,8 +2829,9 @@ TEST(DataSetChannelGain, FitOfTheStripsBalancingXAndY) {
         trueGain[YStrip(n)] = n == 3 ? 0.9 : 1;
     }
     // Events of a peak: the charge split between the X and Y strips around a half, and among the strips of
-    // each group at random; a channel not in the readout (999) is not fitted. The X/Y split of each event
-    // is a noise of the fit (statistical error of a gain ~1.5 % with 3000 events, ~0.5 % with 20000)
+    // each group at random; a channel not in the readout (999, half of the charge) is not fitted and not
+    // in the balance of the groups. The X/Y split of each event is a noise of the fit (statistical error of
+    // a gain ~1.5 % with 3000 events, ~0.5 % with 20000)
     TRandom3 random(5);
     std::vector<ROOT::RVec<int>> ids;
     std::vector<ROOT::RVec<double>> amplitudes;
@@ -2688,7 +2855,7 @@ TEST(DataSetChannelGain, FitOfTheStripsBalancingXAndY) {
             }
         }
         id.push_back(999);
-        amplitude.push_back(5);
+        amplitude.push_back(500);
         ids.push_back(id);
         amplitudes.push_back(amplitude);
     }
@@ -2725,6 +2892,13 @@ TEST(DataSetChannelGain, FitOfTheStripsBalancingXAndY) {
     }
     EXPECT_DOUBLE_EQ(excludedGain[XStrip(1)], 1);
     EXPECT_NEAR(excludedGain[XStrip(2)] / 0.8 / excludedGain[XStrip(0)], 1, 0.05);
+    // A fixed channel of gain 1: every gain is the true one (the channel 999 in the target of the groups
+    // biased the X strips against the Y strips by ~10 %)
+    const auto fixed = TRestDataSetChannelGain::FitGains(ids, amplitudes, detector.readout, {XStrip(3)});
+    for (size_t c = 0; c < fixed.channels.size(); c++) {
+        if (fixed.channels[c] == 999) continue;
+        EXPECT_NEAR(fixed.gains[c] / trueGain[fixed.channels[c]], 1, 0.03) << fixed.channels[c];
+    }
     const auto few = TRestDataSetChannelGain::FitGains(ids, amplitudes, detector.readout, {}, 50000);
     for (const double g : few.gains) EXPECT_DOUBLE_EQ(g, 1);
 }

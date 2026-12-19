@@ -91,6 +91,7 @@
 
 #include "TRestHitsAnalysis.h"
 #include "TRestRun.h"
+#include "TRestStatistics.h"
 #include "TRestTools.h"
 #include "TRestTrack.h"
 #include "TRestTrackEvent.h"
@@ -228,14 +229,14 @@ double Interpolate(const TRestHits& hits, int common, int axis, double value) {
         nodes.emplace_back(hits.GetCoordinate(i, common), hits.GetCoordinate(i, axis));
     }
     std::sort(nodes.begin(), nodes.end());
-    if (value <= nodes.front().first) return nodes.front().second;
-    if (value >= nodes.back().first) return nodes.back().second;
-    const auto upper = std::upper_bound(nodes.begin(), nodes.end(), std::make_pair(value, kNaN),
-                                        [](const auto& a, const auto& b) { return a.first < b.first; });
-    const auto lower = upper - 1;
-    const double width = upper->first - lower->first;
-    if (width <= 0) return lower->second;
-    return lower->second + (value - lower->first) / width * (upper->second - lower->second);
+    std::vector<double> xs, ys;
+    xs.reserve(nodes.size());
+    ys.reserve(nodes.size());
+    for (const auto& [x, y] : nodes) {
+        xs.push_back(x);
+        ys.push_back(y);
+    }
+    return TRestStatistics::InterpolateLinear(xs, ys, value);
 }
 
 // The tracks paired along their common coordinate (the one with the largest extent of the oriented ends).
@@ -377,15 +378,11 @@ void TRestTrackLineAnalysisProcess::InitProcess() {
     fMethodWarned = false;
 
     // The vector does not change after this, so the registered references stay valid
-    const std::map<std::string, int> hitTypes = {{"X", TRestHitsData::X},    {"Y", TRestHitsData::Y},
-                                                 {"Z", TRestHitsData::Z},    {"XY", TRestHitsData::XY},
-                                                 {"XZ", TRestHitsData::XZ},  {"YZ", TRestHitsData::YZ},
-                                                 {"XYZ", TRestHitsData::XYZ}};
     fProjectionTracks.clear();
     for (const auto& name : fProjections) {  // checked in LoadConfig
         ProjectionTracks projection;
         projection.name = name;
-        projection.type = hitTypes.at(name);
+        projection.type = TRestHitsData::TypeFromName(name);
         fProjectionTracks.push_back(projection);
     }
 
@@ -440,7 +437,7 @@ bool TRestTrackLineAnalysisProcess::ProcessEvent(const TRestEvent& input, TRestE
             maxEnergy = energy;
             maxIndex = t;
         }
-        const int type = inputEvent->GetTrack(t).GetHits().GetType(0);
+        const int type = inputEvent->GetTrack(t).GetHits().GetType();
         for (auto& projection : fProjectionTracks) {
             if (type != projection.type) continue;
             projection.energy += energy;

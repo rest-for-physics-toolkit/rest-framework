@@ -65,7 +65,8 @@ also at its start; the files keep it in their `TRestRun` and datasets in their `
    loops over the entries: each entry is read, passed through the chain and, if no process rejected it (and it
    passes the cuts), written to the output event trees and to the `AnalysisTree`.
 4. The configurations actually used (all the metadata, with the values resolved) are written to the
-   `RESTMetadataStore` of the output file, together with the metadata of the input file.
+   `RESTMetadataStore` of the output file, together with the metadata of the input file (those replaced by
+   a configuration with the same name go to its history, `RESTMetadataStore/history`, section 5.3).
 5. The `TRestAnalysisPlot` sections are drawn.
 
 A minimal configuration (raw signal analysis with a cut and a plot; complete examples in
@@ -182,7 +183,7 @@ manager:
 
 | Reference | Replaced by |
 |---|---|
-| `${ENV:VAR}` | The environment variable `VAR` (empty if it is not defined), e.g. `runUser: "${ENV:USER}"`. Also valid as a parameter value. |
+| `${ENV:VAR}` | The environment variable `VAR` (empty, with a warning, if it is not defined), e.g. `runUser: "${ENV:USER}"`. Also valid as a parameter value. |
 | `${PARAM:name}` | The parameter `name` (above). |
 | `${a.b}` | The scalar at the path of keys `a.b` of the configuration. |
 
@@ -275,9 +276,9 @@ In C++: `GetID()`, `GetSubID()`, `GetSubEventTag()`, `GetRunOrigin()`, `GetSubRu
 ### 3.2 Hits and their type (`REST_HitType`)
 
 The hits of `TRestDetectorHitsEvent`, `TRestTrackEvent` and `TRestGeant4Event` share the same storage
-(`TRestHitsData`): parallel vectors of `float` x, y, z (mm), time and energy, and an `int` type. The type
-tells which coordinates the hit defines; it is the product of the primes of its coordinates (X = 2, Y = 3,
-Z = 5):
+(`TRestHitsData`): parallel vectors of `float` x, y, z (mm) and energy, `double` time and an `int` type.
+The type tells which coordinates the hit defines; it is the product of the primes of its coordinates
+(X = 2, Y = 3, Z = 5):
 
 | Type | `unknown` | `X` | `Y` | `Z` | `XY` | `XZ` | `YZ` | `XYZ` |
 |---|---|---|---|---|---|---|---|---|
@@ -501,7 +502,7 @@ pipeline:
 | `eventsToProcess` | 0 | Maximum number of entries processed, 0 for all. |
 | `nThreads` | 1 | Number of threads (see 4.4). |
 | `inputAnalysisStorage` | true | The output `AnalysisTree` copies the observables of the input file. With false it has only the event information and the observables of this pipeline. |
-| `inputEventStorage` | false | The events of the input file are also stored as read, except those with the name of a stored process output. |
+| `inputEventStorage` | false | The events of the input file are also stored as read, except those with the name of a stored process output. With false only the event trees of the input file some process takes are read (e.g. the hits of a file with Geant4, hits and raw events), the others are not decompressed. |
 | `outputEventStorage` | true | Each event type produced by the chain is stored in its own tree (the output of the last process of that type). With false, only the output event of the last process (e.g. the raw signals of a simulation chain without its intermediate hits and signals). |
 
 Every map with `class` inside the pipeline is created as a metadata: the processes form the chain **in their
@@ -556,7 +557,9 @@ loop the readouts look up the channel of a position and the position of a channe
 navigates with the navigator of `gGeoManager`); the rest of the processing runs in parallel. The outputs of
 the threads are merged entry by entry, so the file has the size of a single-thread one.
 
-SIGINT (CTRL-C), SIGTERM, SIGHUP and SIGQUIT stop the processing cleanly: the entries processed are written.
+SIGINT (CTRL-C), SIGTERM, SIGHUP and SIGQUIT stop the processing cleanly: the entries processed are written. A
+second signal ends the program at once (when the stop hangs, e.g. in a long event). A pipeline that fails (an
+exception) removes its output, which would have partial trees and no metadata.
 
 ## 5. TRestRun and the REST file
 
@@ -609,8 +612,9 @@ How each parameter is obtained:
    `[experimentName]` instead of `AlphaCAMM` the `_` could be in the tag or in the type, and nothing is taken
    (a warning). Write the known parts literally.
 3. Otherwise, with `inheritInputRun: true`, from the `TRestRun` of the input file.
-4. `startTime`, `endTime`, `mergedSubRuns` and `runInfo` always come from the input run (the `runInfo` keys of
-   the configuration are added to it or replace its values); a process reading raw data sets the times again.
+4. `startTime`, `endTime`, `mergedSubRuns`, `exposureTime` and `runInfo` always come from the input run,
+   unless the configuration gives them (its `runInfo` keys are added to those of the input run or replace
+   their values); a process reading raw data sets the times again.
 
 ### 5.2 File names
 
@@ -631,7 +635,8 @@ padded). Any other placeholder is an error (the legacy `[fRunTag]` names no long
 |---|---|---|
 | `<event class>` (e.g. `TRestRawSignalEvent`, `TRestDetectorHitsEvent`) | `TTree` | One tree per stored event type ([section 3](#3-events-and-their-format)), one entry per saved event, with `formatVersion` in its UserInfo. |
 | `AnalysisTree` | `TTree` | One entry per saved event (the same entries as the event trees): the event information branches of 3.1 (`runOrigin`, `subRunOrigin`, `eventID`, `subEventID`, `timeSeconds`, `timeNanoSecs`, `ok`, `subEventTag`), the observables of the input file (unless `inputAnalysisStorage: false`) and the observables of the processes, `<processName>_<observable>`. |
-| `RESTMetadataStore/` | directory | One `TObjString` per metadata instance, named as the instance, with its configuration as YAML (including `class`): the `TRestRun` (with its resolved parameters and file names, and the code that wrote the file: `codeVersion`, `codeCommit`, `codeClean`), the pipeline with its processes, the cuts, readouts, media..., and the metadata of the input file (the history of the processing). |
+| `RESTMetadataStore/` | directory | One `TObjString` per metadata instance, named as the instance, with its configuration as YAML (including `class`): the `TRestRun` (with its resolved parameters and file names, and the code that wrote the file: `codeVersion`, `codeCommit`, `codeClean`), the pipeline with its processes, the cuts, readouts, media..., and the metadata of the input file not replaced by one with the same name. |
+| `RESTMetadataStore/history/<n>/` | directories | The history of the processing: in the step `n` (from 1), the configurations of the input file of the processing `n + 1` replaced by another one with the same name (e.g. the `pipeline`, the `TRestRun`), when they differ; the steps of the input file are copied. Read with `TRestYAMLUtils::ReadMetadataHistory` (a sequence of maps); `TRestRun` and the other readers of the store do not see it. |
 | `Readouts/<instance>/` | directory | With a `TRestDetectorReadoutManager`: each readout used, its geometry (`Geometry`, `GeometryMD5`) and its decoding (`Decodings/`), so the file is self-contained. |
 | `Geometry`, `GeometryMD5` | `TGeoManager`, `TObjString` | Files of restG4 and their analysis: the simulated geometry and its hash. |
 | plot objects | `TCanvas`, histograms | Only if a `TRestAnalysisPlot` has this file as `outputFileName`. |
@@ -702,6 +707,12 @@ Cuts are sections of the manager (or of the dataset YAML) and are used by name:
 - by `TRestAnalysisPlot` (globally, per panel or per histogram), by `TRestDataSet` (on the entries) and by the
   dataset processes (on their reference).
 
+`TRestAnalysisPlot`, `TRestDataSet` and the dataset processes read their input as a dataset, so their cuts are
+the same as the dataset `runConditions` and `columns` (§7.1): besides the observables, a condition can use the
+parameters of the run of each entry (`runInfo.meshVoltage > 350 V`, `runTag == "Calibration"`), dates
+(`timeSeconds > date("2022/04/28 00:00")`) and values with units (`ana_energy > 2 keV`, converted to REST
+units). In the pipeline (`cuts` of a process, `TRestSelectionProcess`) only the observables can be used.
+
 ### 6.2 `TRestAnalysisPlot`
 
 A combined canvas of text panels and histograms of the observables of a run file, a dataset or a pattern of
@@ -727,7 +738,7 @@ restManager --c libraries/track/examples/TrackLinePlots.yaml --i "R*_LINEAR.root
 Labels are texts with `{expression|format}`: `entries`, `allEntries` (global cuts only, e.g.
 `{entries/allEntries}`), `runLength` (hours), `exposureTime` (hours, the sum of the `exposureTime` of
 the runs: the real time simulations of cosmic rays represent), `meanRate` (Hz), `startTime`, `endTime`, `cuts`, `run.key`
-(e.g. `run.runTag`, `run.runInfo.meshVoltage`), `instance.key` (any metadata of the first file), `mean/sigma/min/max(observable)` and arithmetic of them. Histogram variables are observables
+(e.g. `run.runTag`, `run.runInfo.meshVoltage`), `instance.key` (any metadata of the first file), `mean/sigma/min/max(observable)` and arithmetic of them (a value that cannot be computed, e.g. an observable that does not exist, is written `?` with a warning). The format is a number of significant digits or a single printf conversion of a number (`%.1f`, `%.3e`, `%g`, with text around it and `%%`); another one (`%d`, `%s`) is replaced by the default with a warning. Histogram variables are observables
 or C++ expressions of them; vector observables fill one entry per element. Ranges accept units:
 
 ```yaml
@@ -782,11 +793,11 @@ dataSet:
 |---|---|
 | `filePattern` | Files the dataset is generated from (`*` and `?` in the file name): run files, or datasets to merge (not mixed). |
 | `observables` | Patterns of the columns written (empty: all). `eventID`, `subEventID`, `timeSeconds`, `timeNanoSecs` (when available) and `runIndex` are always written. |
-| `runConditions` | name: expression on the parameters of each run, as written in its `TRestRunInfo` (`runNumber`, `subRunNumber`, `runTag`, `runType`, `runUser`, `experimentName`, `startTime`, `endTime`, `entriesSaved`, `runInfo.key`). Numbers (also with units) are compared in REST units, and **a literal with units such as `300 V` is converted to REST units**; texts as strings (`runTag == "Calibration"`); dates with `date("YYYY/MM/DD HH:MM")` (local time; also `YYYY-MM-DD`, with or without the time). A run is selected if it fulfills all of them. |
+| `runConditions` | name: expression on the parameters of each run, as written in its `TRestRunInfo` (`runNumber`, `subRunNumber`, `runTag`, `runType`, `runUser`, `experimentName`, `startTime`, `endTime`, `entriesSaved`, `runInfo.key`). Numbers (also with units) are compared in REST units, and **a literal with units such as `300 V` is converted to REST units**; texts as strings (`runTag == "Calibration"`); dates with `date("YYYY/MM/DD HH:MM")` (local time; also `YYYY-MM-DD`, with or without the time). A run is selected if it fulfills all of them. The files without a run selected are not read (they may have another analysis tree, e.g. an older processing). |
 | `cuts` | `TRestCut` names (sections of the same YAML) applied to the entries. |
 | `columns` | name: expression of new columns, in order, with observables and run parameters (the value of the run of each entry). |
 | `outputFileName` | File written (see 7.3 for the placeholders). |
-| `inputFileName` | Only to open a dataset already generated (as it is); not for the generation. |
+| `inputFileName` | Only to open a dataset already generated (as it is); not for the generation (given with `filePattern`, `observables`, `runConditions`, `cuts` or `columns` it is an error). |
 
 A run present twice (same `runNumber` and `subRunNumber`, also inside the `mergedSubRuns` of a merged file) is
 an error. The runs must have the same setup (processes, analysis tree branches, readouts and geometry); the
@@ -913,7 +924,7 @@ objects in `RESTDataSetStore/<class>/<name>`.
 | `TRestDataSetLogOdds` | analysis | `<name>_<observable>` = −log(p / w) (the probability density) for each observable, and `<name>_total` | PDF of each observable in the reference (`nBins`, or automatic bins of width 2 IQR / n^(1/3)) |
 | `TRestDataSetTMVA` | analysis | `<name>_score` (NaN for an entry with an observable not finite or out of its `ranges`) | A trained TMVA method (BDT by default), signal = reference, background = `backgroundFileName`, or a method per fold of `foldColumn` (eventID) modulo `folds` scoring the entries of its fold; ROC integral, separation, KS tests |
 | `TRestDataSetSignalSelection` | analysis | (filters the entries: the range, its `selectionCuts`, and its `cuts` with `applyCuts` or when the reference is the dataset itself; NaN and entries failing `selectionCuts` never kept, counted in the efficiency) | `range` of `observable` between the `quantiles` of the reference, and its `efficiency`; with `folds` (those of the `TRestDataSetTMVA` of a score, `foldColumn` modulo `folds`), the `ranges` and `efficiencies` of each fold, every entry selected with the range of its fold |
-| `TRestDataSetCombine` | analysis | The columns of another dataset of the same events (`combineFileName`, `observables`, `prefix`), matched by run, `eventID` and `subEventID`, and `<name>_matched` (0 where the event is not there: default values, or filtered without `keepUnmatched`) | None (e.g. the vetoes and the Micromegas analysed apart, combined) |
+| `TRestDataSetCombine` | analysis | The columns of another dataset of the same events (`combineFileName`, `observables`, `prefix`), matched by run (runs without number by their start and end times), `eventID` and `subEventID`, and `<name>_matched` (0 where the event is not there: default values, or filtered without `keepUnmatched`) | None (e.g. the vetoes and the Micromegas analysed apart, combined) |
 | `TRestDataSetTardis` | detector | `<name>_timeDelay`: time in seconds since the previous event in chronological order across all runs (with `channels`: in the same place of the readout); NaN for the first event | None (its `cuts` filter the dataset) |
 
 `TRestDataSetTardis` requires `timeSeconds` and `timeNanoSecs`; regenerate older datasets if the latter is

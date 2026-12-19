@@ -21,14 +21,11 @@ class TRestEveEventViewer;
 class TRestRun;
 
 /// \class TRestBrowser
-/// \brief Event browser of REST files: a ROOT TBrowser with a control panel (entry, event ID and subID,
-/// event type, plot option, open file, exit) on the left, the event viewer (TRestEventViewer or a derived
-/// viewer) on the right, and a selection box with previous/next buttons at the bottom.
+/// \brief Event browser of REST files: a ROOT TBrowser with a control panel (entry, event ID and subID, event
+/// type, plot option, open file, exit) on the left, the event viewer (TRestEventViewer or a derived viewer)
+/// on the right, and a selection box with previous/next buttons at the bottom.
 ///
-/// The file is opened with a TRestRun; the selected event type is the last saved event of the file
-/// (TRestRun::GetOutputEvent). The selection is an expression of the analysis tree observables
-/// (TTreeFormula) used to jump to the previous/next entry passing it. Opened, e.g., with the macro
-/// REST_ViewEvents.
+/// The details are described in the class documentation (TRestBrowser.cxx).
 ///
 /// \author Igor G. Irastorza
 /// \author Kaixiang Ni
@@ -103,8 +100,6 @@ class TRestBrowser {
     /// \throws std::runtime_error if there is no graphical interface.
     /// \param opt TBrowser option string.
     void Initialize(const std::string& opt = "FI");
-    /// \brief Not implemented (only prints its name).
-    static void InitFromConfigFile();
     /// \brief Opens a REST file (replacing the previous one), fills the event types and shows the first
     /// entry. A browser created without file gets the control panels (Initialize) first.
     /// \param filename File name or URL.
@@ -128,10 +123,12 @@ class TRestBrowser {
     void LoadFileAction();     ///< Opens a file chosen in a file dialog.
     static void ExitAction();  ///< Exits the application.
 
-    void RowValueChangedAction(long val);  ///< Loads the entry of the entry box.
-    void IdValueChangedAction(long val);   ///< Loads the event of the ID and subID boxes.
-    void NextEventAction();                ///< Next entry (passing the selection, if any).
-    void PreviousEventAction();            ///< Previous entry (passing the selection, if any).
+    /// \brief Loads the entry of the entry box (the argument of the ValueSet signal is not used).
+    void RowValueChangedAction(long val);
+    /// \brief Loads the event of the ID and subID boxes (the argument of the ValueSet signal is not used).
+    void IdValueChangedAction(long val);
+    void NextEventAction();      ///< Next entry (passing the selection, if any).
+    void PreviousEventAction();  ///< Previous entry (passing the selection, if any).
 
     void EventTypeChangedAction(int id);  ///< Selects the event type of the combo box.
 

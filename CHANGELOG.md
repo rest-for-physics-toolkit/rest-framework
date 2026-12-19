@@ -7,6 +7,195 @@ requests.
 
 ## Unreleased
 
+- restG4: `magneticField` applied in every thread (it was ignored with `--threads`, the workers had no
+  field), and no field installed when it is zero (every charged step went through the field propagator).
+- Class documentation in the `.cxx` of every class of core, raw and track (and
+  `TRestDetectorSignalRecoveryProcess`); the headers keep `\class`, a short `\brief`, a pointer to the
+  `.cxx` and the authors (CONTRIBUTING.md).
+- `landauFit` (`TRestPulseShapeAnalysis::GetMaxLandau`) gives the time and value of the maximum of the
+  fitted Landau, as the other options of `maxOption` and `method`, instead of its location parameter and
+  constant (about 5.5 times the peak). restG4 no longer prints the progress with `verbose: silent`
+  (`printProgress` still prints it at any level). Documentation corrected: hit times are double, the
+  inherited run keys include `exposureTime`, `subEventTimeDelay` compares the mean lifetime of the nuclei,
+  the sigma of the `outliers` baseline option (about 0.38 sigma of gaussian noise, as legacy), the
+  centring of the Micromegas strips, the search of live channels around a dead one, the `intWindow`
+  threshold, the light chain of the detector library with `TRestDetectorPhotosensorProcess`, the generator
+  files of the restG4 examples relative to the YAML, and the links of the restG4 banner.
+- Long functions and files split, same behaviour: restG4 `Application::Run` (configuration, output file,
+  run manager, simulation, report; the working directory restored also on errors),
+  `TRestAnalysisPlot::DrawFrame` (booking, panels, plots, preview, saving, output file; the expression
+  evaluator and the style names in their own internal unit) and `TRestPulseShapeAnalysis` (baseline, pulse
+  features, fits, noise and shaping in four files).
+- Ownership and state: the I/O state of `TRestRun` is private, read with accessors (`GetOutputFile`,
+  `GetAnalysisTree`, `GetOutputAnalysisTree`, `GetOutputEventTree`, `HasInputEventTrees`, `AutoSave`;
+  `SetOutputAnalysisTree` for the tests of the processes), and `CloseFiles` clears it: the input events are
+  deleted, the metadata and entries of the input file forgotten, another file can be opened.
+  `TRestGeant4Manager` owns its sections (`GetGeant4Metadata`, `GetPhysicsLists`, `GetCRY`); two sections
+  of the same class are an error. `TRestGDMLParser::Import` holds the lock of the geometries and keeps the
+  current `gGeoManager`; `TRestTools::GeometryPtr` owns a geometry, the one imported by
+  `TRestGeant4GeometryInfo` is deleted with the metadata. The methods filling a `TRestGeant4Event` from
+  Geant4 are in restG4 (`EventBuilder`), no longer declared in the library.
+- Shared helpers instead of copies: `TRestStatistics` (median, quantile, linear interpolation),
+  `TRestRawPulseParameters` (the pulse detection keys of `TRestRawSignalAnalysisProcess`,
+  `TRestRawSignalTimeShiftProcess`, `TRestRawSignalRecoverSaturationProcess` and
+  `TRestRawToDetectorSignalProcess`, the same keys and defaults; `TRestDAQMonitor::GetPulseParameters`
+  returns it), `TRestHitsData::TypeFromName` and `TRestHits::GetType()` (the hit type of a track),
+  `TRestDataSetProcess::GetFoldExpression`, `TRestDetectorReadoutManager::FindReadout`,
+  `TRestDetectorMedium::FindCharge`, and the `seed` of the processes with `fRandom` in `TRestEventProcess`
+  (`InitRandom`, `SeedRandom`). The Z spacing of the 3D drawing of hits takes the median of an even number
+  of steps as the mean of the two middle ones. Same results.
+- Unused legacy API removed (not used by the framework, its examples nor the projects): `TRestHits`
+  `Translate`, `RotateIn3D`, `MergeHits`, `SwapHits`, `RemoveHits` (`ClearHits` for a single view), `isNaN`,
+  `GetVector`, `GetHitsPathLength`, `GetDistanceToNode`, `isSortedByEnergy`, `GetClosestHit`,
+  `GetProjection`, `GetTransversalProjection` (and its methods are no longer virtual); `TRestTrackEvent`
+  `SwapTrackHits`, `GetMaxTrackRelativeZ`, `GetMaxTrackBoundaries`, `KMeansClustering` (the one of
+  `TRestHitsAnalysis` stays), `GetXYSize`; `TRestGeant4Metadata::Merge` (`REST_MergeRuns` merges the
+  simulations), `GetMaxTargetStepSize`, `isVolumeStored`, `IsSensitiveVolume`; `TRestGeant4GeometryInfo`
+  `GetRotation`, `GetMaterialNameOfLogical`, `IsAssembly` and the alternative path and name lists;
+  `TRestGeant4EventViewer` `AddTrack`, `AddParentTrack`, `NextTrackVertex`, `AddMarker` (replaced by
+  `GetScene`); `TRestDetectorSignal` `AddPoint`, `IncreaseAmplitude`; `TRestDetectorHitsEvent::GetClosestHit`;
+  `TRestEveEventViewer` `SetMinRadius`, `SetMaxRadius`; `TRestBrowser::InitFromConfigFile`; restG4 dead
+  code. An entry of `activeVolumes` with `sensitive: true` no longer overrides the `chance` and `maxStep`
+  that a later entry gives to a volume it also matches (the later entry wins, as without `sensitive`).
+- Faster initialization and dataset processes: the YAML references `${a.b}` read the configuration instead of
+  copying it for each reference, and the regular expressions of `${ENV:...}`, `${PARAM:...}` and `${a.b}`
+  are built once; `activateAllVolumes` (tens of thousands of fibres in rest-LO) finds the active volumes by
+  name with a map instead of a search per volume, also in restG4; `TRestDataSetSignalSelection` and
+  `TRestDataSetTMVA` no longer copy the values of the reference for each fold;
+  `TRestDetectorSignalShapingProcess` sums at each sample only the points whose response reaches it
+  (quadratic with many points per channel in the light chain); `TRestTrackReductionProcess`
+  (`TRestHitsAnalysis::MergePoints`) removes the merged groups once per sweep. Same results.
+- `TRestGeant4QuenchingProcess` resolves its volumes to volume IDs at initialization, as
+  `TRestGeant4AnalysisProcess`: the volumes inside an assembly (Geant4 name `av_1_impr_1_<logical>_pv_0`)
+  matched by their logical volume are now quenched (they were left unquenched without warning, e.g. the gas
+  and the vetoes of IAXO-D1), and each hit costs one lookup of its volume ID instead of name copies and string
+  maps. The sensitive volumes are found by ID too: inside an assembly the observables
+  `sensitiveVolumeEnergyBefore/After` were 0 and the sensitive energy of the event was set to 0.
+- Faster restG4: the volume of each step (ID, active, kill), the sensitive volumes and the active volumes
+  with `chance` are resolved once per thread instead of name lookups at every step; the particle and process
+  names are inserted the first time a thread sees their ID (two shared locks per step before);
+  `removeUnwantedTracks` and `registerEmptyTracks: false` remove the tracks in one pass
+  (`TRestGeant4Event::KeepTracks`); no regular expression per new track with `fullChain`. Same results.
+- Faster events: `TRestRawSignalChannelSelectionProcess` removes the signals in one pass
+  (`TRestRawSignalEvent::RemoveSignalsIf`; it moved the samples and rebuilt the views once per removed signal,
+  e.g. keeping the veto of IAXO removes most of them), `TRestDetectorSignalEvent` finds signal IDs with an
+  index (AddSignal searched the whole event for a repeated ID: quadratic with thousands of channels), and
+  `TRestTrackEvent` keeps the first hit of each track (the sigmas of a hit summed the hits of the previous
+  tracks). The positions of the channel volumes of a readout (`GetPositionFromChannel`, e.g. each signal of
+  SignalToHits with a GDML readout) and of the readout volumes of `TRestGDMLReadout` (each hit of
+  LightCollection `attenuation`) are computed once per geometry and read without the lock of the
+  geometries, which serialised the threads. Same results.
+- restManager reads only the event trees of the input file that a process takes (all of them with
+  `inputEventStorage: true`): processing the hits of a file with Geant4, hits and raw events no longer reads
+  and decompresses the Geant4 and raw events of every entry. `TRestRun::SetInputEventsToRead` restricts
+  `GetEntry` in macros; by default it reads every tree, as before.
+- restDAQ operation: a FEM, the TCM or the DCC that does not reply in 10 s stops the command file (and the
+  run in progress), while an error code in a reply (e.g. an invalid command) is written with the command and
+  the commands go on. After CTRL-C a command file goes on to its end (its configuration commands) without
+  `fopen`, `startDAQ` nor `Pedestals` (it went on with them: empty runs, the DCC commands did not wait for
+  their replies); CTRL-C interrupts a `sleep` in progress; during `addMetadata` it ends femclient. femclient
+  exits with 1 when aborted (configuration, a command file stopped by a timeout, CTRL-C during
+  `addMetadata`; it was 0). A failed request thread of ARC/FEMINOS ends the run (the other FEMs went on, or
+  the program hung). The event builders do not pause while they build events (ARC/FEMINOS were limited to
+  about 2 kHz, DCC to 500 Hz) and, at the end of the run, build all the complete events left (at most 500
+  before). DCC event IDs are the 14-bit counter unwrapped (they repeated every 16384 events). Before a
+  command to the TCM or the DCC the late datagrams of a previous one are discarded, and only those of its
+  address are replies.
+- restDAQ: the subruns of a run are numbered from 1 (as FEMDAQ; it was the `subRunNumber` of the
+  configuration, 0 by default, which is now an error). `runNumber: incremental`: the largest run number of the
+  files in the data directory + 1 (as FEMDAQ), besides `auto`. The DAQ viewer takes the lowest subrun of a run
+  as its first one (it looked for `_000`, so it did not find the runs of FEMDAQ nor those of restDAQ now).
+  Fixed: a restDAQ `outputFileName` given in the configuration was resolved once, when read (run number of
+  that moment, subrun 0): every run and subrun had the same file name, each new file overwriting the previous
+  one (only the default name, without `outputFileName`, was right).
+- DAQ viewer: in the live mode it no longer stops following a run when it opens a new run or subrun before its
+  tree is on disk (it waited for ever; only Reload Run, back to subrun 000, recovered it): the file is opened
+  again every 5 s. restDAQ saves the trees as soon as each file is opened (before, at the first 1000 events
+  or 60 s).
+- Operation: a second Ctrl+C (or SIGTERM, SIGHUP, SIGQUIT) ends restManager at once when the clean stop
+  hangs (it was ignored, only `kill -9` ended it); restG4 likewise (its Ctrl+C handler only sets a flag, read
+  at the start of the next event: it wrote to the output and aborted the run inside the signal handler). A
+  restManager pipeline that fails removes its output (partial trees without metadata, rejected later as a
+  REST file). restG4 errors are exceptions caught in main (exit code 1 as before): the destructors run, the
+  output is closed and the log flushed; `--update-gdml` returns normally.
+- Checks before the event loop: TRestDetectorLightCollectionProcess (localCapture) checks at InitProcess that
+  the capture probabilities of the channels around a position add up to 1 at most (sampled around the centre
+  of the channels; it was only found at a hit, maybe after hours). TRestAnalysisPlot: a `mean/sigma/min/max`
+  of an observable that is not a column or not a number is written `?` with a warning (the jitted filter
+  failed at the event loop and aborted every plot); a label format that is not a single conversion of a
+  number (`%d`, `%s`, undefined behaviour with a double) is replaced by the default with a warning.
+- Configuration errors that were accepted silently now throw: common noise reduction blocks (mode other than
+  0 or 1, centerWidth out of [0, 100], minSignalsRequired < 1, invalid baselineRange; a warning if no signal
+  was corrected in a run), inverted channel ranges of TRestRawSignalChannelSelectionProcess (an inverted keep
+  range kept every channel), TRestTrackLinearizationProcess maxNodes < 2 or maxIterations < 1, a captured
+  group that is not a number or a physical ID given twice in TRestGDMLReadout, TRestMicromegasReadout without
+  positive nChannels, pitch and thickness or with decoding IDs out of [0, 2 nChannels), a fibre family without
+  fibres, a quenching `volume` matching no volume, physics list options restG4 does not read (and repeated
+  lists or options, two electromagnetic lists), a `referenceSelection` other than "closest" without
+  `referenceFileName`, a TRestDataSet with `inputFileName` and keys of the generation, a section not found in
+  a YAML file (TRestMetadata(file, section)), restG4 `-t`, `-s`, `--runNumber` values that are not integers
+  in range (std::terminate before) and restG4 with `nEvents` 0 and no other end (it simulated 2146483647
+  events). The unused visualisation macros of restG4 (macros/mac) removed.
+- Drift and avalanche values given in the configuration are used instead of those of the medium:
+  `driftVelocity`, `longDiff`, `transDiff`, `attachment` of TRestDetectorHitsDriftProcess and `gain`, `theta`
+  (both given: no gain table needed), `transparency`, `sharingSigma` of TRestDetectorAvalancheProcess; not
+  given (-1), from the medium or the gain table as before; the values used are written. `channelResponses`
+  of TRestDetectorLightCollectionProcess are registered (unknown keys rejected). The readout macros check the
+  configuration. TRestDetectorSignalRecoveryProcess: `channelIds` renamed `deadChannels`, as in
+  TRestDetectorHitsToSignalProcess; a dead channel not in the readout is an error.
+- Data dropped with a counter or a warning: observables `NHitsOutside` of TRestDetectorHitsDriftProcess (hits
+  out of the drift volume or of the grid of a drift response) and `NSignalsWithoutChannel` of
+  TRestDetectorSignalToHitsProcess (written only when requested); TRestRawMultiFEMINOSToSignalProcess warns
+  when a file ends inside an event; `${ENV:VAR}` with VAR undefined warns (still empty).
+- The cuts behave the same in TRestDataSet, the dataset processes and TRestAnalysisPlot (run parameters,
+  dates and units); a cut not defined is an error naming where it is used (`TRestCut::Find`,
+  `TRestCut::JoinExpressions`). TRestDataSet reads only the input files with runs selected by
+  `runConditions` (a left-out file with another analysis tree broke the generation).
+- A configuration of the input file replaced by the manager (e.g. the `pipeline` of a chained processing) is
+  kept in `RESTMetadataStore/history/<n>` (`TRestYAMLUtils::ReadMetadataHistory`; it was overwritten). With
+  `nThreads` > 1 the stored pipeline has the values resolved by the processes (those of thread 0; it had the
+  unresolved ones, e.g. `driftVelocity` 0 instead of that of the medium).
+- Reproducible results: restGarfield gain tables, drift and amplification responses have a `seed` and give
+  the same result whatever `--jobs`; the fields of the registry are kept in the same order on Linux and macOS
+  (the stored YAML keys could differ); the shuffles of hits drawing from `gRandom` removed (unused);
+  `REST_Geant4_ListIsotopes` sorts equal counts by name.
+- File lists sorted by name (`TRestTools::GetFilesMatchingPattern`: `REST_MergeRuns` shifted the event IDs
+  of merged simulations in directory order); a directory that cannot be read gives no files with a warning;
+  `SearchFileInPath` (the GDML of restG4) returns the shallowest match, then the first by name.
+- TRestDataSetGainMap: an empty spectrum gives NaN energies (not calibrated; it gave 0 keV).
+  TRestDataSetChannelGain: the channels out of the readout no longer bias the balance between groups.
+- TRestDataSetCombine: runs without number (simulations) are matched by their start and end times (they all
+  paired with the first run -1); two runs matching the same run throw. `agetFit`: the fit window is built
+  from the pulse (it depended on the time of the maximum and was empty for t <= 0, the hit lost); a failed
+  fit gives the maximum point.
+- GDML readouts (TRestGDMLReadout): the channel bounding box is computed from the navigator paths (it was
+  NaN: gain maps of veto readouts threw); the visibility and colours of the volumes are set again.
+- restG4 stores the Geant4 version as `11.3.2` (it was `4.11.3.2`). `TRestYAMLUtils::GetMetadataClass`
+  returns an undefined section when the class is not found: the "section not found" checks of restG4,
+  restG4Optics, restGarfield and restDAQ never fired.
+- Same results on Linux and macOS: TRestDetectorPhotosensorProcess keeps the avalanches with equal times in
+  insertion order; the spatial generator makes one random draw per statement (box and sphere volumes, sphere
+  and wall surfaces draw other numbers).
+- restG4 reproducible with threads: the primaries and CRY are seeded per event and the events written in
+  event ID order, so the output is the same with any number of threads (the serial outputs change too); the
+  Geant4 engine is MixMaxRng (RanecuEngine used only `seed % 215`: jobs i and i + 215 were identical).
+- TRestRawMultiFEMINOSToSignalProcess: the Feminos timestamp tick is 10 ns (it used 20 ns: event times
+  doubled; checked on an LSC run against the file times).
+- TRestGeant4QuenchingProcess `lindhard`: the hits of each nucleus or proton track get the Lindhard factor of
+  its initial kinetic energy and its own A and Z (it quenched the projectile and left the recoil tracks
+  unquenched, a near no-op for neutrons); it throws with `storeTracks: false`. Neutron simulations change.
+- restG4: the `maxStep` of an active volume applies to every charged particle (a G4StepLimiter for each, as
+  G4StepLimiterPhysics). Before, only e-, e+, mu-, mu+ and the ions of `ionLimitStepList` were limited:
+  alphas, protons and the other ions kept the Geant4 steps (mm in a gas), with the energy of a long step at
+  one point. `ionLimitStepList` removed (an unknown key). Simulations with alphas or ions and `maxStep`
+  (alpha tracks, radon chains) change: redo them.
+- TRestRawSignalRecoverSaturationProcess rounds the amount added to each recovered bin to the nearest integer
+  (it was truncated, up to 1 ADC low); `AddedIntegral` and `AddedAmplitude` are the amounts actually added.
+- Simulated noise (TRestPulseShapeAnalysis white, sine and shaped noise, TRestRawSignalAddNoiseProcess)
+  rounded to the nearest integer instead of truncated toward zero, which gave a smaller noise than configured
+  (rms 1.64 for a sigma of 2). AddNoise adds its components as double and rounds the sum once (as an ADC).
+  The noise amplitudes tuned to data give a larger simulated noise: retune them.
+
 - restG4: at most 2146483647 events in a Geant4 run (`nEvents`, `-n`, the default with only `-e` or
   `--time`, the biasing stages), the limit of `int` less a margin. Geant4 11.0 (G4MTRunManager::SetUpNEvents)
   overflows in the last block of events of a run near the limit: a run with `-e` that did not reach its

@@ -6,9 +6,7 @@
 #include <G4ParticleTable.hh>
 #include <G4ParticleTypes.hh>
 #include <G4Track.hh>
-#include <G4UnitsTable.hh>
 #include <G4VProcess.hh>
-#include <regex>
 
 #include "SimulationManager.h"
 
@@ -16,8 +14,6 @@ using namespace std;
 
 StackingAction::StackingAction(SimulationManager* simulationManager) : fSimulationManager(simulationManager) {
     fMaxAllowedLifetime = fSimulationManager->GetRestMetadata()->GetSubEventTimeDelay() * CLHEP::microsecond;
-
-    fMaxAllowedLifetimeWithUnit = G4BestUnit(fMaxAllowedLifetime, "Time");
 
     fParticlesToIgnore = {
         G4NeutrinoE::Definition(),      G4AntiNeutrinoE::Definition(), G4NeutrinoMu::Definition(),
@@ -45,12 +41,11 @@ G4ClassificationOfNewTrack StackingAction::ClassifyNewTrack(const G4Track* track
     }
 
     if (isFullChain) {
-        const string particleName = particle->GetParticleName();
-        // the particle may be an excited state of an isotope we want to remove
-        // strip the excited state which is assumed to always be inside some "[]"
-        regex pattern("\\[.*\\]");
-        std::string particleNameStripped = regex_replace(particleName, pattern, "");
-        if (fSimulationManager->GetRestMetadata()->IsIsotopeFullChainStop(particleNameStripped)) {
+        // the particle may be an excited state of an isotope we want to remove: the excitation energy of a
+        // Geant4 ion name is at its end, inside "[]" (e.g. Pa234[73.920])
+        const G4String& particleName = particle->GetParticleName();
+        const std::string isotope = particleName.substr(0, particleName.find('['));
+        if (fSimulationManager->GetRestMetadata()->IsIsotopeFullChainStop(isotope)) {
             return fKill;
         }
     }
@@ -62,8 +57,6 @@ G4ClassificationOfNewTrack StackingAction::ClassifyNewTrack(const G4Track* track
     if (particle->GetParticleType() == "nucleus" && !particle->GetPDGStable()) {
         // unstable nucleus
         if (particle->GetPDGLifeTime() > fMaxAllowedLifetime) {
-            G4String energy = G4BestUnit(track->GetKineticEnergy(), "Energy");
-            G4String lifeTime = G4BestUnit(particle->GetPDGLifeTime(), "Time");
             return decayClassification;
         }
     }

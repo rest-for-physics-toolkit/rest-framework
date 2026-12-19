@@ -9,6 +9,9 @@
 /// \brief Orders the hits (nodes) of each track along the shortest path through all of them, e.g. after
 /// TRestTrackReductionProcess. The output event holds one track per input track.
 ///
+/// The parameters (YAML keys), the observables and an example are described in the class documentation
+/// (TRestTrackPathMinimizationProcess.cxx).
+///
 /// \author Javier Galán <javier.galan@unizar.es>
 /// \author JuanAn García <juanangp@unizar.es>
 class TRestTrackPathMinimizationProcess : public TRestEventProcess {

@@ -10,9 +10,12 @@
 class TRestHits;
 
 /// \class TRestTrackReductionProcess
-/// \brief Reduces the hits of each track (any type) to nodes, merging the hits closer than a growing
-/// distance up to a maximum number of nodes, optionally refined with k-means. The output event holds one
-/// track per input track.
+/// \brief Reduces the hits of each track (any type) to nodes, merging the hits closer than a growing distance
+/// up to a maximum number of nodes, optionally refined with k-means. The output event holds one track per
+/// input track.
+///
+/// The parameters (YAML keys), the observables and an example are described in the class documentation
+/// (TRestTrackReductionProcess.cxx).
 ///
 /// \author Javier Galán <javier.galan@unizar.es>
 /// \author JuanAn García <juanangp@unizar.es>

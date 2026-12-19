@@ -1,20 +1,27 @@
-///______________________________________________________________________________
-///______________________________________________________________________________
-///______________________________________________________________________________
+/// \class TRestEventViewer
+/// Generic event viewer: draws the current event (TRestEvent::DrawEvent with the plot option of
+/// the browser) in a canvas embedded in TRestBrowser.
 ///
-///
-///             RESTSoft : Software for Rare Event Searches with TPCs
-///
-///             TRestEventViewer.cxx
-///
-///             A geometry class to store detector geometry
-///
-///             jul 2015:   First concept
-///                 J. Galan
-///		nov 2015: Generic class for event visualization
-///		    JuanAn Garcia
-///
-///_______________________________________________________________________________
+/// Derived viewers (e.g. 3D viewers based on TRestEveEventViewer) override AddEvent and Plot. They are
+/// created by TRestBrowser from their class name (ROOT dictionary) or given to it already created.
+
+//______________________________________________________________________________
+//______________________________________________________________________________
+//______________________________________________________________________________
+//
+//
+//             RESTSoft : Software for Rare Event Searches with TPCs
+//
+//             TRestEventViewer.cxx
+//
+//             Generic event viewer
+//
+//             jul 2015:   First concept
+//                 J. Galan
+//		nov 2015: Generic class for event visualization
+//		    JuanAn Garcia
+//
+//_______________________________________________________________________________
 
 #include "TRestEventViewer.h"
 

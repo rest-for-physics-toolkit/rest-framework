@@ -95,24 +95,16 @@ void TRestDetectorHitsSmearingProcess::InitProcess() {
 
     fCharge = nullptr;
     if (fSubtractFano) {
-        if (!fManager) throw std::runtime_error("TRestDetectorHitsSmearingProcess: no TRestManager");
         const std::string user = "TRestDetectorHitsSmearingProcess";
-        const auto* medium = TRestDetectorMedium::Find(*fManager, fMediumName, "charge", user);
-        if (!medium) {
-            throw std::runtime_error(user + ": subtractFano needs a TRestDetectorMedium with charge");
-        }
+        const auto* medium = &TRestDetectorMedium::FindCharge(fManager, fMediumName, user, "subtractFano");
         fCharge = &medium->GetChargeResponse(user);
-        if (fCharge->GetWValue() <= 0) {
-            throw std::runtime_error(user + ": subtractFano needs the wValue of the charge of '" +
-                                     medium->GetName() + "'");
-        }
         fMediumName = medium->GetName();
         UpdateYAMLFromParams<TRestDetectorHitsSmearingProcess>(fNode);
     }
 
     fNBelowFano = 0;
     // Seed 0: random seed. Otherwise re-seeded at each event in ProcessEvent
-    fRandom.SetSeed(fSeed);
+    InitRandom();
 }
 
 bool TRestDetectorHitsSmearingProcess::ProcessEvent(const TRestEvent& input, TRestEvent& output) {
@@ -125,7 +117,7 @@ bool TRestDetectorHitsSmearingProcess::ProcessEvent(const TRestEvent& input, TRe
 
     outputEvent->Initialize();
     outputEvent->SetEventInfo(inputEvent);
-    if (fSeed != 0) fRandom.SetSeed(TRestEvent::EventSeed(fSeed, *inputEvent, GetName()));
+    SeedRandom(*inputEvent);
 
     double energy = 0;
     for (size_t n = 0; n < inputEvent->GetNumberOfHits(); n++) {

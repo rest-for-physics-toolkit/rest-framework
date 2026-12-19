@@ -9,6 +9,7 @@
 
 class TGeoManager;
 class TRestDetectorReadout;
+class TRestManager;
 
 /// \class TRestReadoutInfo
 /// \brief Describes one readout import request declared in configuration: an entry of the `readouts` list
@@ -132,6 +133,10 @@ class TRestDetectorReadoutManager : public TRestMetadata {
     /// if it is empty (then `name` is set to it, to be stored), otherwise that readout, with a warning if it
     /// is not the data readout. Throws if the readout is not loaded.
     TRestDetectorReadout* SelectReadout(std::string& name, const std::string& user) const;
+    /// \brief SelectReadout of the TRestDetectorReadoutManager of manager (the one of a process). Throws if
+    /// there is none, with `reason` (why it is needed) appended to the message.
+    static TRestDetectorReadout* FindReadout(const TRestManager* manager, std::string& name,
+                                             const std::string& user, const std::string& reason = "");
 
     /// \brief Draws the geometry of several readouts together.
     /// \param names Instance names of the readouts to draw (empty: all).

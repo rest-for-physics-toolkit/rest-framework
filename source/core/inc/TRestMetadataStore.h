@@ -16,10 +16,7 @@ class TRestRun;
 /// TRestDataSet to give access to the metadata of their file (e.g. a readout or a TRestGeant4Metadata with
 /// its geometry).
 ///
-/// Each metadata is created with MetadataClassRegistry (its class must be registered: its library loaded,
-/// as in restRoot and restManager) from its stored configuration, not checked, and loads its objects
-/// from the file (TRestMetadata::LoadFromFile, e.g. the readouts and geometries). A metadata that cannot
-/// be created is skipped with an error message.
+/// The details are described in the class documentation (TRestMetadataStore.cxx).
 ///
 /// \author JuanAn García <juanangp@unizar.es>
 class TRestMetadataStore {

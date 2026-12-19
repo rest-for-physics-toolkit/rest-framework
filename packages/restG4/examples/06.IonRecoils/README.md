@@ -2,12 +2,12 @@
 
 **Author:** Javier Galan (javier.galan@unizar.es)
 
-This example tests the customization of integration step limits for ions through the parameter `ionLimitStepList`, where we will be able to define the ions for which the step limitation defined at each `activeVolume` using the `maxStepSize` parameter.
-
-The parameter defining the isotopes affected by the `maxStepSize` is included at the `TRestGeant4PhysicsLists` section, where any number of ions to be tracked can be given as a list.
+This example simulates low energy ion recoils with a small step limit in the gas: the `maxStep` of the active volume (5 um) applies to every charged particle, the recoiling ion included.
 
 ```
-    <parameter name="ionLimitStepList" value="F20,Ne20" />
+    activeVolumes:
+      - name: "gas"
+        maxStep: 5 um
 ```
 
 #### Detector geometry

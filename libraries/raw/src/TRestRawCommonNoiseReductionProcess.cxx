@@ -1,7 +1,42 @@
+/// \class TRestRawCommonNoiseReductionProcess
+/// Subtracts common-mode noise per block of signals that share a noise
+/// source. If no blocks are configured, treats the whole event as one block.
+///
+/// For each block (TRestCommonNoiseBlock), the signals whose ID is in `channelRange` and with the same
+/// number of points as the first one are taken. Signals with a baseline sigma below
+/// `baselineSigmaThreshold` are left untouched. Among the others, those with any point beyond
+/// `signalSigmaThreshold` times their baseline sigma (real signal; searched in `signalRange`, by default
+/// the whole signal) are corrected but not used to estimate the noise. In each time bin, the common
+/// noise is the median (mode 0) or the average of a window around the median (mode 1) of the remaining
+/// signals, and every corrected signal is shifted by the mean baseline minus that value (clamped to the
+/// short range), in all the bins. Nothing is done if fewer than
+/// `minSignalsRequired` signals are available. The event is never dropped; no observables. A mode other
+/// than 0 or 1, centerWidth out of [0, 100], minSignalsRequired < 1 or a baselineRange without
+/// 0 <= first < second throw at configuration; a warning at the end of the run if no signal was corrected.
+///
+/// Example (one block per AGET chip):
+/// \code
+/// commonNoiseReduction:
+///   class: "TRestRawCommonNoiseReductionProcess"
+///   channels:
+///     - channelRange: [[4320, 4391]]
+///       mode: 1
+///       centerWidth: 10
+///       minSignalsRequired: 20
+///       baselineRange: [20, 150]
+///       baselineSigmaThreshold: 2.3
+///       signalSigmaThreshold: 7
+///       signalRange: [10, 500]
+///     - channelRange: [[4392, 4463]]
+///       mode: 0
+/// \endcode
+
 #include "TRestRawCommonNoiseReductionProcess.h"
 
 #include <algorithm>
 #include <cmath>
+#include <stdexcept>
+#include <string>
 #include <vector>
 
 #include "TRestPulseShapeAnalysis.h"
@@ -52,8 +87,28 @@ TRestCommonNoiseBlock::TRestCommonNoiseBlock(const std::string& name, const YAML
     LoadConfig();
 }
 
+/// \brief Reads the registered keys of the block and checks them (std::runtime_error otherwise): mode 0 or
+/// 1, centerWidth in [0, 100], minSignalsRequired >= 1 and 0 <= baselineRange.first < baselineRange.second.
 void TRestCommonNoiseBlock::LoadConfig() {
     UpdateParamsFromYAML<TRestCommonNoiseBlock>(fNode);
+    const std::string context = "TRestCommonNoiseBlock '" + fName + "'";
+    if (fMode != 0 && fMode != 1) {
+        throw std::runtime_error(context + ": mode " + std::to_string(fMode) +
+                                 " (0 = median, 1 = average around the median)");
+    }
+    if (fCenterWidth < 0 || fCenterWidth > 100) {
+        throw std::runtime_error(context + ": centerWidth " + std::to_string(fCenterWidth) +
+                                 " out of [0, 100] (percentage of the signals)");
+    }
+    if (fMinSignalsRequired < 1) {
+        throw std::runtime_error(context + ": minSignalsRequired " + std::to_string(fMinSignalsRequired) +
+                                 " must be at least 1");
+    }
+    if (fBaselineRange.first < 0 || fBaselineRange.second <= fBaselineRange.first) {
+        throw std::runtime_error(context + ": baselineRange [" + std::to_string(fBaselineRange.first) + ", " +
+                                 std::to_string(fBaselineRange.second) +
+                                 "] must satisfy 0 <= first < second");
+    }
     UpdateYAMLFromParams<TRestCommonNoiseBlock>(fNode);
 }
 
@@ -103,11 +158,6 @@ TRestRawCommonNoiseReductionProcess::TRestRawCommonNoiseReductionProcess(const s
 void TRestRawCommonNoiseReductionProcess::LoadConfig() {
     TRestEventProcess::LoadConfig();
 
-    if (!fNode || fNode.IsNull()) {
-        RESTError << "TRestRawCommonNoiseReductionProcess::LoadConfig - YAML node is missing" << RESTendl;
-        return;
-    }
-
     UpdateParamsFromYAML<TRestRawCommonNoiseReductionProcess>(fNode);
     UpdateYAMLFromParams<TRestRawCommonNoiseReductionProcess>(fNode);
 }
@@ -117,8 +167,9 @@ void TRestRawCommonNoiseReductionProcess::LoadConfig() {
 /// corrected" (the rest are passed through untouched), and for each time bin
 /// estimates the common-mode value from the block's own signals (median, or an
 /// average window around it) and subtracts it.
-void TRestRawCommonNoiseReductionProcess::ProcessBlock(TRestRawSignalEvent& signalEvent,
-                                                       const TRestCommonNoiseBlock& block) {
+/// \return Number of signals corrected (0 if the block had too few signals).
+int TRestRawCommonNoiseReductionProcess::ProcessBlock(TRestRawSignalEvent& signalEvent,
+                                                      const TRestCommonNoiseBlock& block) {
     std::vector<int> members;
     int nBins = -1;
     for (int s = 0; s < signalEvent.GetNumberOfSignals(); s++) {
@@ -129,7 +180,7 @@ void TRestRawCommonNoiseReductionProcess::ProcessBlock(TRestRawSignalEvent& sign
         if (n != nBins) continue;
         members.push_back(s);
     }
-    if (nBins <= 0 || (int)members.size() < block.fMinSignalsRequired) return;
+    if (nBins <= 0 || (int)members.size() < block.fMinSignalsRequired) return 0;
 
     std::vector<int> active;
     std::vector<double> activeBaseline;
@@ -170,7 +221,7 @@ void TRestRawCommonNoiseReductionProcess::ProcessBlock(TRestRawSignalEvent& sign
     }
 
     const int nClean = (int)cleanIdx.size();
-    if (nClean < block.fMinSignalsRequired) return;
+    if (nClean < block.fMinSignalsRequired) return 0;
 
     double baselineMean = 0;
     for (double b : activeBaseline) baselineMean += b;
@@ -213,6 +264,7 @@ void TRestRawCommonNoiseReductionProcess::ProcessBlock(TRestRawSignalEvent& sign
         auto& sig = signalEvent.GetSignal(pos);
         for (int b = 0; b < nBins; b++) sig.IncreaseBinByClamped(b, deltas[b]);
     }
+    return (int)active.size();
 }
 
 bool TRestRawCommonNoiseReductionProcess::ProcessEvent(const TRestEvent& input, TRestEvent& output) {
@@ -225,13 +277,30 @@ bool TRestRawCommonNoiseReductionProcess::ProcessEvent(const TRestEvent& input, 
             "TRestRawCommonNoiseReductionProcess: input/output is not a TRestRawSignalEvent");
     }
 
+    fEvents++;
     if (fBlocks.empty()) {
-        ProcessBlock(*outEvent, fDefaultBlock);
+        fCorrectedSignals += ProcessBlock(*outEvent, fDefaultBlock);
     } else {
         for (const auto& block : fBlocks) {
-            ProcessBlock(*outEvent, block);
+            fCorrectedSignals += ProcessBlock(*outEvent, block);
         }
     }
 
     return true;
+}
+
+void TRestRawCommonNoiseReductionProcess::InitProcess() {
+    fEvents = 0;
+    fCorrectedSignals = 0;
+}
+
+/// \brief Warns if no signal was corrected in the whole run (e.g. a baselineRange out of the signals gives
+/// a baseline sigma 0, below baselineSigmaThreshold, or the blocks never have minSignalsRequired signals).
+void TRestRawCommonNoiseReductionProcess::EndProcess() {
+    if (fEvents > 0 && fCorrectedSignals == 0) {
+        RESTWarning << "TRestRawCommonNoiseReductionProcess '" << fName << "': no signal corrected in "
+                    << fEvents
+                    << " events (check baselineRange, baselineSigmaThreshold and minSignalsRequired)"
+                    << RESTendl;
+    }
 }

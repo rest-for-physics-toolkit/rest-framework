@@ -11,7 +11,7 @@
 #include <stdexcept>
 #include <string>
 #include <type_traits>
-#include <typeindex>
+#include <typeinfo>
 #include <vector>
 
 #include "TRestLogManager.h"
@@ -24,27 +24,7 @@ class TRestMetadataFieldRegistry;
 /// \class TRestMetadata
 /// \brief Abstract base class for metadata and configuration objects.
 ///
-/// Instances are configured from YAML nodes or files and define a common
-/// lifecycle interface (`LoadConfig`, `Initialize`, `PrintMetadata`).
-///
-/// Every derived class registers its configurable members once (usually in a static initializer of its
-/// .cxx) with TRestMetadataFieldRegistry::RegisterField, and itself in MetadataClassRegistry so it can
-/// be created from the `class` key of a YAML section:
-///
-/// \code
-/// static bool registered = [] {
-///     auto& reg = TRestMetadataFieldRegistry::Instance();
-///     reg.RegisterField<TRestCut>("conditions", &TRestCut::fConditions);
-///     MetadataClassRegistry::Instance().Register("TRestCut", ...creator...);
-///     return true;
-/// }();
-/// \endcode
-///
-/// Only registered keys may appear in the configuration: besides them, every section accepts `class`,
-/// `name` and `verbose` (`silent`, `error`, `warning`, `info`, `debug`), and any other key throws
-/// (CheckConfig). The configuration (with the values actually used) is stored in the output ROOT file
-/// as a YAML string in the `RESTMetadataStore` directory (WriteMetadata), and read back with
-/// ReadMetadata / TRestMetadataStore.
+/// The details are described in the class documentation (TRestMetadata.cxx).
 ///
 /// \author Igor G. Irastorza
 /// \author Javier Galán <javier.galan@unizar.es>
@@ -102,7 +82,8 @@ class TRestMetadata {
     /// \param node YAML node with metadata configuration.
     explicit TRestMetadata(const std::string& instanceName, const YAML::Node& node);
 
-    /// \brief Constructs metadata by loading a YAML file/section.
+    /// \brief Constructs metadata by loading a YAML file/section; throws std::runtime_error if the file has
+    /// no section `sectionName`.
     /// \param fileName YAML file path.
     /// \param sectionName Section name in YAML.
     explicit TRestMetadata(const std::string& fileName, const std::string& sectionName);
@@ -150,7 +131,10 @@ class TRestMetadata {
     /// \param file Output file, must be valid and writable (throws otherwise).
     /// \param instanceName Key of the object in the store.
     /// \param configNode Configuration to store.
-    static void WriteMetadata(TFile* file, const std::string& instanceName, const YAML::Node& configNode);
+    /// \param subdirectory Subdirectory of `RESTMetadataStore` (e.g. "history/2", created if needed); empty:
+    /// the store itself.
+    static void WriteMetadata(TFile* file, const std::string& instanceName, const YAML::Node& configNode,
+                              const std::string& subdirectory = "");
     /// \brief Updates the node with the current values of the registered fields and writes it to the
     /// file under the name of this instance.
     /// \param file Output file.
@@ -381,6 +365,23 @@ class TRestMetadataFieldRegistry {
         Add<Class>(yamlKey, readFunc, writeFunc);
     }
 
+    /// \brief A member of a plain struct member of the class, read and written with its own key in the
+    /// section of the class (parameters shared by several classes, e.g. TRestRawPulseParameters)
+    template <typename Class, typename Struct, typename T>
+    void RegisterField(const std::string& yamlKey, Struct Class::* structPtr, T Struct::* memberPtr) {
+        auto readFunc = [yamlKey, structPtr, memberPtr](TRestMetadata* base, const YAML::Node& n) {
+            auto* object = dynamic_cast<Class*>(base);
+            if (object && n && n[yamlKey]) (object->*structPtr).*memberPtr = n[yamlKey].as<T>();
+        };
+
+        auto writeFunc = [yamlKey, structPtr, memberPtr](TRestMetadata* base, YAML::Node& n) {
+            auto* object = dynamic_cast<Class*>(base);
+            if (object) n[yamlKey] = (object->*structPtr).*memberPtr;
+        };
+
+        Add<Class>(yamlKey, readFunc, writeFunc);
+    }
+
     /// \brief The configuration of Class may contain metadata (maps with `class`, e.g. the processes of a
     /// TRestEventProcessManager), created by Class itself
     template <typename Class>
@@ -392,7 +393,9 @@ class TRestMetadataFieldRegistry {
     /// \brief Reads the registered fields of the instance from params; throws if a value cannot be read
     void ApplyFields(TRestMetadata* instance, const YAML::Node& params);
 
-    /// \brief Writes the current values of the registered fields of the instance into params.
+    /// \brief Writes the current values of the registered fields of the instance into params: the keys not
+    /// in params are added by class (in the order of their type names) and, in a class, in registration
+    /// order, the same on every platform
     void ApplyFieldsToYAML(TRestMetadata* instance, YAML::Node& params);
 
     /// \brief Keys of the registered fields of the instance (its class and its base classes)
@@ -411,12 +414,15 @@ class TRestMetadataFieldRegistry {
         auto appliesTo = [](const TRestMetadata* base) {
             return dynamic_cast<const Class*>(base) != nullptr;
         };
-        fFieldMaps[std::type_index(typeid(Class))].push_back(
+        fFieldMaps[typeid(Class).name()].push_back(
             {yamlKey, std::move(readFunc), std::move(writeFunc), appliesTo});
     }
 
-    /// Fields of each registered class
-    std::map<std::type_index, std::vector<FieldActions>> fFieldMaps;
+    /// Fields of each registered class, by the name of its type (typeid: the mangled name, the same on Linux
+    /// and macOS): the order of the classes in which the fields are read and written to the YAML. Not a
+    /// std::type_index, whose order (type_info::before) depends on the standard library, nor the
+    /// registration order, which depends on the order the libraries are loaded
+    std::map<std::string, std::vector<FieldActions>> fFieldMaps;
     std::vector<std::function<bool(const TRestMetadata*)>> fChildContainers;
 };
 

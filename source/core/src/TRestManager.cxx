@@ -1,3 +1,40 @@
+/// \class TRestManager
+/// Top-level orchestrator that loads configured metadata classes.
+///
+/// `TRestManager` parses configuration and instantiates metadata objects.
+/// Event pipeline execution is delegated to `TRestEventProcessManager`; after it, RunPlots draws the
+/// TRestAnalysisPlot of the manager. The TRestRun is the input of the pipeline; a manager with only plots
+/// has no TRestRun: each plot has its own input (inputFileName: a run file, a dataset or a pattern). A
+/// TRestDataSetProcessManager (dataset pipeline, instead of TRestRun and TRestEventProcessManager) processes
+/// a dataset; a TRestDataSet section generates a dataset (with the TRestCut of the manager), processed in
+/// memory by the dataset pipeline if there is one (then written only if it has an outputFileName). The plots
+/// without inputFileName draw the last output.
+///
+/// It is the top section of the configuration given to restManager (`restManager --c config.yaml`), which
+/// calls Run, SaveMetadata and RunPlots. Every map with `class` inside it is created as a metadata (with
+/// the `verbose` of the manager unless it has its own); after creation, all of them receive the TRestRun
+/// (SetRunInfo), and the processes can reach them through FindMetadata / GetMetadataOfType.
+///
+/// \code{.yaml}
+/// manager:
+///   class: TRestManager
+///   name: manager
+///   verbose: info
+///   run:
+///     class: TRestRun
+///     inputFileName: input.root
+///     outputFileName: output.root
+///   fiducial:
+///     class: TRestCut
+///     conditions: {energy: "ana_Energy > 1000"}
+///   pipeline:
+///     class: TRestEventProcessManager
+///     ...processes...
+///   plots:
+///     class: TRestAnalysisPlot
+///     ...
+/// \endcode
+
 #include "TRestManager.h"
 
 #include <TFile.h>
@@ -165,7 +202,22 @@ void TRestManager::Run() {
     if (nThreads > 1) {
         RunMultithreaded(nThreads);
     } else {
-        fProcessManager->Run();
+        try {
+            fProcessManager->Run();
+        } catch (...) {
+            // The output opened by this run has partial trees and no metadata (rejected as a REST file):
+            // removed, as the outputs of the threads (a file of a previous run, not opened, is kept)
+            if (fRunInfo->HasOutputFileOpen() && !fRunInfo->HasNullOutput()) {
+                const std::string output = fRunInfo->GetOutputFile()->GetName();
+                fRunInfo->CloseFiles();
+                std::error_code error;
+                if (std::filesystem::remove(output, error)) {
+                    RESTError << "TRestManager: the run failed, its output " << output << " removed"
+                              << RESTendl;
+                }
+            }
+            throw;
+        }
     }
 
     if (fRunInfo->HasNullOutput()) {
@@ -253,6 +305,8 @@ void TRestManager::RunMultithreaded(unsigned int nThreads) {
     // exception escaping a std::thread would terminate the program
     std::vector<long long> threadEntriesSaved(nThreads, 0);
     std::vector<std::exception_ptr> threadErrors(nThreads);
+    // The configuration of the pipeline of thread 0 after its run: its processes initialised
+    YAML::Node pipelineAfterRun;
     const bool stopRequestedBefore = StopRequested();
     std::vector<std::thread> workers;
 
@@ -261,7 +315,7 @@ void TRestManager::RunMultithreaded(unsigned int nThreads) {
         if (nullOutput) threadOutputs[t] = baseOutput;
 
         workers.emplace_back([this, t, &ranges, &threadOutputs, &threadEntriesSaved, &threadErrors,
-                              &threadTemplate, &sharedMetadata] {
+                              &threadTemplate, &sharedMetadata, &pipelineAfterRun] {
             std::unique_ptr<TRestManager> threadManager;
             try {
                 YAML::Node threadManagerNode;
@@ -307,6 +361,7 @@ void TRestManager::RunMultithreaded(unsigned int nThreads) {
                 // baskets and the metadata, closing the files, the objects of the processes)
                 const std::lock_guard<std::recursive_mutex> end(TRestTools::GetGeometryMutex());
                 threadEntriesSaved[t] = threadRun->GetEntriesSaved();
+                if (t == 0) pipelineAfterRun = YAML::Clone(threadPipeline->GetYAMLNode());
                 threadRun->CloseFiles();
                 threadManager.reset();
             } catch (...) {
@@ -356,6 +411,17 @@ void TRestManager::RunMultithreaded(unsigned int nThreads) {
     for (const auto entries : threadEntriesSaved) entriesSaved += entries;
     fRunInfo->SetEntriesSaved(entriesSaved);
 
+    // The processes of this pipeline are not initialised, only those of the threads: the stored
+    // configuration of the processes (SaveMetadata) is that of thread 0 after its run, with the values
+    // resolved by InitProcess (e.g. taken from the readout or the medium), as with one thread. The scalars of
+    // the pipeline (nThreads) stay those of this one
+    if (pipelineAfterRun && pipelineAfterRun.IsMap()) {
+        YAML::Node pipelineNode = fProcessManager->GetYAMLNode();
+        for (const auto& element : pipelineAfterRun) {
+            if (element.second.IsMap()) pipelineNode[element.first.as<std::string>()] = element.second;
+        }
+    }
+
     if (nullOutput) return;
 
     // Entry by entry (not fast): the trees of the threads end with partial baskets, a fast merge would keep
@@ -383,7 +449,9 @@ void TRestManager::SaveMetadata() {
     // Without pipeline (only plots) there is no output file
     if (fRunInfo == nullptr || !fRunInfo->HasOutputFileOpen()) return;
 
-    fRunInfo->AddHistoricMetadata();
+    std::vector<TRestMetadata*> current;
+    for (const auto& meta : fMetaObjects) current.push_back(meta.get());
+    fRunInfo->AddHistoricMetadata(current);
 
     // Last saved event type, the one selected when the file is opened (otherwise the one of the input file)
     if (fProcessManager && !fProcessManager->GetOutputEvent().empty())

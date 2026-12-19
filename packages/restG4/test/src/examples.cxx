@@ -197,6 +197,13 @@ TEST(restG4Examples, TREXDM) {
     EXPECT_FALSE(RestG4("02.TREXDM", "FullChainFromReadout.yaml", "-n 20 --set isotope=222Rn -o Wrong.root"));
     // Events near the limit of int, aborted by Geant4 at the end of the run, rejected before simulating
     EXPECT_FALSE(RestG4("02.TREXDM", "FullChainFromReadout.yaml", "-n 2147483647 -o Wrong.root"));
+    // Option values that are not integers or out of range: an error, not std::terminate (stoi); wrong
+    // options and a second configuration file: an exception caught in main, exit code 1
+    for (const std::string options : {"-t abc", "-s 0", "-s 99999999999999999999", "--runNumber 1x",
+                                      "--bogus", "--set noValue", "Other.yaml"}) {
+        EXPECT_FALSE(RestG4("02.TREXDM", "FullChainFromReadout.yaml", "-n 20 " + options + " -o Wrong.root"))
+            << options;
+    }
 }
 
 // --- 03.Fluorescence: copper fluorescences (8.05 keV) of 30 keV gammas ---
@@ -225,6 +232,8 @@ TEST(restG4Examples, MuonsFromPoint) {
     EXPECT_EQ(simulation.run.GetEntries(), events);
     ASSERT_NE(simulation.metadata, nullptr);
     EXPECT_EQ(simulation.metadata->GetNumberOfActiveVolumes(), 2u);
+    // The Geant4 version, e.g. "11.3.2" (it was stored as "4.11.3.2")
+    EXPECT_GE(simulation.metadata->GetGeant4VersionMajor(), 10u) << simulation.metadata->GetGeant4Version();
     double totalEnergy = 0, sensitiveEnergy = 0;
     simulation.ForEachEvent([&](const TRestGeant4Event& event) {
         totalEnergy += event.GetTotalDepositedEnergy() / simulation.run.GetEntries();
@@ -233,6 +242,34 @@ TEST(restG4Examples, MuonsFromPoint) {
     // Gas Argon1%Isobutane1bar of materials.xml (legacy: Ar_ISO of rest.xml, 18.281 and 8.71483)
     EXPECT_LT(Relative(totalEnergy, 30.8638), 0.2) << totalEnergy;
     EXPECT_LT(Relative(sensitiveEnergy, 14.6071), 0.2) << sensitiveEnergy;
+}
+
+TEST(restG4Examples, MuonsFromPointInMagneticField) {
+    // MuonsFromPoint with a field of 100 T along X, with two threads (the field is set in every thread):
+    // the 100 GeV mu- (radius 3.3 m) bends towards -Y, about 6 mm at the lower detector and 100 mm at the
+    // upper one; without field the hits stay within a few mm of the Z axis
+    const std::string example = "04.MuonScan";
+    std::ifstream input(Path(example, "MuonsFromPoint.yaml"));
+    std::stringstream text;
+    text << input.rdbuf();
+    std::string config = text.str();
+    const std::string anchor = "    saveAllEvents: false\n";
+    const auto position = config.find(anchor);
+    ASSERT_NE(position, std::string::npos);
+    config.insert(position + anchor.size(), "    magneticField: [100, 0, 0]\n");
+    std::ofstream(Path(example, "MuonsInField.yaml")) << config;
+
+    constexpr int events = 20;
+    ASSERT_TRUE(RestG4(example, "MuonsInField.yaml", "-n " + std::to_string(events) + " -o field.root -t 2"));
+    Simulation simulation(Path(example, "field.root"));
+    ASSERT_NE(simulation.metadata, nullptr);
+    EXPECT_DOUBLE_EQ(simulation.metadata->GetMagneticField().X(), 100);
+    EXPECT_EQ(simulation.run.GetEntries(), events);
+    double meanY = 0;
+    simulation.ForEachEvent([&](const TRestGeant4Event& event) {
+        meanY += event.GetEventHits().GetMeanPositionY() / simulation.run.GetEntries();
+    });
+    EXPECT_LT(meanY, -20) << meanY;
 }
 
 TEST(restG4Examples, CosmicMuonsFromWall) {
@@ -283,6 +320,27 @@ TEST(restG4Examples, CosmicMuons) {
     // Gas Argon1%Isobutane1bar of materials.xml (legacy: Ar_ISO of rest.xml, 15.244 and 14.8731)
     EXPECT_LT(Relative(totalEnergy, 23.9010), 0.2) << totalEnergy;
     EXPECT_LT(Relative(sensitiveEnergy, 23.4667), 0.2) << sensitiveEnergy;
+
+    // With threads the output depends only on the seed: the primaries seeded per event, Geant4 seeding each
+    // event and the events written in event ID order, the same with 2 and 3 threads
+    for (const std::string threads : {"2", "3"}) {
+        ASSERT_TRUE(RestG4("04.MuonScan", "CosmicMuons.yaml",
+                           "-n 300 --seed 17 -t " + threads + " -o threads" + threads + ".root"));
+    }
+    Simulation two(Path("04.MuonScan", "threads2.root")), three(Path("04.MuonScan", "threads3.root"));
+    ASSERT_GT(two.run.GetEntries(), 0);
+    ASSERT_EQ(two.run.GetEntries(), three.run.GetEntries());
+    int previousID = -1;
+    for (long long entry = 0; entry < two.run.GetEntries(); entry++) {
+        ASSERT_TRUE(two.run.GetEntry(entry));
+        ASSERT_TRUE(three.run.GetEntry(entry));
+        EXPECT_EQ(two.event->GetID(), three.event->GetID());
+        EXPECT_GT(two.event->GetID(), previousID);
+        previousID = two.event->GetID();
+        EXPECT_DOUBLE_EQ(two.event->GetPrimaryEnergy(0), three.event->GetPrimaryEnergy(0));
+        EXPECT_DOUBLE_EQ(two.event->GetTotalDepositedEnergy(), three.event->GetTotalDepositedEnergy());
+        EXPECT_EQ(two.event->GetNumberOfTracks(), three.event->GetNumberOfTracks());
+    }
 }
 
 // --- 05.PandaXIII: Decay0 events in the gas of the PandaX-III geometry ---
@@ -310,6 +368,15 @@ TEST(restG4Examples, IonRecoils) {
         // legacy (only the secondary nuclei go to a sub-event): the energy range stored, (0, 30) keV
         EXPECT_GT(event.GetSensitiveVolumeEnergy(), 0);
         EXPECT_LE(event.GetSensitiveVolumeEnergy(), 30 + 1e-6);
+        // maxStep (5 um) of the gas applies to the recoil (an ion of the process manager of GenericIon): its
+        // steps in the gas (a hit per step, at its end) at most 5 um long
+        for (const auto& track : event.GetTracks()) {
+            if (track.GetParentID() != 0) continue;
+            for (size_t hit = 1; hit < track.GetNumberOfHits(); hit++) {
+                const double step = (track.GetHitPosition(hit) - track.GetHitPosition(hit - 1)).R();
+                EXPECT_LE(step, 0.005 + 1e-9) << "event " << event.GetID() << " hit " << hit;
+            }
+        }
     });
 }
 
@@ -342,7 +409,9 @@ TEST(restG4Examples, FullChainDecay) {
         chain.begin(), chain.end(),
         [](const std::string& isotope) { return isotope.size() > 5 && isotope.rfind("Pa234", 0) == 0; }))
         << "Metastable Pa234 not in:" << found;
-    EXPECT_GE(chain.size(), 16u) << found;
+    // The 13 isotopes and the metastable Pa234 above; the rare branches (Pa234 ground state 0.16 %, At218 and
+    // Tl210 about 0.02 % of the 1000 decays) add 0 to a few, depending on the random numbers
+    EXPECT_GE(chain.size(), 14u) << found;
     EXPECT_LE(chain.size(), 18u) << found;
 
     ASSERT_TRUE(RestG4("07.FullChainDecay", "singleDecay.yaml", "-n 1000 -o singleDecay.root"));
@@ -372,6 +441,30 @@ TEST(restG4Examples, Alphas) {
         Simulation simulation(Path("08.Alphas", "data/Run_" + tag + ".root"));
         EXPECT_EQ(simulation.run.GetRunTag(), tag);
         EXPECT_NEAR(double(simulation.run.GetEntries()) / events, fraction, 0.04) << tag;
+
+        // maxStep (0.5 mm) of the gas applies to the alphas: each step of a primary alpha in the gas (a hit
+        // per step, at its end; the volume of a hit is the one of the step) at most 0.5 mm long. Without the
+        // step limiter the first steps of a 5 MeV alpha are ~10% of its range in argon (~4 mm). A gas hit
+        // ending at a boundary (Transportation) is not followed by the next step: the alpha crossed the
+        // source (not stored) before its next gas hit, e.g. an alpha grazing the foil
+        double maxStep = 0;
+        size_t steps = 0;
+        simulation.ForEachEvent([&](const TRestGeant4Event& event) {
+            for (const auto& track : event.GetTracks()) {
+                if (track.GetParentID() != 0 || track.GetParticleName() != "alpha") continue;
+                for (size_t hit = 1; hit < track.GetNumberOfHits(); hit++) {
+                    if (track.GetHitVolumeName(hit) != "gas" || track.GetHitVolumeName(hit - 1) != "gas" ||
+                        track.GetProcessName(track.GetHitProcess(hit - 1)) == "Transportation") {
+                        continue;
+                    }
+                    const double step = (track.GetHitPosition(hit) - track.GetHitPosition(hit - 1)).R();
+                    maxStep = std::max(maxStep, step);
+                    steps++;
+                }
+            }
+        });
+        EXPECT_GT(steps, 0u) << tag;
+        EXPECT_LE(maxStep, 0.5 + 1e-6) << tag;
 
         // Isotropic: mean theta pi/2, mean phi 0
         ROOT::RDataFrame frame("AnalysisTree", Path("08.Alphas", "data/Run_g4Analysis_" + tag + ".root"));

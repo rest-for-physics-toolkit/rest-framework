@@ -88,6 +88,8 @@ class CRYEngine : public TRestGeant4CRYEngine {
 
     double GetTimeSimulated() const override { return fGenerator->timeSimulated() * 1e6; }
 
+    void SetSeed(long seed) override { gCRYRandom.SetSeed(seed); }
+
    private:
     std::unique_ptr<CRYSetup> fSetup;
     std::unique_ptr<CRYGenerator> fGenerator;

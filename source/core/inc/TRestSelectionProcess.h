@@ -9,18 +9,8 @@
 /// \brief Selects the events that pass its TRestCut (`cuts`), for any event type: the event is copied
 /// unchanged. The cuts are on the observables of the previous processes or of the input file.
 ///
-/// \code{.yaml}
-/// fiducial:
-///   class: TRestCut
-///   conditions:
-///     originX: "trackLineAnalysis_OriginX > 20 && trackLineAnalysis_OriginX < 225"
-/// pipeline:
-///   class: TRestEventProcessManager
-///   select:
-///     class: TRestSelectionProcess
-///     event: TRestTrackEvent   # required if it is the first process
-///     cuts: ["fiducial"]
-/// \endcode
+/// The parameters (YAML keys), the observables and an example are described in the class documentation
+/// (TRestSelectionProcess.cxx).
 ///
 /// \author Javier Galán <javier.galan@unizar.es>
 /// \author David Díez Ibáñez

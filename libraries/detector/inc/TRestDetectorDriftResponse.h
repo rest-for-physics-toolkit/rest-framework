@@ -56,6 +56,8 @@ class TRestDetectorDriftResponse : public TRestMetadata {
     TRestWithUnits fMargin = 5;
     /// `electrons`: primary electrons drifted from each node (at most 65535: 16-bit counts in the file)
     int fElectrons = 1000;
+    /// `seed` of the drift (each node seeded from it and its index); 0: random
+    long fSeed = 0;
     /// `stepSize`: distance step of the drift (mm, Garfield++ AvalancheMC)
     TRestWithUnits fStepSize = 1;
     /// `positionBins`: bins per axis of the 2D histogram of the arrival position of each node

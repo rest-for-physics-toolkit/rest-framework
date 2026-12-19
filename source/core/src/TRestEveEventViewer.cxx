@@ -1,16 +1,24 @@
-///______________________________________________________________________________
-///______________________________________________________________________________
-///______________________________________________________________________________
+/// \class TRestEveEventViewer
+/// Base of the 3D event viewers built on ROOT Eve (TEveManager): a single 3D view, a multi view
+/// (3D, R-Phi and Rho-Z projections) and orthogonal XY, XZ and YZ projections, with the geometry and the
+/// energy deposits of the event as points.
 ///
-///
-///             RESTSoft : Software for Rare Event Searches with TPCs
-///
-///             TRestEveEventViewer.cxx
-///
-///             nov 2015:   First concept
-///                 Generic class for visualization of simulated events using
-///                 gEveManager JuanAn/Javier Galan
-///_______________________________________________________________________________
+/// Derived classes implement AddEvent, adding the hits of their event with AddSphericalHit and calling
+/// Update. The Eve windows are created in the constructor (Initialize), not embedded in TRestBrowser.
+
+//______________________________________________________________________________
+//______________________________________________________________________________
+//______________________________________________________________________________
+//
+//
+//             RESTSoft : Software for Rare Event Searches with TPCs
+//
+//             TRestEveEventViewer.cxx
+//
+//             nov 2015:   First concept
+//                 Generic class for visualization of simulated events using
+//                 gEveManager JuanAn/Javier Galan
+//_______________________________________________________________________________
 
 #include "TRestEveEventViewer.h"
 
@@ -38,9 +46,6 @@
 
 #include "TRestLogManager.h"
 #include "TRestTools.h"
-
-using namespace std;
-using namespace TRestTools;
 
 TRestEveEventViewer::TRestEveEventViewer() {
     Initialize();
@@ -167,7 +172,7 @@ void TRestEveEventViewer::SetMaxVolumeCopies(size_t maxCopies) {
 }
 
 void TRestEveEventViewer::DeleteCurrentEvent() {
-    cout << "Removing event" << endl;
+    std::cout << "Removing event" << std::endl;
     delete fEnergyDeposits;
     fEnergyDeposits = new TEvePointSet();
     fEnergyDeposits->SetElementName("Energy deposits");

@@ -355,8 +355,9 @@ Examples: `libraries/detector/examples/DataSetCalibration.yaml`, `examples/DataS
     (1 − η)^(d/cm)); no microscopic drift (restGarfield). It does the whole drift: the electrons end on
     the readout plane at their arrival time (drift velocity of the medium), and it rejects the hits outside
     the drift volume (legacy `TRestDetectorFiducializationProcess`);
-  - `TRestDetectorAvalancheProcess` has a new meaning: gain and Polya θ from a gain table of the medium;
-    legacy `detectorGain` with a gaussian resolution is `TRestDetectorHitsSmearingProcess`;
+  - `TRestDetectorAvalancheProcess` has a new meaning: gain and Polya θ from a gain table of the medium (or
+    `gain` and `theta` given); legacy `detectorGain` with a gaussian resolution is
+    `TRestDetectorHitsSmearingProcess`;
   - `TRestDetectorHitsToSignalProcess` and `TRestDetectorSignalToHitsProcess` are generic: no
     `driftVelocity` (hits without channel are rejected); `TRestDetectorSignalShapingProcess` (new) shapes
     before the
@@ -371,6 +372,8 @@ Examples: `libraries/detector/examples/DataSetCalibration.yaml`, `examples/DataS
     `driftVelocity`);
   - `TRestDetectorSignalRecoveryProcess` takes the neighbours from the readout
     (`GetAdjacentChannels`), recovers any number of consecutive dead channels and preserves the energy;
+    legacy `channelIds` is `deadChannels` (as in `TRestDetectorHitsToSignalProcess`), a channel not in the
+    readout is an error;
   - seeded processes (`seed`) re-seed at each event from (seed, eventID, subEventID): the result does not
     depend on the number of threads.
 - Event viewer: the geometry is in mm (`geomScale` 1 by default, legacy 0.1).
@@ -387,6 +390,7 @@ Examples: `libraries/detector/examples/DataSetCalibration.yaml`, `examples/DataS
 | `<parameter name="gdmlFile" .../>` | `gdmlFilename` |
 | `<detector><parameter name="energyRange" value="(0,2*${E})" units="MeV"/>` | `energyRangeStored: [0, 10 MeV]` |
 | `<detector><volume name="gas" sensitive="true" maxStepSize="0.5mm"/>` | `activeVolumes: [{name: "gas", sensitive: true, maxStep: 0.5 mm}]` (no `sensitiveVolumes` list; only active volumes can be sensitive) |
+| `<parameter name="ionLimitStepList" value="F20,Ne20"/>` | Removed: `maxStep` applies to every charged particle (legacy: only e-, e+, mu-, mu+ and the listed ions) |
 | `<generator type="volume" from="source"><source particle="alpha"><energy type="mono" .../>` | `generator: {type: "volume", from: "source", source: {particle: "alpha", energy: {type: "mono", energy: 5 MeV}, ...}}` |
 | `<physicsList name="X"><option name="ICM" value="true"/>` | `physicsList: [{name: "X", option: [{name: "ICM", value: "true"}]}]` |
 | `${REST_ENERGY}` | `parameters` + `${PARAM:energy}`, `--set energy=1` |
@@ -433,7 +437,7 @@ Examples: `libraries/detector/examples/DataSetCalibration.yaml`, `examples/DataS
 | `femclient -c config.yml` (CLI11) | `femclient config.yaml` (also `-c`; `-e`, `--read-only`, `--tcm`, `--set`) |
 | `run:` rawDataPath, experiment, tag, type, Info | TRestRun: mainDataPath, experimentName, runTag, runType, runInfo, outputFileName |
 | `run:` electronics, FEM, TCM, nEvents, time, maxFileSize, updateRate | TRestRawDAQMetadata (a new class: legacy `TRestRawDAQMetadata` is not migrated) |
-| Run number: largest RunNNNNN + 1 | `runNumber: auto`, one per `fopen` |
+| Run number: largest RunNNNNN + 1, files from `_001` | `runNumber: incremental` (or `auto`, a counter in `$REST_HOME/.rest/runNumber`), one per `fopen`; subruns from 1 |
 | Tree `SignalEvent` and TObjString configuration | REST run file: tree `TRestRawSignalEvent` written as `TRestRawDAQSignalEvent` (FEM IDs, counters, timestamps) |
 | `EventDisplay.C`, `DrawPulses.C`, `AnalyzePulses.C` | `TRestDAQViewer` (`REST_DAQViewer`), `TRestRawPulsesViewer` (`REST_Raw_PulsesViewer`), `TRestRawSignalAnalysisProcess` |
 

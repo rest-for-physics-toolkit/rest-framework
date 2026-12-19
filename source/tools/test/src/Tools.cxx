@@ -12,6 +12,7 @@
 #include <TGeoVolume.h>
 #include <TNamed.h>
 #include <TRestParticles.h>
+#include <TRestStatistics.h>
 #include <TRestTools.h>
 #include <TRestVersion.h>
 #include <gtest/gtest.h>
@@ -204,8 +205,8 @@ TEST(Tools, FilesMatchingPattern) {
     WriteFile(dir / "sub" / "R004_ANA.root", "x");  // subdirectories are not searched
     fs::create_directories(dir / "R005_ANA.root");  // a directory is not a file
 
-    auto files = TRestTools::GetFilesMatchingPattern((dir / "R*_ANA.root").string());
-    std::sort(files.begin(), files.end());
+    // Sorted by name, whatever the order of the directory
+    const auto files = TRestTools::GetFilesMatchingPattern((dir / "R*_ANA.root").string());
     ASSERT_EQ(files.size(), 2u);
     EXPECT_EQ(fs::path(files[0]).filename(), "R001_ANA.root");
     EXPECT_EQ(fs::path(files[1]).filename(), "R002_ana.root");
@@ -213,6 +214,14 @@ TEST(Tools, FilesMatchingPattern) {
     EXPECT_EQ(TRestTools::GetFilesMatchingPattern((dir / "*.root").string()).size(), 3u);
     EXPECT_TRUE(TRestTools::GetFilesMatchingPattern((dir / "R?01_ANA.root").string()).empty());
     EXPECT_TRUE(TRestTools::GetFilesMatchingPattern("").empty());
+    // A directory that does not exist: no files (not an exception)
+    EXPECT_TRUE(TRestTools::GetFilesMatchingPattern((dir / "none" / "*.root").string()).empty());
+
+    // Many files created in reverse order come sorted
+    for (int i = 20; i >= 10; i--) WriteFile(dir / "many" / ("f" + std::to_string(i) + ".txt"), "x");
+    const auto many = TRestTools::GetFilesMatchingPattern((dir / "many" / "f*.txt").string());
+    ASSERT_EQ(many.size(), 11u);
+    EXPECT_TRUE(std::is_sorted(many.begin(), many.end()));
 }
 
 TEST(Tools, SearchFileInPath) {
@@ -224,6 +233,18 @@ TEST(Tools, SearchFileInPath) {
     // A file that exists is returned as it is
     const std::string existing = (dir / "a" / "b" / "target.txt").string();
     EXPECT_EQ(TRestTools::SearchFileInPath({}, existing), existing);
+
+    // The same name in several places: the shallowest, then the first by name (not the directory order)
+    WriteFile(dir / "same" / "z" / "file.txt", "x");
+    WriteFile(dir / "same" / "a" / "deep" / "file.txt", "x");
+    WriteFile(dir / "same" / "b" / "file.txt", "x");
+    EXPECT_EQ(fs::path(TRestTools::SearchFileInPath({(dir / "same").string()}, "file.txt")),
+              dir / "same" / "b" / "file.txt");
+    // Up to 5 levels below the path
+    WriteFile(dir / "levels" / "1" / "2" / "3" / "4" / "5" / "five.txt", "x");
+    WriteFile(dir / "levels" / "1" / "2" / "3" / "4" / "5" / "6" / "six.txt", "x");
+    EXPECT_NE(TRestTools::SearchFileInPath({(dir / "levels").string()}, "five.txt"), "");
+    EXPECT_EQ(TRestTools::SearchFileInPath({(dir / "levels").string()}, "six.txt"), "");
 }
 
 TEST(Tools, RootFiles) {
@@ -336,6 +357,29 @@ TEST(Tools, Particles) {
     EXPECT_TRUE(Matches(11, "e-"));
     EXPECT_FALSE(Matches(-11, "e-"));
     EXPECT_THROW(Matches(11, "unknown"), std::invalid_argument);
+}
+
+TEST(Tools, Statistics) {
+    EXPECT_DOUBLE_EQ(TRestStatistics::Median(std::vector<double>{}), 0);
+    EXPECT_DOUBLE_EQ(TRestStatistics::Median(std::vector<double>{5, 1, 3}), 3);
+    EXPECT_DOUBLE_EQ(TRestStatistics::Median(std::vector<double>{4, 1, 3, 2}), 2.5);
+    // Integer samples: the mean of the two middle ones is not truncated
+    EXPECT_DOUBLE_EQ(TRestStatistics::Median(std::vector<short>{1, 4, 2, 3}), 2.5);
+
+    const std::vector<double> sorted = {1, 2, 3, 4, 5};
+    EXPECT_DOUBLE_EQ(TRestStatistics::Quantile(sorted, 0), 1);
+    EXPECT_DOUBLE_EQ(TRestStatistics::Quantile(sorted, 0.5), 3);
+    EXPECT_DOUBLE_EQ(TRestStatistics::Quantile(sorted, 0.75), 4);
+    EXPECT_DOUBLE_EQ(TRestStatistics::Quantile(sorted, 0.875), 4.5);
+    EXPECT_DOUBLE_EQ(TRestStatistics::Quantile(sorted, 1), 5);
+
+    const std::vector<double> xs = {0, 1, 3};
+    const std::vector<double> ys = {10, 20, 0};
+    EXPECT_DOUBLE_EQ(TRestStatistics::InterpolateLinear(xs, ys, -1), 10);
+    EXPECT_DOUBLE_EQ(TRestStatistics::InterpolateLinear(xs, ys, 0.5), 15);
+    EXPECT_DOUBLE_EQ(TRestStatistics::InterpolateLinear(xs, ys, 2), 10);
+    EXPECT_DOUBLE_EQ(TRestStatistics::InterpolateLinear(xs, ys, 4), 0);
+    EXPECT_DOUBLE_EQ(TRestStatistics::InterpolateLinear({2}, {7}, 0), 7);
 }
 
 TEST(Version, VersionCommitAndSummary) {

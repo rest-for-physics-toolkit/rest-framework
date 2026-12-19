@@ -19,7 +19,9 @@ daq:
 
 run:
   class: "TRestRun"
-  runNumber: auto  # a new number in each fopen ($REST_HOME/.rest/runNumber)
+  # A new number in each fopen: auto ($REST_HOME/.rest/runNumber) or incremental (last run of the data
+  # directory + 1); subruns from 1
+  runNumber: auto
   experimentName: "Test"
   runTag: "DUMMY"
   runType: "background"

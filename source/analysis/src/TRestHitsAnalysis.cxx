@@ -424,17 +424,29 @@ std::vector<TRestHitsAnalysis::Node> TRestHitsAnalysis::MergePoints(
         bool merged = true;
         while (merged) {
             merged = false;
+            // The groups merged into another marked and removed once after the sweep: the same merges, in
+            // the same order, as erasing each one (O(n^2) per sweep instead of O(n^3))
+            std::vector<char> removed(groups.size(), 0);
             for (size_t i = 0; i < groups.size(); i++) {
-                for (size_t j = i + 1; j < groups.size();) {
+                if (removed[i]) continue;
+                for (size_t j = i + 1; j < groups.size(); j++) {
+                    if (removed[j]) continue;
                     if ((groups[i].position - groups[j].position).Mag2() < distance2) {
                         merge(groups[i], groups[j]);
-                        groups.erase(groups.begin() + j);
+                        removed[j] = 1;
                         merged = true;
-                    } else {
-                        j++;
                     }
                 }
             }
+            if (!merged) break;
+            size_t kept = 0;
+            for (size_t i = 0; i < groups.size(); i++) {
+                if (removed[i]) continue;
+                // Not onto itself: a vector moved onto itself may be left empty
+                if (kept != i) groups[kept] = std::move(groups[i]);
+                kept++;
+            }
+            groups.resize(kept);
         }
         distance *= distanceStepFactor;
     }

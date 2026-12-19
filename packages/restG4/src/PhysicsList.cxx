@@ -14,7 +14,6 @@
 #include <G4HadronElasticPhysicsHP.hh>
 #include <G4HadronPhysicsQGSP_BIC_HP.hh>
 #include <G4IonBinaryCascadePhysics.hh>
-#include <G4IonTable.hh>
 #include <G4LossTableManager.hh>
 #include <G4NeutronTrackingCut.hh>
 #include <G4ParticleHPManager.hh>
@@ -28,6 +27,8 @@
 #include <G4UnitsTable.hh>
 #include <G4Version.hh>
 #include <cstdlib>
+#include <set>
+#include <stdexcept>
 
 #include "SimulationManager.h"
 #include "TRestTools.h"
@@ -156,8 +157,7 @@ void PhysicsList::InitializePhysicsLists() {
     }
 
     if (emCounter > 1) {
-        cerr << "PhysicsList: More than 1 EM PhysicsList enabled." << endl;
-        exit(1);
+        throw runtime_error("PhysicsList: More than 1 EM PhysicsList enabled.");
     }
 
     // Hadronic PhysicsList
@@ -246,10 +246,8 @@ void PhysicsList::ConstructProcess() {
         fEmPhysicsList->ConstructProcess();
         fEmConfig.AddModels();
 
+        // Each option set once (pixe and auger true also switch fluo on in Geant4)
         G4UImanager* UI = G4UImanager::GetUIpointer();
-        UI->ApplyCommand("/process/em/fluo true");
-        UI->ApplyCommand("/process/em/auger true");
-        UI->ApplyCommand("/process/em/pixe true");
 
         bool boolEmOptionPixe = TRestTools::StringToBool(
             fRestPhysicsLists->GetPhysicsListOptionValue(fEmPhysicsListName.c_str(), "pixe", "false"));
@@ -386,41 +384,24 @@ void PhysicsList::ConstructProcess() {
 #endif
     }
 
-    auto theParticleIterator = GetParticleIterator();
+    AddStepLimiters();
+}
 
-    // To implement UserLimits to StepSize inside the gas
-    theParticleIterator->reset();
-    while ((*theParticleIterator)()) {
-        G4ParticleDefinition* particle = theParticleIterator->value();
-        const auto& particleName = particle->GetParticleName();
+/// \brief Adds a G4StepLimiter to every charged particle (as G4StepLimiterPhysics), so that the `maxStep`
+/// of the active volumes (G4UserLimits, DetectorConstruction) applies to all of them: electrons, muons,
+/// hadrons, alphas and ions. The ions created during the run (radioactive decay products, recoils) share the
+/// process manager of GenericIon, which gets the limiter once. Outside the volumes with `maxStep` the
+/// limiter does nothing.
+void PhysicsList::AddStepLimiters() {
+    std::set<G4ProcessManager*> limited;
+    auto particleIterator = GetParticleIterator();
+    particleIterator->reset();
+    while ((*particleIterator)()) {
+        const G4ParticleDefinition* particle = particleIterator->value();
+        if (particle->GetPDGCharge() == 0 || particle->IsShortLived()) continue;
         G4ProcessManager* processManager = particle->GetProcessManager();
-
-        if (particleName == "e-") {
-            processManager->AddDiscreteProcess(new G4StepLimiter("e-Step"));
-        } else if (particleName == "e+") {
-            processManager->AddDiscreteProcess(new G4StepLimiter("e+Step"));
-        }
-
-        if (particleName == "mu-") {
-            processManager->AddDiscreteProcess(new G4StepLimiter("mu-Step"));
-        } else if (particleName == "mu+") {
-            processManager->AddDiscreteProcess(new G4StepLimiter("mu+Step"));
-        }
-    }
-
-    // There might be a better way to do this
-    for (int Z = 1; Z <= 40; Z++) {
-        for (int A = 2 * Z; A <= 3 * Z; A++) {
-            for (unsigned int n = 0; n < fRestPhysicsLists->GetIonStepList().size(); n++) {
-                if (fRestPhysicsLists->GetIonStepList()[n] == G4IonTable::GetIonTable()->GetIonName(Z, A)) {
-                    G4ParticleDefinition* particle = G4IonTable::GetIonTable()->GetIon(Z, A, 0);
-                    G4String particle_name = G4IonTable::GetIonTable()->GetIonName(Z, A, 0);
-                    cout << "Found ion: " << particle_name << " Z " << Z << " A " << A << endl;
-                    G4ProcessManager* processManager = particle->GetProcessManager();
-                    processManager->AddDiscreteProcess(new G4StepLimiter("ionStep"));
-                }
-            }
-        }
+        if (processManager == nullptr || !limited.insert(processManager).second) continue;
+        processManager->AddDiscreteProcess(new G4StepLimiter());
     }
 }
 

@@ -51,6 +51,6 @@ void EventAction::BeginOfEventAction(const G4Event* event) {
 #endif
 }
 
-void EventAction::EndOfEventAction(const G4Event*) {
-    SimulationManager::GetOutputManager()->FinishAndSubmitEvent();
+void EventAction::EndOfEventAction(const G4Event* event) {
+    SimulationManager::GetOutputManager()->EndOfEventAction(event->GetEventID());
 }

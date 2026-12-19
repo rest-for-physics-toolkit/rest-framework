@@ -10,6 +10,7 @@
 
 class G4GDMLParser;
 class SimulationManager;
+class TRestGeant4GeometryInfo;
 
 /// \file DetectorConstruction.h
 /// \brief Geometry of restG4, read from the GDML file.
@@ -20,9 +21,9 @@ class SimulationManager;
 /// The GDML is read with its entities and the parameters of the configuration resolved
 /// (TRestGDMLParser::WriteResolved). Construct checks that the physical and logical volume names are
 /// unique and that the sensitive, active, kill and generator volumes exist, sets the maximum step of the
-/// active volumes, the magnetic field (uniform, from the metadata) and the placement of the generator
-/// volume (gdml generators). ConstructSDandField attaches a SensitiveDetector to the logical volumes of
-/// the sensitive volumes.
+/// active volumes and the placement of the generator volume (gdml generators). ConstructSDandField (every
+/// thread) attaches a SensitiveDetector to the logical volumes of the sensitive volumes and sets the
+/// magnetic field (uniform, from the metadata; none if it is zero).
 class DetectorConstruction : public G4VUserDetectorConstruction {
    private:
     SimulationManager* fSimulationManager;
@@ -66,6 +67,12 @@ class DetectorConstruction : public G4VUserDetectorConstruction {
     /// \param simulationManager gives the TRestGeant4Metadata (not owned)
     DetectorConstruction(SimulationManager*);
     ~DetectorConstruction();
+
+   private:
+    /// \brief Fills the volume maps of the geometry information from the Geant4 world: the volume IDs follow
+    /// the order of the traversal (daughters first), the logical volume of each physical volume is its
+    /// alternative name. The TGeo geometry of the information is gGeoManager if it has none
+    static void PopulateGeometryInfo(TRestGeant4GeometryInfo& info, const G4VPhysicalVolume* world);
 
    public:
     /// \brief Reads the GDML and checks and configures the geometry (see the class description). A

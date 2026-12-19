@@ -35,9 +35,11 @@ int REST_Detector_GenerateMicromegasReadout(const std::string& yamlFile = "Micro
                                             bool checkOverlaps = false) {
     std::cout << "[+] ROOT Macro -> Instantiating TRestMicromegasReadout directly..." << std::endl;
 
+    delete mmReadout;  // the readout of a previous call
     mmReadout = new TRestMicromegasReadout(yamlFile, "readout");
 
     try {
+        mmReadout->CheckConfig();  // a key that is not a parameter (e.g. a typo) is an error
         mmReadout->BuildGeometry();
     } catch (const std::exception& e) {
         std::cerr << "[-] Cannot build the readout: " << e.what() << std::endl;

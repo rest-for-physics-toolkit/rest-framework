@@ -8,18 +8,7 @@
 /// \class TRestRawDAQSignalEvent
 /// \brief TRestRawSignalEvent acquired by restDAQ, with the information of each FEM that sent signals.
 ///
-/// It is written in the tree `TRestRawSignalEvent` (TRestRun::RegisterEvent with that name), so the files
-/// are read as a plain TRestRawSignalEvent, which ignores the branches of the FEMs: the pipeline, the
-/// browser and the readout work as with any raw signal event. The signals are grouped by FEM, in the order
-/// of the FEM entries (AddFEM after its signals). The branches, one entry per FEM:
-///
-/// * **fFEMIDs**: FEM id (`id` of the FEM in TRestRawDAQMetadata).
-/// * **fFEMEventCounts**: event counter of the FEM (0xFFFFFFFF: event without header).
-/// * **fFEMTimestamps**: timestamp of the FEM, in ticks of 10 ns.
-/// * **fFEMNSignals**: number of signals of the FEM.
-///
-/// A process resynchronizing the FEMs must check that the branches exist (HasFEMInfo after
-/// SetBranchAddresses).
+/// The details are described in the class documentation (TRestRawDAQSignalEvent.cxx).
 ///
 /// \author JuanAn García <juanangp@unizar.es>
 class TRestRawDAQSignalEvent : public TRestRawSignalEvent {

@@ -92,7 +92,7 @@ class TRestDetectorChargeResponse : public TRestMetadata {
 
     /// \brief Returns the class name, "TRestDetectorChargeResponse".
     std::string GetClassName() const override { return "TRestDetectorChargeResponse"; }
-    /// \brief Reads the parameters; throws if one of them is negative or endReflectivity is above 1.
+    /// \brief Reads the parameters; throws if one of them is negative.
     void LoadConfig() override;
     /// \brief Nothing to initialise.
     void Initialize() override {}
@@ -315,7 +315,7 @@ class TRestDetectorWLSResponse : public TRestMetadata {
 
     /// \brief Returns the class name, "TRestDetectorWLSResponse".
     std::string GetClassName() const override { return "TRestDetectorWLSResponse"; }
-    /// \brief Reads the parameters; throws if one of them is negative.
+    /// \brief Reads the parameters; throws if one of them is negative or endReflectivity is above 1.
     void LoadConfig() override;
     /// \brief Nothing to initialise.
     void Initialize() override {}
@@ -440,6 +440,11 @@ class TRestDetectorMedium : public TRestMetadata {
     static const TRestDetectorMedium* Find(const TRestManager& manager, const std::string& name,
                                            const std::string& response, const std::string& user,
                                            const std::string& field = "medium");
+    /// \brief The medium with the charge response of a process that needs its wValue (Find with "charge").
+    /// Throws without manager, without such a medium or with wValue <= 0; `purpose` (e.g. a field of the
+    /// process) prefixes the messages.
+    static const TRestDetectorMedium& FindCharge(const TRestManager* manager, const std::string& name,
+                                                 const std::string& user, const std::string& purpose = "");
 
     /// \brief YAML of the medium stored in its file (name, state, components)
     YAML::Node GetDefinition() const;

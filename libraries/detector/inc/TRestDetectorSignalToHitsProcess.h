@@ -21,6 +21,8 @@ class TRestDetectorReadout;
 class TRestDetectorSignalToHitsProcess : public TRestEventProcess {
    private:
     TRestDetectorReadout* fReadout = nullptr;
+    /// Signals of channels not in the readout (no hits) in the event
+    int fNSignalsWithoutChannel = 0;  //!
 
    public:
     /// Methods accepted by fMethod. onlyMax, tripleMax, tripleMaxAverage, gaussFit, landauFit and agetFit
@@ -46,7 +48,8 @@ class TRestDetectorSignalToHitsProcess : public TRestEventProcess {
     /// Time window to integrate when method is intWindow
     TRestWithUnits fIntWindow = 5;
 
-    /// Minimum integral of a window to create a hit when method is intWindow
+    /// Minimum mean value of the points of a window to create a hit when method is intWindow (the energy of
+    /// the hit is that mean)
     double fThreshold = 100;
 
     /// Time range integrated when method is integral. An empty range (first >= second) integrates the
@@ -62,7 +65,7 @@ class TRestDetectorSignalToHitsProcess : public TRestEventProcess {
 
     /// \brief Reads the parameters from the YAML node.
     void LoadConfig() override;
-    /// \brief Gets the readout (written to the metadata).
+    /// \brief Gets the readout (written to the metadata); registers the observable NSignalsWithoutChannel.
     void InitProcess() override;
     /// \brief Creates the hits of the signals with the chosen method.
     /// \return false if no hit is created.

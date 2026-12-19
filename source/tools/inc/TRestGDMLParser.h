@@ -30,7 +30,10 @@ std::string Resolve(const std::string& gdmlFile, const std::map<std::string, std
 /// \brief Resolve with the parameters of the configuration (TRestYAMLUtils::GetParameters, marked as
 /// used) written to a temporary file (system temporary directory): its path, to be removed by the caller
 std::string WriteResolved(const std::string& gdmlFile);
-/// \brief TGeoManager::Import of the resolved GDML (WriteResolved, the temporary file removed)
+/// \brief TGeoManager::Import of the resolved GDML (WriteResolved, the temporary file removed), with the lock
+/// of the geometries (TRestTools::GetGeometryMutex). The current gGeoManager is kept (neither deleted nor
+/// replaced), as TRestTools::ReadGeometry: the imported geometry becomes gGeoManager only if there was none.
+/// Owned by the caller, deleted with TRestTools::DeleteGeometry (TRestTools::GeometryPtr)
 TGeoManager* Import(const std::string& gdmlFile);
 /// \brief Writes the parameters in the GDML files (restG4 --update-gdml): the value of the constants,
 /// variables and text entities with the name of a parameter, in the GDML and in the local files it includes

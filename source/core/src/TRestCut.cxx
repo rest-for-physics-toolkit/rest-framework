@@ -1,3 +1,36 @@
+/// \class TRestCut
+/// Cut on the observables of the analysis tree: a set of named conditions that must all be
+/// fulfilled.
+///
+/// The conditions are C++ expressions of the branches of the analysis tree (`processName_observable`),
+/// e.g. "trackLineAnalysis_OriginX > 20 && trackLineAnalysis_OriginX < 225". They are used:
+/// * by any process, with its `cuts` parameter (names of TRestCut defined in the manager): the event is
+///   rejected after the process if it does not pass them (TRestEventProcess::PassCuts), so a process can
+///   cut on its own observables and on those of the previous processes and of the input file;
+/// * by TRestSelectionProcess, which only applies them;
+/// * by TRestAnalysisPlot, as RDataFrame filters (GetExpression), for the whole data, a panel or a
+///   histogram;
+/// * by TRestDataSet (on the entries) and by the dataset processes (on their reference).
+///
+/// In the pipeline only scalar observables (numbers or booleans) can be used. On a dataset (TRestDataSet,
+/// the dataset processes and TRestAnalysisPlot, which reads its input as a dataset) a condition can also use
+/// the parameters of the run of each entry (`runInfo.gain`, `runTag`), dates (`date("2022/04/28")`) and
+/// values with units (`> 2 keV`), see TRestDataSet::ExpandExpression.
+///
+/// Example:
+///
+/// \code{.yaml}
+/// fiducial:
+///   class: "TRestCut"
+///   conditions:
+///     originX: "trackLineAnalysis_OriginX > 20 && trackLineAnalysis_OriginX < 225"
+///     originY: "trackLineAnalysis_OriginY > 20 && trackLineAnalysis_OriginY < 225"
+/// \endcode
+///
+/// Differences with legacy: one key `conditions` (name: expression) instead of the `cut` elements with
+/// `value` or `variable` and `condition` (the observables are found in the expression), C++ operators
+/// instead of AND/OR, and the cuts can be applied in the pipeline by any process.
+
 #include "TRestCut.h"
 
 #include <TBranchElement.h>
@@ -53,6 +86,28 @@ void TRestCut::LoadConfig() {
 std::string TRestCut::GetExpression() const {
     std::string expression;
     for (const auto& [name, condition] : fConditions) {
+        if (!expression.empty()) expression += " && ";
+        expression += "(" + condition + ")";
+    }
+    return expression;
+}
+
+TRestCut* TRestCut::Find(const std::vector<TRestCut*>& cuts, const std::string& name,
+                         const std::string& context) {
+    TRestCut* found = nullptr;
+    for (auto* cut : cuts) {
+        if (cut && cut->GetName() == name) found = cut;
+    }
+    if (!found) throw std::runtime_error(context + ": TRestCut '" + name + "' not found");
+    return found;
+}
+
+std::string TRestCut::JoinExpressions(const std::vector<TRestCut*>& cuts,
+                                      const std::vector<std::string>& names, const std::string& context) {
+    std::string expression;
+    for (const auto& name : names) {
+        const std::string condition = Find(cuts, name, context)->GetExpression();
+        if (condition.empty()) continue;
         if (!expression.empty()) expression += " && ";
         expression += "(" + condition + ")";
     }

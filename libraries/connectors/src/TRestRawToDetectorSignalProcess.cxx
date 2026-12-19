@@ -73,13 +73,7 @@ static const bool TRestRawToDetectorSignalProcess_FieldsRegistered = []() {
     reg.RegisterField<P>("gain", &P::fGain);
     reg.RegisterField<P>("threshold", &P::fThreshold);
     reg.RegisterField<P>("zeroSuppression", &P::fZeroSuppression);
-    reg.RegisterField<P>("baselineRange", &P::fBaselineRange);
-    reg.RegisterField<P>("baselineOption", &P::fBaselineOption);
-    reg.RegisterField<P>("integralRange", &P::fIntegralRange);
-    reg.RegisterField<P>("pointsThreshold", &P::fPointsThreshold);
-    reg.RegisterField<P>("signalThreshold", &P::fSignalThreshold);
-    reg.RegisterField<P>("pointsOverThreshold", &P::fPointsOverThreshold);
-    reg.RegisterField<P>("nPointsFlat", &P::fNPointsFlat);
+    TRestRawPulseParameters::RegisterFields<P>(&P::fPulse);
     reg.RegisterField<P>("readout", &P::fReadoutName);
     reg.RegisterField<P>("keepEmptyEvents", &P::fKeepEmptyEvents);
     return true;
@@ -114,14 +108,8 @@ TRestRawToDetectorSignalProcess::TRestRawToDetectorSignalProcess(const std::stri
 void TRestRawToDetectorSignalProcess::LoadConfig() {
     TRestEventProcess::LoadConfig();
 
-    if (!fNode || fNode.IsNull()) {
-        RESTError << "TRestRawToDetectorSignalProcess::LoadConfig - YAML node is missing" << RESTendl;
-        return;
-    }
-
     UpdateParamsFromYAML<TRestRawToDetectorSignalProcess>(fNode);
-    fBaselineOption = TRestTools::NormalizeOption("baselineOption", fBaselineOption,
-                                                  TRestPulseShapeAnalysis::kBaselineOptions);
+    fPulse.Normalize();
     UpdateYAMLFromParams<TRestRawToDetectorSignalProcess>(fNode);
 }
 
@@ -162,7 +150,7 @@ bool TRestRawToDetectorSignalProcess::ProcessEvent(const TRestEvent& input, TRes
     fSignalsID.clear();
     fSignalsPhysicalID.clear();
     fSignalsMaxAmplitude.clear();
-    const auto thrParams = std::make_pair(fPointsThreshold, fSignalThreshold);
+    const auto thrParams = fPulse.GetThresholds();
 
     for (int s = 0; s < rawEvent->GetNumberOfSignals(); s++) {
         const auto& rawSignal = rawEvent->GetSignal(s);
@@ -171,11 +159,13 @@ bool TRestRawToDetectorSignalProcess::ProcessEvent(const TRestEvent& input, TRes
         std::vector<double> times, amplitudes;
         if (fZeroSuppression) {
             double baseline, baselineSigma;
-            auto corrected = CalculateBaselineAndSigma(data, fBaselineRange.first, fBaselineRange.second,
-                                                       baseline, baselineSigma, fBaselineOption);
-            auto range = fIntegralRange;  // clamped to the signal size by GetPointsOverThreshold
-            for (const auto& [bin, value] : GetPointsOverThreshold(
-                     corrected, range, thrParams, fPointsOverThreshold, fNPointsFlat, baselineSigma)) {
+            auto corrected =
+                CalculateBaselineAndSigma(data, fPulse.fBaselineRange.first, fPulse.fBaselineRange.second,
+                                          baseline, baselineSigma, fPulse.fBaselineOption);
+            auto range = fPulse.fIntegralRange;  // clamped to the signal size by GetPointsOverThreshold
+            for (const auto& [bin, value] :
+                 GetPointsOverThreshold(corrected, range, thrParams, fPulse.fPointsOverThreshold,
+                                        fPulse.fNPointsFlat, baselineSigma)) {
                 times.push_back(fTriggerStarts + fSampling * bin);
                 amplitudes.push_back(fGain * value);
             }

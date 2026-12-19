@@ -38,6 +38,8 @@ void CommandFetcher::handleCommand(const std::string& line) {
     while (iss >> arg) args.push_back(arg);
 
     if (cmd == "exit" || cmd == "quit") {
+        // Not as CTRL-C: a command file ends here
+        quitRequested = true;
         requestShutdown();
         return;
     } else if (cmd == "exec" && !args.empty()) {
@@ -50,8 +52,11 @@ void CommandFetcher::handleCommand(const std::string& line) {
         // Write Metadata
         if (!daq->isReadOnly()) daq->UpdateRunConfigInfo();
     } else if (cmd == "fopen") {
-        // Open log and root files
-        if (!daq->isReadOnly()) daq->OpenFiles(args);
+        // Open log and root files; not after CTRL-C (a new run without acquisition would be empty)
+        if (shutdownRequested())
+            std::cout << "[!] fopen skipped (CTRL-C)" << std::endl;
+        else if (!daq->isReadOnly())
+            daq->OpenFiles(args);
         // Flag options, empty/all --> Logs and root files, log --> only logs,
         // root --> only root
     } else if (cmd == "fclose") {
@@ -60,14 +65,20 @@ void CommandFetcher::handleCommand(const std::string& line) {
     } else if (cmd == "credits") {
         handleCreditsCommand(args);
     } else if (cmd == "startDAQ") {
-        // Start acquisiton loop
-        daq->startDAQ(args);
+        // Start acquisiton loop; not after CTRL-C (the rest of a command file only configures)
+        if (shutdownRequested())
+            std::cout << "[!] startDAQ skipped (CTRL-C)" << std::endl;
+        else
+            daq->startDAQ(args);
     } else if (cmd == "stopDAQ") {
         // Stop acquisiton loop
         daq->stopDAQ();
     } else if (cmd == "Pedestals") {
-        // Start Pedestal loop (DCC)
-        daq->Pedestals(args);
+        // Start Pedestal loop (DCC), an acquisition: not after CTRL-C
+        if (shutdownRequested())
+            std::cout << "[!] Pedestals skipped (CTRL-C)" << std::endl;
+        else
+            daq->Pedestals(args);
     } else if (cmd == "verbose" && !args.empty()) {
         // Setting verbose (override run config)
         runConfig.SetVerboseLevel(args[0]);
@@ -75,7 +86,11 @@ void CommandFetcher::handleCommand(const std::string& line) {
         int sleepTime = 1;
         auto result = std::from_chars(args[0].data(), args[0].data() + args[0].size(), sleepTime);
         if (result.ec == std::errc()) {
-            std::this_thread::sleep_for(std::chrono::seconds(sleepTime));
+            // In steps, so CTRL-C ends it (only the sleep in progress: abrt is cleared at the next line of a
+            // command file, whose later sleeps may be waits of the configuration)
+            const auto end = std::chrono::steady_clock::now() + std::chrono::seconds(sleepTime);
+            while (!FEMDAQ::abrt && std::chrono::steady_clock::now() < end)
+                std::this_thread::sleep_for(std::chrono::milliseconds(100));
         } else {
             std::cout << "Cannot decode sleep time " << args[0] << std::endl;
         }
@@ -166,24 +181,45 @@ void CommandFetcher::execFile(const std::string& filename) {
     daq->SetExecFile(filename);
 
     std::string line;
+    bool interrupted = false;
     while (std::getline(file, line)) {
-        // if (shutdownRequested()) break;
+        if (quitRequested) break;
+        // CTRL-C: the acquisition in progress was aborted; the rest of the file is executed (configuration
+        // commands, e.g. those taking the electronics out of the DAQ mode) without new runs nor acquisitions
+        // (fopen, startDAQ, Pedestals). abrt is cleared so the commands wait for their replies again
+        if (shutdownRequested()) {
+            if (!interrupted) {
+                std::cout << "[!] CTRL-C: the rest of " << filename
+                          << " is executed without fopen, startDAQ nor Pedestals" << std::endl;
+                interrupted = true;
+            }
+            FEMDAQ::abrt = false;
+        }
         if (line.empty() || line[0] == '#') continue;
         if (runConfig.verboseLevel >= RunConfig::Verbosity::REST_Info) std::cout << "> " << line << std::endl;
-        runCommand(line);
+        if (!runCommand(line)) {
+            daq->SetExecFile("");
+            throw CommandTimeout("command file " + filename + " stopped at '" + line +
+                                 "': no reply of the electronics");
+        }
     }
     daq->SetExecFile("");
 }
 
-void CommandFetcher::runCommand(const std::string& line) {
+bool CommandFetcher::runCommand(const std::string& line) {
     // A failed command (wrong arguments, FEM timeout...) does not end the session
     try {
         handleCommand(line);
+    } catch (const SessionAborted&) {
+        // CTRL-C during addMetadata ends femclient, also in a command file
+        throw;
+    } catch (const CommandTimeout& e) {
+        std::cout << "[!] Command '" << line << "' failed: " << e.what() << std::endl;
+        return false;
     } catch (const std::exception& e) {
-        // CTRL-C during a command (e.g. addMetadata) ends the program, as in FEMDAQ
-        if (shutdownRequested()) throw;
         std::cout << "[!] Command '" << line << "' failed: " << e.what() << std::endl;
     }
+    return true;
 }
 
 void CommandFetcher::requestShutdown() {

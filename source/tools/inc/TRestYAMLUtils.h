@@ -95,7 +95,8 @@ void MarkParameterUsed(const std::string& name);
 void CheckParametersUsed();
 /// \brief Adds `name=value` (the argument of `--set`) to `overrides`; throws if it is not name=value
 void AddParameterOverride(std::map<std::string, std::string>& overrides, const std::string& assignment);
-/// \brief First section of the node with `class: className`: (key, section), empty if there is none
+/// \brief First section of the node with `class: className`: (key, section); if there is none, an empty
+/// key and an undefined section (`!section` is true)
 std::pair<std::string, YAML::Node> GetMetadataClass(const YAML::Node& cfg, const std::string& className);
 /// \brief Node at a path of keys separated by dots (e.g. "runInfo.meshVoltage"), invalid if not found.
 YAML::Node GetNodeAtPath(const YAML::Node& node, const std::string& path);
@@ -122,6 +123,11 @@ void SetValuesInFile(const std::string& fileName,
 YAML::Node ReadMetadataStore(TFile* file);
 /// \brief ReadMetadataStore of a file name; throws if the file cannot be opened
 YAML::Node ReadMetadataStore(const std::string& fileName);
+/// \brief History of the processing stored in a REST file (RESTMetadataStore/history/<step>, see
+/// TRestRun::AddHistoricMetadata): a sequence with one map per step, from the first one, of the instance
+/// name -> the configuration that a later processing replaced (another one with the same name). Empty
+/// without history. Throws if a configuration cannot be parsed.
+YAML::Node ReadMetadataHistory(TFile* file);
 
 /// \brief Parameter `key` of the node, or the default if it is not given. Unlike ReadParamOrDefault the
 /// node is not modified. T = TRestWithUnits for a number with units (e.g. "300 V").

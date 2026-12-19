@@ -160,14 +160,18 @@ bool TRestDetectorSignalShapingProcess::ProcessEvent(const TRestEvent& input, TR
                 last = std::max(last, lastIndex(points[end].first));
                 end++;
             }
+            // The points whose support contains t, [low, high): u decreases along the sorted points and
+            // increases with t, so both ends only move forward (the same sum, in the same order, as over all
+            // the points of the group)
+            const auto u = [&](double t, size_t i) { return (t - points[i].first) / fShapingTime; };
+            size_t low = begin, high = begin;
             for (long k = first; k <= last; k++) {
                 const double t = k * step;
+                while (low < end && u(t, low) > fSupport.second) low++;
+                high = std::max(high, low);
+                while (high < end && u(t, high) >= fSupport.first) high++;
                 double value = 0;
-                for (size_t i = begin; i < end; i++) {
-                    const double u = (t - points[i].first) / fShapingTime;
-                    if (u < fSupport.first || u > fSupport.second) continue;
-                    value += points[i].second * Response(u);
-                }
+                for (size_t i = low; i < high; i++) value += points[i].second * Response(u(t, i));
                 times.push_back(t);
                 values.push_back(fNormalization * value);
             }

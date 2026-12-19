@@ -17,30 +17,7 @@ class TTree;
 /// \brief Cut on the observables of the analysis tree: a set of named conditions that must all be
 /// fulfilled.
 ///
-/// The conditions are C++ expressions of the branches of the analysis tree (`processName_observable`),
-/// e.g. "trackLineAnalysis_OriginX > 20 && trackLineAnalysis_OriginX < 225". They are used:
-/// * by any process, with its `cuts` parameter (names of TRestCut defined in the manager): the event is
-///   rejected after the process if it does not pass them (TRestEventProcess::PassCuts), so a process can
-///   cut on its own observables and on those of the previous processes and of the input file;
-/// * by TRestSelectionProcess, which only applies them;
-/// * by TRestAnalysisPlot, as RDataFrame filters (GetExpression), for the whole data, a panel or a
-///   histogram.
-///
-/// In the pipeline only scalar observables (numbers or booleans) can be used.
-///
-/// Example:
-///
-/// \code{.yaml}
-/// fiducial:
-///   class: "TRestCut"
-///   conditions:
-///     originX: "trackLineAnalysis_OriginX > 20 && trackLineAnalysis_OriginX < 225"
-///     originY: "trackLineAnalysis_OriginY > 20 && trackLineAnalysis_OriginY < 225"
-/// \endcode
-///
-/// Differences with legacy: one key `conditions` (name: expression) instead of the `cut` elements with
-/// `value` or `variable` and `condition` (the observables are found in the expression), C++ operators
-/// instead of AND/OR, and the cuts can be applied in the pipeline by any process.
+/// The details are described in the class documentation (TRestCut.cxx).
 ///
 /// \author Kaixiang Ni
 /// \author JuanAn García <juanangp@unizar.es>
@@ -76,6 +53,17 @@ class TRestCut : public TRestMetadata {
     /// \brief All the conditions together, "(c1) && (c2) && ...", e.g. for TTree::Draw or
     /// RDataFrame::Filter. Empty without conditions.
     std::string GetExpression() const;
+
+    /// \brief The cut called `name` in `cuts` (the last one if repeated). Throws "<context>: TRestCut 'name'
+    /// not found" if there is none.
+    static TRestCut* Find(const std::vector<TRestCut*>& cuts, const std::string& name,
+                          const std::string& context);
+
+    /// \brief The expressions (GetExpression) of the cuts `names` of `cuts` joined by &&, each in
+    /// parentheses; empty without names or conditions. Throws as Find if a cut is missing. The expression of
+    /// a cut on a dataset can use run parameters, dates and units: see TRestDataSet::ExpandExpression.
+    static std::string JoinExpressions(const std::vector<TRestCut*>& cuts,
+                                       const std::vector<std::string>& names, const std::string& context);
 
     /// \brief Prepares the evaluation of the conditions on the current values of the branches of `tree`
     /// (e.g. the output analysis tree during the pipeline). Nothing is done if it is already compiled for

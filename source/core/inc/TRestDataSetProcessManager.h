@@ -14,22 +14,9 @@ class TRestManager;
 
 /// \class TRestDataSetProcessManager
 /// \brief Pipeline of dataset processes (TRestDataSetProcess): opens a dataset, each process obtains its
-/// parameters and adds its columns, in order, and the processed dataset is written once. See the class
-/// documentation in TRestDataSetProcessManager.cxx.
+/// parameters and adds its columns, in order, and the processed dataset is written once.
 ///
-/// \code{.yaml}
-/// manager:
-///   class: TRestManager
-///   dataSetProcessing:
-///     class: TRestDataSetProcessManager
-///     inputFileName: "Dataset_Background.root"        # restManager --i
-///     inputFormat: "Dataset_[runTag].root"            # optional, [tag] values for outputFileName
-///     outputFileName: "D_[runRange]_[runTag]_Calibrated.root"   # restManager --o
-///     calib:
-///       class: TRestDataSetCalibration
-///       referenceFileName: "Dataset_Calibration.root"
-///       ...
-/// \endcode
+/// The details are described in the class documentation (TRestDataSetProcessManager.cxx).
 ///
 /// \author JuanAn García <juanangp@unizar.es>
 class TRestDataSetProcessManager : public TRestMetadata {

@@ -36,8 +36,7 @@ class TBrowser;
 /// \brief Generic event viewer: draws the current event (TRestEvent::DrawEvent with the plot option of
 /// the browser) in a canvas embedded in TRestBrowser.
 ///
-/// Derived viewers (e.g. 3D viewers based on TRestEveEventViewer) override AddEvent and Plot. They are
-/// created by TRestBrowser from their class name (ROOT dictionary) or given to it already created.
+/// The details are described in the class documentation (TRestEventViewer.cxx).
 ///
 /// \author Javier Galán <javier.galan@unizar.es>
 /// \author JuanAn García <juanangp@unizar.es>

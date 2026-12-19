@@ -30,7 +30,8 @@ restManager --version
 | `--repeatedInterval` | Time window of `--maxRepeated` in seconds (default 10, 0: a single window for the whole execution). |
 | `--version` | Prints the version of the code (`VERSION` of the project, commit of the build and whether it had uncommitted changes) and exits. It is also printed at the start and stored in the output files (`codeVersion`, `codeCommit`, `codeClean`). |
 
-SIGINT, SIGTERM, SIGHUP and SIGQUIT stop the processing cleanly. The exit code is 0 on success and 1 on error.
+SIGINT, SIGTERM, SIGHUP and SIGQUIT stop the processing cleanly; a second signal ends the program at once (when the
+stop hangs). The exit code is 0 on success and 1 on error; the output of a pipeline that fails is removed.
 
 ## restRoot
 

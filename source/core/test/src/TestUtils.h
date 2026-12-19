@@ -40,14 +40,16 @@ struct RunFile {
     std::string meshVoltage = "300 V";
     /// Value of the observable ana_energy of each entry (one entry each)
     std::vector<double> energies = {10, 20, 30, 40, 50};
+    /// Name of that observable (another analysis tree, e.g. an older processing)
+    std::string observable = "ana_energy";
     /// Start time (unix seconds); the run lasts 1800 s
     double startTime = 1.7e9;
 };
 
 /// Writes a REST run file R<runNumber>_<runTag>.root in `dir` with TRestRun, as restManager does: an
 /// AnalysisTree with the event info observables (eventID = entry, subEventID = 0, timestamp) and the
-/// observable ana_energy (double), and the TRestRun in RESTMetadataStore (instance "run"). Extra metadata
-/// are written with it. Returns the file name.
+/// observable ana_energy (double, RunFile::observable), and the TRestRun in RESTMetadataStore (instance
+/// "run"). Extra metadata are written with it. Returns the file name.
 inline std::string WriteRunFile(const std::filesystem::path& dir, const RunFile& description,
                                 const std::vector<TRestMetadata*>& metadata = {}) {
     std::filesystem::create_directories(dir);
@@ -70,7 +72,7 @@ inline std::string WriteRunFile(const std::filesystem::path& dir, const RunFile&
     run.SetObservable("subEventID", subEventID);
     run.SetObservable("timeSeconds", timeSeconds);
     run.SetObservable("timeNanoSecs", timeNanoSecs);
-    run.SetObservable("ana_energy", energy);
+    run.SetObservable(description.observable, energy);
     for (size_t i = 0; i < description.energies.size(); i++) {
         eventID = static_cast<int>(i);
         timeSeconds = static_cast<long long>(description.startTime) + static_cast<long long>(i);

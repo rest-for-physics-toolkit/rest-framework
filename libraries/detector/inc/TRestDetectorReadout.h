@@ -91,8 +91,10 @@ class TRestDetectorReadout : public TRestMetadata {
     }
 
    public:
+    /// Default of fDecodingFile: no decoding file given
+    inline static const std::string kDefaultDecodingFile = "default_decoding.dec";
     /// \brief Default decoding file name used when none is provided by configuration.
-    std::string fDecodingFile = "default_decoding.dec";
+    std::string fDecodingFile = kDefaultDecodingFile;
     /// Additional decodings stored by Export (`decodings`): name and decoding file
     std::map<std::string, std::string> fDecodings;
     /// Geometry path of each channel volume and its physical ID (`volumeToPhysicalIDMap`). Empty: the
@@ -250,9 +252,11 @@ class TRestDetectorReadout : public TRestMetadata {
         return {{daqID, 0.0, position}};
     }
 
-    /// \brief Returns the centroid position of a given DAQ channel.
+    /// \brief Returns the centroid position of a given DAQ channel (the origin of its volume in the global
+    /// frame). The positions of all the channel volumes are computed once per geometry, with the lock of the
+    /// geometries, and then read without it (the threads of restManager share the readout).
     /// \param daqID DAQ channel identifier.
-    /// \return Channel centroid in detector coordinates.
+    /// \return Channel centroid in detector coordinates, NaN if the channel has no volume.
     virtual ROOT::Math::XYZVector GetPositionFromChannel(int daqID) const;
 
     /// \brief Where the signal of a DAQ channel is collected, e.g. the photocathode of the PMT of a
@@ -427,6 +431,15 @@ class TRestDetectorReadout : public TRestMetadata {
     /// Geometry checked by CanLocateUnlocked (nullptr: none) and its result
     mutable std::atomic<const TGeoManager*> fLocateChecked{nullptr};  //!
     mutable std::atomic<bool> fLocateUnlocked{false};                 //!
+
+    /// Global position of the volume of each physical ID (GetPositionFromChannel), and the geometry it was
+    /// computed for (nullptr: not computed)
+    mutable std::map<int, ROOT::Math::XYZVector> fChannelPositions;        //!
+    mutable std::atomic<const TGeoManager*> fChannelPositionsOf{nullptr};  //!
+
+    /// \brief Forgets what was computed from the geometry (ReleaseGeometry): the positions of the channels;
+    /// readouts with other caches of the geometry extend it.
+    virtual void ClearGeometryCaches();
 
     /// \brief Deletes fGeoManager (TRestTools::DeleteGeometry), unless a view was drawn: the view uses its
     /// shapes and may still be displayed, so both are then left to ROOT. Resets both pointers.

@@ -378,8 +378,6 @@ void TRestGeant4Event::ClearTracks() {
     d.hitsStorage.clear();
 
     fTrackIDToTrackIndex.clear();
-    fHasPendingInitialStep = false;
-    fPendingInitialStepIndex = 0;
 }
 
 void TRestGeant4Event::RebuildSecondaries() {
@@ -439,6 +437,79 @@ void TRestGeant4Event::RemoveTrackHits(std::size_t trackIndex) {
     }
 
     fEventData.trackNHits[trackIndex] = 0;
+}
+
+void TRestGeant4Event::KeepTracks(const std::set<int>& trackIDs) {
+    auto& d = fEventData;
+    const std::size_t nTracks = d.trackIDs.size();
+    const std::size_t nHits = d.hitsStorage.x.size();
+
+    std::vector<char> keepTrack(nTracks, 0);
+    std::vector<char> keepHit(nHits, 1);
+    for (std::size_t i = 0; i < nTracks; ++i) {
+        keepTrack[i] = trackIDs.count(d.trackIDs[i]) > 0;
+        if (keepTrack[i] || i >= d.trackStartIndices.size() || i >= d.trackNHits.size()) continue;
+        const std::size_t start = std::min(static_cast<std::size_t>(d.trackStartIndices[i]), nHits);
+        const std::size_t end = std::min(start + static_cast<std::size_t>(d.trackNHits[i]), nHits);
+        std::fill(keepHit.begin() + static_cast<std::ptrdiff_t>(start),
+                  keepHit.begin() + static_cast<std::ptrdiff_t>(end), 0);
+    }
+
+    // The new index of a hit is the number of hits kept before it
+    std::vector<int> newHitIndex(nHits + 1, 0);
+    for (std::size_t h = 0; h < nHits; ++h) newHitIndex[h + 1] = newHitIndex[h] + keepHit[h];
+    for (auto& start : d.trackStartIndices) {
+        start = newHitIndex[std::min(static_cast<std::size_t>(std::max(start, 0)), nHits)];
+    }
+
+    // The values of the elements kept, moved to the front in their order (vectors of another size skipped,
+    // e.g. the hadronic target ones without storeHadronicTargetInfo)
+    auto compact = [](auto& values, const std::vector<char>& keep) {
+        if (values.size() != keep.size()) return;
+        std::size_t kept = 0;
+        for (std::size_t i = 0; i < keep.size(); ++i) {
+            if (!keep[i]) continue;
+            if (kept != i) values[kept] = values[i];
+            ++kept;
+        }
+        values.resize(kept);
+    };
+
+    compact(d.trackIDs, keepTrack);
+    compact(d.parentIDs, keepTrack);
+    compact(d.trackParticleIDs, keepTrack);
+    compact(d.trackCreatorProcessIDs, keepTrack);
+    compact(d.trackDepositedEnergy, keepTrack);
+    compact(d.trackInitialEnergies, keepTrack);
+    compact(d.trackStartIndices, keepTrack);
+    compact(d.trackNHits, keepTrack);
+    compact(d.trackGlobalTimestamps, keepTrack);
+    compact(d.trackTimeOffsets, keepTrack);
+    compact(d.trackTimeLengths, keepTrack);
+    compact(d.trackLengths, keepTrack);
+    compact(d.trackWeights, keepTrack);
+    compact(d.trackInitialPositionX, keepTrack);
+    compact(d.trackInitialPositionY, keepTrack);
+    compact(d.trackInitialPositionZ, keepTrack);
+    compact(d.trackSecondariesIndices, keepTrack);
+    compact(d.trackSecondariesOffsets, keepTrack);
+
+    compact(d.hitsStorage.x, keepHit);
+    compact(d.hitsStorage.y, keepHit);
+    compact(d.hitsStorage.z, keepHit);
+    compact(d.hitsStorage.time, keepHit);
+    compact(d.hitsStorage.energy, keepHit);
+    compact(d.hitsStorage.type, keepHit);
+    compact(d.hitProcessID, keepHit);
+    compact(d.hitVolumeID, keepHit);
+    compact(d.hitKineticEnergy, keepHit);
+    compact(d.hitMomentumDirectionX, keepHit);
+    compact(d.hitMomentumDirectionY, keepHit);
+    compact(d.hitMomentumDirectionZ, keepHit);
+    compact(d.hitHadronicTargetIsotopeA, keepHit);
+    compact(d.hitHadronicTargetIsotopeZ, keepHit);
+
+    RebuildTrackIndex();
 }
 
 void TRestGeant4Event::AddEnergyInVolumeForParticleForProcess(double energy, int volumeID, int particleID,

@@ -23,7 +23,7 @@
 /// * **--update-gdml**: writes the parameters in the constants and entities of the GDML files and exits.
 /// * **-i, --interactive**: not implemented (exits with an error).
 ///
-/// The exit code is 1 on an error.
+/// The exit code is 1 on an error (an exception: the message is printed, the destructors run).
 
 #include <TRestSystemOfUnits.h>
 
@@ -47,8 +47,8 @@ constexpr auto banner =
     "888    Y8b.          X88 Y88b.  Y88b  d88P       888 \n"
     "888     \"Y8888   88888P'  \"Y888  \"Y8888P88       888 \n"
     "\n"
-    "🔍 Source code: https://github.com/rest-for-physics/restG4\n"
-    "🐞 Bug reports: https://github.com/rest-for-physics/restG4/issues\n";
+    "🔍 Source code: https://github.com/rest-for-physics-toolkit/rest-framework\n"
+    "🐞 Bug reports: https://github.com/rest-for-physics-toolkit/rest-framework/issues\n";
 
 int main(int argc, char* argv[]) {
     REST_Units::SetGeoManagerDefaultUnits();
@@ -60,12 +60,13 @@ int main(int argc, char* argv[]) {
 
     Application app;
 
-    CommandLineOptions::Options options = CommandLineOptions::ProcessCommandLineOptions(argc, argv);
-
+    // Errors are exceptions (not exit), so the destructors run: the output file is closed, the log flushed
     try {
+        const auto options = CommandLineOptions::ProcessCommandLineOptions(argc, argv);
         app.Run(options);
     } catch (const std::exception& error) {
         cerr << "restG4: " << error.what() << endl;
         return 1;
     }
+    return 0;
 }

@@ -86,7 +86,9 @@ class TRestDataSetTMVA : public TRestDataSetProcess {
     /// \brief The range of each observable, in the order of `observables` (-inf, inf without range)
     std::vector<std::pair<double, double>> GetObservableRanges() const;
     /// \brief Expression of the fold of an entry, from 0 to folds - 1 ("0" with a single fold)
-    std::string GetFoldExpression() const;
+    std::string GetFoldExpression() const {
+        return TRestDataSetProcess::GetFoldExpression(fFolds, fFoldColumn);
+    }
 
     /// \brief Adds the column GetColumn() with the score of the method of its fold for each entry
     void Apply(TRestDataSet& dataSet) const override;

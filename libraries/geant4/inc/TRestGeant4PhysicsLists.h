@@ -57,6 +57,14 @@ class TRestPhysicsListItem : public TRestMetadata {
 /// G4RadioactiveDecayBase, G4Radioactivation, G4EmLivermorePhysics, G4EmPenelopePhysics,
 /// G4EmStandardPhysics_option3, G4EmStandardPhysics_option4, G4HadronElasticPhysicsHP,
 /// G4IonBinaryCascadePhysics, G4HadronPhysicsQGSP_BIC_HP, G4NeutronTrackingCut and G4EmExtraPhysics.
+/// Each list can be given once and at most one electromagnetic list (G4Em*Physics but G4EmExtraPhysics).
+/// Only the options restG4 reads are accepted, each once (otherwise LoadConfig throws):
+/// - electromagnetic lists: pixe (default false), fluo and auger (default true);
+/// - G4RadioactiveDecay: ICM, ARM and TritiumDecay;
+/// - G4HadronPhysicsQGSP_BIC_HP and G4HadronElasticPhysicsHP (ParticleHP, global, from either list):
+///   usePhotoEvaporation, skipMissingIsotopes, neglectDopplerBroadening, doNotAdjustFinalState,
+///   produceFissionFragments, useNRESP71Model, useWendtFissionModel and verbose;
+/// - the other lists take no options.
 ///
 ///     physicsG4:
 ///       class: "TRestGeant4PhysicsLists"
@@ -67,7 +75,6 @@ class TRestPhysicsListItem : public TRestMetadata {
 ///       cutForNeutron: 1 mm
 ///       minEnergyRangeProductionCuts: 1 keV
 ///       maxEnergyRangeProductionCuts: 1 GeV
-///       ionLimitStepList: ["F20", "Ne20"]
 ///       physicsList:
 ///         - name: "G4EmLivermorePhysics"
 ///           option:
@@ -93,15 +100,13 @@ class TRestGeant4PhysicsLists : public TRestMetadata {
     TRestWithUnits fCutForNeutron = 1.0;                 ///< `cutForNeutron` (mm)
     TRestWithUnits fMinEnergyRangeProductionCuts = 1.0;  ///< `minEnergyRangeProductionCuts` (keV)
     TRestWithUnits fMaxEnergyRangeProductionCuts = 1e6;  ///< `maxEnergyRangeProductionCuts` (keV)
-    std::vector<std::string> fIonLimitStepList;          ///< `ionLimitStepList`: ions with step limit
 
    public:
-    inline double GetCutForGamma() const { return fCutForGamma.value; }            ///< `cutForGamma` (mm)
-    inline double GetCutForElectron() const { return fCutForElectron.value; }      ///< `cutForElectron` (mm)
-    inline double GetCutForPositron() const { return fCutForPositron.value; }      ///< `cutForPositron` (mm)
-    inline double GetCutForMuon() const { return fCutForMuon.value; }              ///< `cutForMuon` (mm)
-    inline double GetCutForNeutron() const { return fCutForNeutron.value; }        ///< `cutForNeutron` (mm)
-    std::vector<std::string> GetIonStepList() const { return fIonLimitStepList; }  ///< `ionLimitStepList`
+    inline double GetCutForGamma() const { return fCutForGamma.value; }        ///< `cutForGamma` (mm)
+    inline double GetCutForElectron() const { return fCutForElectron.value; }  ///< `cutForElectron` (mm)
+    inline double GetCutForPositron() const { return fCutForPositron.value; }  ///< `cutForPositron` (mm)
+    inline double GetCutForMuon() const { return fCutForMuon.value; }          ///< `cutForMuon` (mm)
+    inline double GetCutForNeutron() const { return fCutForNeutron.value; }    ///< `cutForNeutron` (mm)
     /// \brief `minEnergyRangeProductionCuts` (keV)
     inline double GetMinimumEnergyProductionCuts() const { return fMinEnergyRangeProductionCuts.value; }
     /// \brief `maxEnergyRangeProductionCuts` (keV)

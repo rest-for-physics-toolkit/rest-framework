@@ -18,39 +18,7 @@ class TRestDataSet;
 /// \class TRestManager
 /// \brief Top-level orchestrator that loads configured metadata classes.
 ///
-/// `TRestManager` parses configuration and instantiates metadata objects.
-/// Event pipeline execution is delegated to `TRestEventProcessManager`; after it, RunPlots draws the
-/// TRestAnalysisPlot of the manager. The TRestRun is the input of the pipeline; a manager with only plots
-/// has no TRestRun: each plot has its own input (inputFileName: a run file, a dataset or a pattern). A
-/// TRestDataSetProcessManager (dataset pipeline, instead of TRestRun and TRestEventProcessManager) processes
-/// a dataset; a TRestDataSet section generates a dataset (with the TRestCut of the manager), processed in
-/// memory by the dataset pipeline if there is one (then written only if it has an outputFileName). The plots
-/// without inputFileName draw the last output.
-///
-/// It is the top section of the configuration given to restManager (`restManager --c config.yaml`), which
-/// calls Run, SaveMetadata and RunPlots. Every map with `class` inside it is created as a metadata (with
-/// the `verbose` of the manager unless it has its own); after creation, all of them receive the TRestRun
-/// (SetRunInfo), and the processes can reach them through FindMetadata / GetMetadataOfType.
-///
-/// \code{.yaml}
-/// manager:
-///   class: TRestManager
-///   name: manager
-///   verbose: info
-///   run:
-///     class: TRestRun
-///     inputFileName: input.root
-///     outputFileName: output.root
-///   fiducial:
-///     class: TRestCut
-///     conditions: {energy: "ana_Energy > 1000"}
-///   pipeline:
-///     class: TRestEventProcessManager
-///     ...processes...
-///   plots:
-///     class: TRestAnalysisPlot
-///     ...
-/// \endcode
+/// The details are described in the class documentation (TRestManager.cxx).
 ///
 /// \author Igor G. Irastorza
 /// \author Kaixiang Ni
@@ -82,7 +50,8 @@ class TRestManager : public TRestMetadata {
     /// processes the dataset; otherwise runs the event pipeline on the TRestRun (with nThreads > 1 the
     /// entries are split among threads, each one with its own copy of the manager, and the outputs are
     /// merged). With only plots nothing is done here. Throws for inconsistent combinations (e.g. a dataset
-    /// with a TRestRun, a pipeline without TRestRun, a missing input file).
+    /// with a TRestRun, a pipeline without TRestRun, a missing input file). When the event pipeline throws,
+    /// the output it opened (partial trees, no metadata) is removed, as the outputs of the threads.
     void Run();
 
     /// \brief Draws every TRestAnalysisPlot of the manager, in declaration order, with its inputFileName (a
@@ -94,8 +63,9 @@ class TRestManager : public TRestMetadata {
     void LoadConfig() override;
     /// \brief Nothing to initialize.
     void Initialize() override {}
-    /// \brief Writes to the output file of the run the metadata of the input file, the last saved event
-    /// type and the metadata of the manager. Nothing without an open output file.
+    /// \brief Writes to the output file of the run the metadata of the input file (those replaced by one of
+    /// the manager to the history, TRestRun::AddHistoricMetadata), the last saved event type and the
+    /// metadata of the manager. Nothing without an open output file.
     void SaveMetadata();
 
     /// \brief The first metadata of the manager of a class (GetClassName), nullptr if none.

@@ -15,6 +15,28 @@ class TRestDetectorLightResponse;
 class TRestDetectorWLSResponse;
 class TRestDetectorReadout;
 
+/// \class TRestDetectorLightChannelResponse
+/// \brief An entry of `channelResponses` of TRestDetectorLightCollectionProcess (keys volume and
+/// collectionProbability): the collection probability of the channels of some volumes.
+class TRestDetectorLightChannelResponse : public TRestMetadata {
+   public:
+    /// `volume`: regular expression of the paths of the volumes of the channels
+    std::string fVolume = "";
+    /// `collectionProbability`: probability versus the distance (mm), a formula or "file.root:name"
+    std::string fCollectionProbability = "";
+
+    /// \brief Builds an empty entry.
+    TRestDetectorLightChannelResponse();
+    /// \brief Builds the entry from its YAML node (LoadConfig).
+    TRestDetectorLightChannelResponse(const std::string& name, const YAML::Node& node);
+    /// \brief Reads the entry keys.
+    void LoadConfig() override;
+    /// \brief Nothing to initialise.
+    void Initialize() override {}
+    /// \brief Returns the class name, "TRestDetectorLightChannelResponse".
+    std::string GetClassName() const override { return "TRestDetectorLightChannelResponse"; }
+};
+
 /// \class TRestDetectorLightCollectionProcess
 /// \brief Collection of the scintillation photons of the hits (TRestDetectorScintillationProcess) by the
 /// readout channels and their detection: one hit per photoelectron, with its time (scintillation profile of
@@ -48,7 +70,6 @@ class TRestDetectorLightCollectionProcess : public TRestEventProcess {
     /// Entry of fChannelResponses of each physical ID matched by one (InitProcess); the others use
     /// collectionProbability or collectionEfficiency
     std::map<int, size_t> fResponseOfChannel;  //!
-    TRandom3 fRandom;                          //!
 
     /// Observables
     double fNPhotoelectrons = 0;   //!
@@ -61,6 +82,13 @@ class TRestDetectorLightCollectionProcess : public TRestEventProcess {
     /// with charge 1.
     void AddPhotoelectrons(const ROOT::Math::XYZVector& position, int photoelectrons, double time,
                            int particleID, TRestDetectorHitsEvent& output);
+
+    /// \brief Probability that a photon at `position` is captured by a channel in range (localCapture): the
+    /// sum of captureProbability of the channels, with wlsMedium the halves of the paths reaching each one.
+    double GetCapturedProbability(const ROOT::Math::XYZVector& position) const;
+    /// \brief Throws if the captured probability exceeds 1 at a sample of positions around the centre of the
+    /// channels (localCapture), before the event loop.
+    void CheckCapturedProbability() const;
 
     /// \brief The photoelectrons of the photons of a hit captured by the channels in range (localCapture),
     /// with the particle of the hit.
@@ -116,7 +144,7 @@ class TRestDetectorLightCollectionProcess : public TRestEventProcess {
     /// TRestGDMLReadout) matches the regular expression `volume` (the first entry matching wins), e.g. a
     /// response of restG4Optics for each length of the vetoes. The other channels use collectionProbability
     /// or collectionEfficiency. Each entry must match a channel.
-    YAML::Node fChannelResponsesNode;
+    std::vector<TRestDetectorLightChannelResponse> fChannelResponseConfigs;
 
     /// `responses`, written by the process (not an input): each probability read from a file
     /// ("file.root:name"), with its key, its volume (channelResponses), the points read (`distance` in mm,
@@ -127,10 +155,6 @@ class TRestDetectorLightCollectionProcess : public TRestEventProcess {
     /// `quantumEfficiency`: probability that a photon reaching the photosensor (SiPM, PMT) of a channel gives
     /// a photoelectron
     double fQuantumEfficiency = 1;
-
-    /// Seed of the random generator (0: random seed). Otherwise the generator is re-seeded at each event
-    /// with TRestEvent::EventSeed (seed, process name, event and subevent IDs): independent of the threads.
-    unsigned long fSeed = 0;
 
     /// \brief Default constructor (no configuration).
     TRestDetectorLightCollectionProcess();

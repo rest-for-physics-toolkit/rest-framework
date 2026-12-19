@@ -31,10 +31,6 @@ void ActionInitialization::Build() const {
     SetUserAction(new SteppingAction(fSimulationManager));
     SetUserAction(new StackingAction(fSimulationManager));
     SetUserAction(new TrackingAction(fSimulationManager));
-
-    /*
-    G4EventManager::GetEventManager()->SetNumberOfAdditionalWaitingStacks(1);  // optical stack
-     */
 }
 
 G4VSteppingVerbose* ActionInitialization::InitializeSteppingVerbose() const {

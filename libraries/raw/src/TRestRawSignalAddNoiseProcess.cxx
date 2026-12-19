@@ -1,7 +1,46 @@
+/// \class TRestRawSignalAddNoiseProcess
+/// Adds simulated electronic noise to every signal of a TRestRawSignalEvent.
+///
+/// Each entry of `noise` (TRestNoiseParameters) is generated in order for all the signals; the components of
+/// each sample are added up as double and their sum rounded once to the nearest integer when added to the
+/// sample, clamped to the short range (an ADC digitising the signal with all its noise: a sigma of
+/// `amplitude` gives an rms of sqrt(amplitude^2 + 1/12) in the samples):
+/// - `white`: gaussian noise of sigma `amplitude`, independent for each bin and signal.
+/// - `sin` (or `sinusoidal`): a sine of period `period` bins with the same random phase for all the
+///   signals of the event, and a slowly modulated random envelope of maximum `amplitude`.
+/// - `shaped`: gaussian noise of rms `amplitude` filtered by the response `shapingType` of `shapingTime`
+///   bins (TRestPulseShapeAnalysis::GetShapedNoise), independent for each signal: the noise of an
+///   electronics whose shaper also filters its noise, correlated over the shaping time (as in the data of
+///   the AGET/AFTER electronics; white noise is averaged out by the fits of the pulses, shaped noise shifts
+///   their times and amplitudes).
+///
+/// `seed`: seed of the random generator (0, the default: a random seed). Otherwise the generator is
+/// re-seeded at each event from the seed, the process name and the event and subevent IDs
+/// (TRestEvent::EventSeed), so the noise does not depend on the number of threads.
+///
+/// No observables. Example:
+/// \code
+/// addNoise:
+///   class: "TRestRawSignalAddNoiseProcess"
+///   noise:
+///     - method: "white"
+///       amplitude: 15
+///     - method: "sin"
+///       amplitude: 100
+///       period: 55
+///     - method: "shaped"
+///       amplitude: 5
+///       shapingType: "shaperSin"
+///       shapingTime: 25   # bins
+///   seed: 1
+/// \endcode
+
 #include "TRestRawSignalAddNoiseProcess.h"
 
 #include <TRandom.h>
 
+#include <algorithm>
+#include <cmath>
 #include <stdexcept>
 #include <vector>
 
@@ -100,18 +139,13 @@ TRestRawSignalAddNoiseProcess::TRestRawSignalAddNoiseProcess(const std::string& 
 void TRestRawSignalAddNoiseProcess::LoadConfig() {
     TRestEventProcess::LoadConfig();
 
-    if (!fNode || fNode.IsNull()) {
-        RESTError << "TRestRawSignalAddNoiseProcess::LoadConfig - YAML node is missing" << RESTendl;
-        return;
-    }
-
     UpdateParamsFromYAML<TRestRawSignalAddNoiseProcess>(fNode);
     UpdateYAMLFromParams<TRestRawSignalAddNoiseProcess>(fNode);
 }
 
 void TRestRawSignalAddNoiseProcess::InitProcess() {
     // Seed 0: random seed. Otherwise re-seeded at each event in ProcessEvent
-    fRandom.SetSeed(fSeed);
+    InitRandom();
 }
 
 bool TRestRawSignalAddNoiseProcess::ProcessEvent(const TRestEvent& input, TRestEvent& output) {
@@ -122,36 +156,42 @@ bool TRestRawSignalAddNoiseProcess::ProcessEvent(const TRestEvent& input, TRestE
     if (!inEvent || !signalEvent) {
         throw std::runtime_error("TRestRawSignalAddNoiseProcess: input/output is not a TRestRawSignalEvent");
     }
-    if (fSeed != 0) fRandom.SetSeed(TRestEvent::EventSeed(fSeed, *inEvent, GetName()));
+    SeedRandom(*inEvent);
 
-    std::vector<short> noiseData;
+    // The noise components of each signal are added up as double and rounded once when added to its samples,
+    // as an ADC digitises the analog signal with all its noise: rounding each component would add a variance
+    // of 1/12 per component, and truncating it toward zero (a cast) narrows the noise
+    const int nSignals = signalEvent->GetNumberOfSignals();
+    std::vector<std::vector<double>> totalNoise(nSignals);
+    for (int s = 0; s < nSignals; s++) totalNoise[s].assign(signalEvent->GetSignal(s).GetNPoints(), 0.0);
+    std::vector<double> noiseData;
     for (const auto& noisePar : fNoiseParams) {
-        const std::string method = noisePar.fNoiseMethod;
+        const std::string& method = noisePar.fNoiseMethod;
         const double noiseAmp = noisePar.fNoiseAmplitude;
-        if (method == "white") {
-            for (int s = 0; s < signalEvent->GetNumberOfSignals(); s++) {
-                auto& sig = signalEvent->GetSignal(s);
-                noiseData.resize(sig.GetNPoints());
+        // Sine: the same phase for all the signals of the event
+        const bool sine = method != "white" && method != "shaped";
+        const double phase = sine ? fRandom.Uniform(0.0, 2.0 * TMath::Pi()) : 0.0;
+        for (int s = 0; s < nSignals; s++) {
+            noiseData.resize(totalNoise[s].size());
+            if (method == "white") {
                 GetWhiteNoise(noiseData, noiseAmp, &fRandom);
-                for (int b = 0; b < sig.GetNPoints(); b++) sig.IncreaseBinByClamped(b, noiseData[b]);
-            }
-        } else if (method == "shaped") {
-            for (int s = 0; s < signalEvent->GetNumberOfSignals(); s++) {
-                auto& sig = signalEvent->GetSignal(s);
-                noiseData.resize(sig.GetNPoints());
+            } else if (method == "shaped") {
                 GetShapedNoise(noiseData, noiseAmp, noisePar.fResponse, &fRandom);
-                for (int b = 0; b < sig.GetNPoints(); b++) sig.IncreaseBinByClamped(b, noiseData[b]);
+            } else {  // sin or sinusoidal
+                GetSinNoise(noiseData, noiseAmp, noisePar.fNoisePeriod, phase, &fRandom);
             }
-        } else {                                                           // sin or sinusoidal
-            const double phase = fRandom.Uniform(0.0, 2.0 * TMath::Pi());  // Same phase for the event
-            const double period = noisePar.fNoisePeriod;
-            for (int s = 0; s < signalEvent->GetNumberOfSignals(); s++) {
-                auto& sig = signalEvent->GetSignal(s);
-                noiseData.resize(sig.GetNPoints());
+            for (size_t b = 0; b < noiseData.size(); b++) totalNoise[s][b] += noiseData[b];
+        }
+    }
 
-                GetSinNoise(noiseData, noiseAmp, period, phase, &fRandom);
-                for (int b = 0; b < sig.GetNPoints(); b++) sig.IncreaseBinByClamped(b, noiseData[b]);
-            }
+    // Rounded to the nearest integer (bounded before the conversion to int: the sample is clamped to the
+    // short range anyway)
+    constexpr double kMaxDelta = 1 << 17;
+    for (int s = 0; s < nSignals; s++) {
+        auto& sig = signalEvent->GetSignal(s);
+        for (size_t b = 0; b < totalNoise[s].size(); b++) {
+            const double delta = std::clamp(std::round(totalNoise[s][b]), -kMaxDelta, kMaxDelta);
+            sig.IncreaseBinByClamped(static_cast<int>(b), static_cast<int>(delta));
         }
     }
 

@@ -14,15 +14,17 @@
 ///    no sigma.
 ///
 /// The output event holds one track per input track (parent ID = ID of the input track): the nodes, or
-/// the input track as it is if it cannot be linearized: no energy, maxNodes < 2 or hits of different
-/// types in the track (the undefined coordinates would mix with the defined ones). The number of tracks
+/// the input track as it is if it cannot be linearized: no energy or hits of different types in the
+/// track (the undefined coordinates would mix with the defined ones). The number of tracks
 /// not linearized is reported at the end of the processing (and each one in debug).
 ///
 /// ### Parameters
-/// * maxNodes: number of nodes (default 6), the maximum with nodeDistance.
+/// * maxNodes: number of nodes (default 6, at least 2), the maximum with nodeDistance.
 /// * nodeDistance: distance between nodes, 0 (default) for always maxNodes.
-/// * maxIterations: k-means iterations (default 1, as legacy). More iterations move the nodes closer to
-///   the hits, with less influence of the fitted line.
+/// * maxIterations: k-means iterations (default 1, as legacy; at least 1). More iterations move the nodes
+///   closer to the hits, with less influence of the fitted line.
+///
+/// Values out of these ranges (or a negative nodeDistance) throw at configuration.
 /// * fixBoundaries: fix the first and last nodes at the ends of the line (default false). Adding 2 nodes
 ///   to maxNodes is recommended: the end nodes are not pulled towards the centre of the track, which
 ///   gives a more accurate track length, but a worse length resolution.
@@ -49,6 +51,7 @@
 #include <cmath>
 #include <limits>
 #include <stdexcept>
+#include <string>
 
 #include "TRestTrack.h"
 #include "TRestTrackEvent.h"
@@ -98,22 +101,21 @@ void TRestTrackLinearizationProcess::LoadConfig() {
     }
 
     UpdateParamsFromYAML<TRestTrackLinearizationProcess>(fNode);
+    const std::string context = "TRestTrackLinearizationProcess '" + fName + "'";
+    if (fMaxNodes < 2) {
+        throw std::runtime_error(context + ": maxNodes " + std::to_string(fMaxNodes) + " must be at least 2");
+    }
+    if (fMaxIterations < 1) {
+        throw std::runtime_error(context + ": maxIterations " + std::to_string(fMaxIterations) +
+                                 " must be at least 1");
+    }
+    if (fNodeDistance < 0) throw std::runtime_error(context + ": negative nodeDistance");
     UpdateYAMLFromParams<TRestTrackLinearizationProcess>(fNode);
 }
 
 void TRestTrackLinearizationProcess::InitProcess() {
     fNotLinearized = 0;
     fNTracks = 0;
-    if (fMaxNodes < 2) {
-        RESTError
-            << "TRestTrackLinearizationProcess: maxNodes must be at least 2, the tracks are not linearized"
-            << RESTendl;
-    }
-    if (fMaxIterations < 1) {
-        RESTWarning << "TRestTrackLinearizationProcess: maxIterations must be at least 1, using 1"
-                    << RESTendl;
-        fMaxIterations = 1;
-    }
 }
 
 void TRestTrackLinearizationProcess::EndProcess() {

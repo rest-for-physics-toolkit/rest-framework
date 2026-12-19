@@ -2,7 +2,8 @@
 /// TRestRawSignalData and the processing processes, with events built in memory and the processes configured
 /// from YAML strings. The observables are read from an analysis tree in memory bound to a TRestRun without
 /// files (TRestRun::fOutputAnalysisTree), as the process managers do. A pipeline (TRestEventProcessManager)
-/// is run by a TRestManager on a small feminos-daq file written in the work directory. The event is also
+/// is run by a TRestManager on a small feminos-daq file written in the work directory; a small .aqs file of
+/// the Feminos cards cut in an event is read by TRestRawMultiFEMINOSToSignalProcess. The event is also
 /// drawn (DrawEvent) in a canvas in batch mode.
 
 #include <TCanvas.h>
@@ -21,6 +22,7 @@
 #include <TRestRawBaseLineCorrectionProcess.h>
 #include <TRestRawCommonNoiseReductionProcess.h>
 #include <TRestRawFeminosRootToSignalProcess.h>
+#include <TRestRawMultiFEMINOSToSignalProcess.h>
 #include <TRestRawPulsesViewer.h>
 #include <TRestRawSignalAddNoiseProcess.h>
 #include <TRestRawSignalAnalysisProcess.h>
@@ -39,6 +41,7 @@
 #include <climits>
 #include <cmath>
 #include <cstdlib>
+#include <fstream>
 #include <memory>
 #include <numeric>
 #include <stdexcept>
@@ -60,9 +63,9 @@ struct ObservableRun {
 
     ObservableRun() : tree(std::make_unique<TTree>("AnalysisTree", "AnalysisTree")) {
         tree->SetDirectory(nullptr);
-        run.fOutputAnalysisTree = tree.get();
+        run.SetOutputAnalysisTree(tree.get());
     }
-    ~ObservableRun() { run.fOutputAnalysisTree = nullptr; }
+    ~ObservableRun() { run.SetOutputAnalysisTree(nullptr); }
 
     /// Binds the process to the run and initializes it (registers its observables)
     void Init(TRestEventProcess& process) {
@@ -181,6 +184,19 @@ TEST(RawSignalEvent, RemoveSignalCompactsStorage) {
     event.AddSignal(4, {4, 5});
     EXPECT_EQ(event.GetSignalByID(4).GetData(), (std::vector<short>{4, 5}));
     EXPECT_EQ(event.GetSignalByID(3).GetNPoints(), 4);
+
+    // Several signals removed in one pass (RAW-10), the others in their order
+    event.AddSignal(5, {5});
+    event.AddSignal(6, {6, 6, 6});
+    EXPECT_EQ(event.RemoveSignalsIf([](int id) { return id == 3 || id == 5; }), 2);
+    ASSERT_EQ(event.GetNumberOfSignals(), 2);
+    EXPECT_EQ(event.GetSignal(0).GetSignalID(), 4);
+    EXPECT_EQ(event.GetSignal(0).GetData(), (std::vector<short>{4, 5}));
+    EXPECT_EQ(event.GetSignal(1).GetSignalID(), 6);
+    EXPECT_EQ(event.GetSignal(1).GetData(), (std::vector<short>{6, 6, 6}));
+    EXPECT_EQ(event.RemoveSignalsIf([](int) { return false; }), 0);
+    EXPECT_EQ(event.RemoveSignalsIf([](int) { return true; }), 2);
+    EXPECT_EQ(event.GetNumberOfSignals(), 0);
 }
 
 TEST(RawSignalEvent, IncreaseBin) {
@@ -449,6 +465,27 @@ TEST(RawProcesses, UnknownKeyThrows) {
         "bl", YAML::Load("class: TRestRawBaseLineCorrectionProcess\nsmoothingWindw: 5")));
 }
 
+// The pulse parameters (TRestRawPulseParameters) share their keys, each process its defaults; the saturation
+// recovery searches the whole signal (no integralRange)
+TEST(RawProcesses, PulseParameters) {
+    const auto analysis = MakeProcess<TRestRawSignalAnalysisProcess>("rawAna", "baselineOption: Robust");
+    EXPECT_EQ(analysis->fPulse.fIntegralRange, std::make_pair(10, 500));
+    EXPECT_DOUBLE_EQ(analysis->fPulse.fPointsThreshold, 2);
+    EXPECT_EQ(analysis->fPulse.fBaselineOption, "robust");
+
+    const auto shift = MakeProcess<TRestRawSignalTimeShiftProcess>(
+        "shift", "integralRange: [20, 400]\npointsThreshold: 4\nnPointsFlat: 10\n");
+    EXPECT_EQ(shift->fPulse.fIntegralRange, std::make_pair(20, 400));
+    EXPECT_DOUBLE_EQ(shift->fPulse.fPointsThreshold, 4);
+    EXPECT_EQ(shift->fPulse.fNPointsFlat, 10);
+    EXPECT_EQ(shift->GetYAMLNode()["pointsThreshold"].as<double>(), 4);
+    EXPECT_EQ(MakeProcess<TRestRawSignalTimeShiftProcess>("shift", "")->fPulse.fIntegralRange,
+              std::make_pair(100, 500));
+
+    EXPECT_ANY_THROW(MetadataClassRegistry::Instance().Create(
+        "recSat", YAML::Load("class: TRestRawSignalRecoverSaturationProcess\nintegralRange: [10, 500]")));
+}
+
 // ---------------------------------------------------------------------------------------------------------
 // TRestRawSignalChannelSelectionProcess
 // ---------------------------------------------------------------------------------------------------------
@@ -494,12 +531,13 @@ TEST(RawChannelSelection, RemoveRangeAndDropEmptyEvent) {
     EXPECT_FALSE(process->ProcessEvent(onlyRemoved, output2));
 }
 
-TEST(RawChannelSelection, InvertedRangeIgnored) {
-    auto process = MakeProcess<TRestRawSignalChannelSelectionProcess>("sel", "keepChannelRange: [[12, 10]]");
-    EXPECT_TRUE(process->fKeepChannelRange.empty());
-    // Without keep fields all the signals are kept
-    EXPECT_FALSE(process->IsRemoved(11));
-    EXPECT_FALSE(process->IsRemoved(100));
+TEST(RawChannelSelection, InvertedRangeThrows) {
+    // Ignoring it would leave no keep range, which keeps every channel
+    EXPECT_THROW(MakeProcess<TRestRawSignalChannelSelectionProcess>("sel", "keepChannelRange: [[12, 10]]"),
+                 std::runtime_error);
+    EXPECT_THROW(
+        MakeProcess<TRestRawSignalChannelSelectionProcess>("sel", "removeChannelRange: [[0, 5], [9, 8]]"),
+        std::runtime_error);
 }
 
 // ---------------------------------------------------------------------------------------------------------
@@ -593,6 +631,15 @@ TEST(RawCommonNoiseReduction, BlocksAndMinimumSignals) {
     for (int id = 0; id < 10; id++) few.AddSignal(id, CommonNoiseSignal(256, 250));
     ASSERT_TRUE(defaultProcess->ProcessEvent(few, fewOutput));
     for (int s = 0; s < 10; s++) EXPECT_EQ(fewOutput.GetSignal(s).GetData(), CommonNoiseSignal(256, 250));
+
+    // Invalid block parameters throw at configuration
+    for (const std::string block : {"mode: 2", "centerWidth: -5", "centerWidth: 101", "minSignalsRequired: 0",
+                                    "baselineRange: [-1, 100]", "baselineRange: [100, 100]"}) {
+        EXPECT_THROW(MakeProcess<TRestRawCommonNoiseReductionProcess>(
+                         "cnr3", "channels:\n  - channelRange: [[0, 11]]\n    " + block + "\n"),
+                     std::runtime_error)
+            << block;
+    }
 }
 
 TEST(RawCommonNoiseReduction, SignalRange) {
@@ -872,7 +919,7 @@ std::vector<short> SaturatedAgetPulse(double amplitude = 6000) {
 
 TEST(RawRecoverSaturation, RecoversClippedPulse) {
     auto process = MakeProcess<TRestRawSignalRecoverSaturationProcess>(
-        "recSat", "observables: [SignalsSaturated, SignalsRecovered, AddedAmplitude]");
+        "recSat", "observables: [SignalsSaturated, SignalsRecovered, AddedAmplitude, AddedIntegral]");
     ObservableRun obs;
     obs.Init(*process);
 
@@ -890,13 +937,18 @@ TEST(RawRecoverSaturation, RecoversClippedPulse) {
     // True maximum 250 + 6000
     EXPECT_GT(maximum, 5800);
     EXPECT_LT(maximum, 6700);
-    // Only the saturated bins change
+    // Only the saturated bins change; the observables are the amounts actually added (rounded once)
     const auto original = input.GetSignal(0).GetData();
+    double addedIntegral = 0, addedAmplitude = 0;
     for (int b = 0; b < 512; b++) {
         if (original[b] < 4095) {
             ASSERT_EQ(data[b], original[b]) << "bin " << b;
         }
+        addedIntegral += data[b] - original[b];
+        addedAmplitude = std::max(addedAmplitude, (double)(data[b] - original[b]));
     }
+    EXPECT_DOUBLE_EQ(obs.Get<double>("recSat_AddedIntegral"), addedIntegral);
+    EXPECT_DOUBLE_EQ(obs.Get<double>("recSat_AddedAmplitude"), addedAmplitude);
 }
 
 TEST(RawRecoverSaturation, NotSaturatedSignalUnchanged) {
@@ -987,11 +1039,32 @@ TEST(RawAddNoise, WhiteNoiseStatistics) {
         all.insert(all.end(), data.begin(), data.end());
     }
     EXPECT_NEAR(Mean(all), 1000, 0.5);
-    // Truncated to short: slightly below 10
-    EXPECT_GT(StdDev(all), 9.0);
-    EXPECT_LT(StdDev(all), 10.5);
+    // Rounded to the nearest integer: sqrt(10^2 + 1/12) (truncated toward zero it was 9.6)
+    EXPECT_GT(StdDev(all), 9.75);
+    EXPECT_LT(StdDev(all), 10.25);
     // Independent noise in each signal
     EXPECT_NE(output.GetSignal(0).GetData(), output.GetSignal(1).GetData());
+}
+
+TEST(RawAddNoise, ComponentsRoundedOnce) {
+    // Two white components of sigma 2 and 1, added up as double and rounded once: rms sqrt(5 + 1/12) = 2.255
+    // (each component truncated toward zero: about 1.8)
+    auto process = MakeProcess<TRestRawSignalAddNoiseProcess>(
+        "noise",
+        "seed: 13579\nnoise:\n  - method: white\n    amplitude: 2\n  - method: white\n    amplitude: 1\n");
+    process->Initialize();
+
+    TRestRawSignalEvent input, output;
+    for (int id = 0; id < 8; id++) input.AddSignal(id, Flat(4096, 1000));
+    ASSERT_TRUE(process->ProcessEvent(input, output));
+
+    std::vector<short> all;
+    for (int s = 0; s < 8; s++) {
+        const auto data = output.GetSignal(s).GetData();
+        all.insert(all.end(), data.begin(), data.end());
+    }
+    EXPECT_NEAR(Mean(all), 1000, 0.05);
+    EXPECT_NEAR(StdDev(all), 2.255, 0.04);
 }
 
 TEST(RawAddNoise, ReproducibleWithSeed) {
@@ -1058,7 +1131,7 @@ TEST(RawAddNoise, ShapedNoiseCorrelated) {
     for (int id = 0; id < 16; id++) input.AddSignal(id, Flat(4096, 1000));
     ASSERT_TRUE(process->ProcessEvent(input, output));
 
-    // rms of the amplitude (truncated to short: slightly below), the same at the start of the signal, and
+    // rms of the amplitude (rounded to short: sqrt(10^2 + 1/12)), the same at the start of the signal, and
     // correlated between neighbouring samples (white noise: 0)
     double sum2 = 0, sumLag = 0, sumStart = 0;
     long n = 0, nStart = 0;
@@ -1271,7 +1344,8 @@ TEST(EventProcessManager, PipelineFromAGeneratorWithASelection) {
     EXPECT_EQ(pipeline->GetOutputEvent(), "TRestRawSignalEvent");
 
     // The events with a pulse (0 and 2) are stored, with their observables, and the run times of the file
-    TRestRun output(RunPipeline(*manager));
+    const std::string outputFile = RunPipeline(*manager);
+    TRestRun output(outputFile);
     ASSERT_TRUE(output.IsOpen());
     EXPECT_TRUE(output.HasEvent("TRestRawSignalEvent"));
     ASSERT_EQ(output.GetEntries(), 2);
@@ -1284,6 +1358,33 @@ TEST(EventProcessManager, PipelineFromAGeneratorWithASelection) {
     EXPECT_DOUBLE_EQ(output.GetStartTime(), 1700000000.);
     EXPECT_DOUBLE_EQ(output.GetEndTime(), 1700000003.);
     // The configuration of the pipeline is stored
+    EXPECT_EQ(output.GetMetadata("withPulse")["class"].as<std::string>(), "TRestCut");
+
+    // Only the input event trees to read (CORE-5): without them the entry comes from the analysis tree
+    // alone and the event keeps its values
+    auto& rawEvent = output.GetEvent<TRestRawSignalEvent>("TRestRawSignalEvent");
+    EXPECT_TRUE(output.IsInputEventRead("TRestRawSignalEvent"));
+    output.SetInputEventsToRead({});
+    EXPECT_FALSE(output.IsInputEventRead("TRestRawSignalEvent"));
+    rawEvent.Initialize();
+    ASSERT_TRUE(output.GetEntry(1));
+    EXPECT_EQ(output.GetObservable<int>("eventID"), 2);
+    EXPECT_EQ(rawEvent.GetNumberOfSignals(), 0);
+    output.SetInputEventsToRead({"TRestRawSignalEvent"});
+    ASSERT_TRUE(output.GetEntry(1));
+    EXPECT_GT(rawEvent.GetNumberOfSignals(), 0);
+    output.CloseFiles();
+    EXPECT_TRUE(output.IsInputEventRead("TRestRawSignalEvent"));
+    // Closed (CORE-7): its events are deleted and the file can be opened again
+    EXPECT_FALSE(output.HasEvent("TRestRawSignalEvent"));
+    EXPECT_EQ(output.GetEvent(), nullptr);
+    EXPECT_EQ(output.GetEntries(), 0);
+    output.OpenInputFile(outputFile);
+    ASSERT_TRUE(output.HasEvent("TRestRawSignalEvent"));
+    ASSERT_EQ(output.GetEntries(), 2);
+    ASSERT_TRUE(output.GetEntry(1));
+    EXPECT_EQ(output.GetObservable<int>("eventID"), 2);
+    EXPECT_GT(output.GetEvent<TRestRawSignalEvent>("TRestRawSignalEvent").GetNumberOfSignals(), 0);
     EXPECT_EQ(output.GetMetadata("withPulse")["class"].as<std::string>(), "TRestCut");
     output.CloseFiles();
 
@@ -1306,4 +1407,42 @@ TEST(EventProcessManager, Errors) {
     const YAML::Node analysis = YAML::Load("{rawAna: {class: TRestRawSignalAnalysisProcess}}");
     TRestEventProcessManager noRun("pipeline", analysis);
     EXPECT_THROW(noRun.Run(), std::runtime_error);
+}
+
+TEST(RawMultiFEMINOSToSignal, IncompleteEventAtTheEndOfTheFile) {
+    // .aqs file: header (string prefix, start time of the run) and data frames (prefix, size in bytes)
+    const std::string path = std::string(TESTS_WORK_DIR) + "/multifeminos_incomplete.aqs";
+    {
+        std::ofstream file(path, std::ios::binary);
+        auto write = [&file](const std::vector<unsigned short>& words) {
+            file.write(reinterpret_cast<const char*>(words.data()), words.size() * sizeof(unsigned short));
+        };
+        write({0x0100});
+        const int startTime = 1700000000;
+        file.write(reinterpret_cast<const char*>(&startTime), sizeof(int));
+        // Event 1: start of event (timestamp 0, count 1), channel 5 with samples 100 and 50, end of event
+        write({0x0800, 28, 0x00F0, 0, 0, 0, 1, 0, 0xC005, 0x3064, 0x3032, 0x00E0, 0, 0x000F});
+        // Event 2, the file cut before its end of event
+        write({0x0800, 24, 0x00F0, 0, 0, 0, 2, 0, 0xC007, 0x3050, 0x3028, 0x000F});
+    }
+    TRestRun run;
+    run.SetInputFileName(path);
+    TRestRawMultiFEMINOSToSignalProcess process("feminos", YAML::Load("{verbose: warning}"));
+    process.SetRunInfo(&run);
+    process.Initialize();
+
+    TRestRawSignalEvent input, output;
+    ASSERT_TRUE(process.ProcessEvent(input, output));
+    EXPECT_EQ(output.GetID(), 1);
+    ASSERT_EQ(output.GetNumberOfSignals(), 1);
+    EXPECT_EQ(output.GetSignal(0).GetSignalID(), 5);
+
+    // The incomplete event is dropped with a warning
+    ::testing::internal::CaptureStdout();
+    EXPECT_FALSE(process.ProcessEvent(input, output));
+    const std::string warning = ::testing::internal::GetCapturedStdout();
+    EXPECT_TRUE(process.InputFinished());
+    EXPECT_NE(warning.find("event 2 incomplete at the end of the file (1 signals"), std::string::npos)
+        << warning;
+    process.EndProcess();
 }
