@@ -167,6 +167,16 @@ TEST(HitsAnalysis, MergePoints) {
     ASSERT_EQ(withSigmas.size(), 2u);
     EXPECT_NEAR(withSigmas[0].sigma.Y(), 1, 1e-12);
 
+    // The merges in order: the first point takes the second, and the merged one (at 0.45) is too far from
+    // the third; the groups after a merged one are kept in their order
+    const auto chain =
+        HA::MergePoints(PointsAlongX({0, 0.9, 1.8, 5}), std::vector<double>(4, 1), 1, 1.5, 2, 10);
+    ASSERT_EQ(chain.size(), 3u);
+    ExpectVectorNear(chain[0].position, {0.45, 0, 0}, 1e-12);
+    EXPECT_DOUBLE_EQ(chain[0].energy, 2);
+    ExpectVectorNear(chain[1].position, {1.8, 0, 0}, 1e-12);
+    ExpectVectorNear(chain[2].position, {5, 0, 0}, 1e-12);
+
     EXPECT_TRUE(HA::MergePoints({}, {}, 1, 2, 2, 10).empty());
     EXPECT_THROW(HA::MergePoints(points, energies, 0, 2, 2, 10), std::invalid_argument);
     EXPECT_THROW(HA::MergePoints(points, energies, 1, 2, 1, 10), std::invalid_argument);

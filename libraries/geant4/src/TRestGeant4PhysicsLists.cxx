@@ -1,5 +1,6 @@
 #include "TRestGeant4PhysicsLists.h"
 
+#include <map>
 #include <stdexcept>
 
 const std::set<std::string> TRestGeant4PhysicsLists::fValidPhysicsLists = {"G4DecayPhysics",
@@ -16,6 +17,36 @@ const std::set<std::string> TRestGeant4PhysicsLists::fValidPhysicsLists = {"G4De
                                                                            "G4HadronPhysicsQGSP_BIC_HP",
                                                                            "G4NeutronTrackingCut",
                                                                            "G4EmExtraPhysics"};
+
+namespace {
+/// The options restG4 reads (restG4 PhysicsList), per physics list; the other lists take none
+const std::map<std::string, std::set<std::string>>& KnownOptions() {
+    static const std::set<std::string> em = {"pixe", "fluo", "auger"};
+    static const std::set<std::string> particleHP = {
+        "usePhotoEvaporation",     "skipMissingIsotopes", "neglectDopplerBroadening", "doNotAdjustFinalState",
+        "produceFissionFragments", "useNRESP71Model",     "useWendtFissionModel",     "verbose"};
+    static const std::map<std::string, std::set<std::string>> options = {
+        {"G4EmLivermorePhysics", em},
+        {"G4EmPenelopePhysics", em},
+        {"G4EmStandardPhysics_option3", em},
+        {"G4EmStandardPhysics_option4", em},
+        {"G4RadioactiveDecay", {"ICM", "ARM", "TritiumDecay"}},
+        {"G4HadronPhysicsQGSP_BIC_HP", particleHP},
+        {"G4HadronElasticPhysicsHP", particleHP}};
+    return options;
+}
+
+/// The electromagnetic lists, only one can be used
+const std::set<std::string> kEmPhysicsLists = {"G4EmLivermorePhysics", "G4EmPenelopePhysics",
+                                               "G4EmStandardPhysics_option3", "G4EmStandardPhysics_option4"};
+
+/// The names of a set joined by ", "
+std::string Join(const std::set<std::string>& names) {
+    std::string joined;
+    for (const auto& name : names) joined += (joined.empty() ? "" : ", ") + name;
+    return joined;
+}
+}  // namespace
 
 // ---------------------------------------------------------------------------
 // Self-registration
@@ -56,8 +87,6 @@ static const bool TRestGeant4PhysicsLists_FieldsRegistered = []() {
                                                &TRestGeant4PhysicsLists::fMinEnergyRangeProductionCuts);
     reg.RegisterField<TRestGeant4PhysicsLists>("maxEnergyRangeProductionCuts",
                                                &TRestGeant4PhysicsLists::fMaxEnergyRangeProductionCuts);
-    reg.RegisterField<TRestGeant4PhysicsLists>("ionLimitStepList",
-                                               &TRestGeant4PhysicsLists::fIonLimitStepList);
 
     reg.RegisterField<TRestGeant4PhysicsLists>("physicsList", &TRestGeant4PhysicsLists::fPhysicsLists);
     return true;
@@ -73,15 +102,43 @@ TRestGeant4PhysicsLists::TRestGeant4PhysicsLists(const std::string& instanceName
     LoadConfig();
 }
 
+/// \brief Reads the cuts and the physics lists, and checks the lists: names of fValidPhysicsLists, each list
+/// once, at most one electromagnetic list, and only the options restG4 reads for each list, each once
+/// (std::runtime_error otherwise: restG4 would ignore a typo).
 void TRestGeant4PhysicsLists::LoadConfig() {
     UpdateParamsFromYAML<TRestGeant4PhysicsLists>(fNode);
-    // A name outside fValidPhysicsLists would be ignored by restG4 (a typo, or a list not supported)
+    const std::string context = "TRestGeant4PhysicsLists '" + GetName() + "': ";
+    std::set<std::string> lists, emLists;
     for (const auto& physicsList : fPhysicsLists) {
-        if (PhysicsListExists(physicsList.name)) continue;
-        std::string valid;
-        for (const auto& name : fValidPhysicsLists) valid += (valid.empty() ? "" : ", ") + name;
-        throw std::runtime_error("TRestGeant4PhysicsLists '" + GetName() + "': physics list '" +
-                                 physicsList.name + "' of 'physicsList' is not valid. Valid ones: " + valid);
+        // A name outside fValidPhysicsLists would be ignored by restG4 (a typo, or a list not supported)
+        if (!PhysicsListExists(physicsList.name)) {
+            throw std::runtime_error(
+                context + "physics list '" + physicsList.name +
+                "' of 'physicsList' is not valid. Valid ones: " + Join(fValidPhysicsLists));
+        }
+        if (!lists.insert(physicsList.name).second) {
+            throw std::runtime_error(context + "physics list '" + physicsList.name + "' given twice");
+        }
+        if (kEmPhysicsLists.count(physicsList.name)) emLists.insert(physicsList.name);
+
+        const auto known = KnownOptions().find(physicsList.name);
+        std::set<std::string> options;
+        for (const auto& option : physicsList.option) {
+            if (known == KnownOptions().end() || !known->second.count(option.name)) {
+                throw std::runtime_error(
+                    context + "option '" + option.name + "' of the physics list '" + physicsList.name +
+                    "' is not read by restG4. Valid ones: " +
+                    (known == KnownOptions().end() ? std::string("none") : Join(known->second)));
+            }
+            if (!options.insert(option.name).second) {
+                throw std::runtime_error(context + "option '" + option.name + "' of the physics list '" +
+                                         physicsList.name + "' given twice");
+            }
+        }
+    }
+    if (emLists.size() > 1) {
+        throw std::runtime_error(context + "more than one electromagnetic physics list (" + Join(emLists) +
+                                 ")");
     }
     UpdateYAMLFromParams<TRestGeant4PhysicsLists>(fNode);
 }

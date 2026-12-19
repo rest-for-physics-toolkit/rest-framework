@@ -15,7 +15,9 @@
 
 /// \class TRestGeant4PrimaryGenerator
 /// \brief Samples the primaries of an event from a TRestGeant4PrimaryGeneratorInfo: one per thread, with
-/// its own random generator and copies of the spatial generator and the sources. The positions in GDML
+/// its own random generator and copies of the spatial generator and the sources. SeedEvent re-seeds it
+/// (and CRY) from the seed and the event ID, so the primaries of an event do not depend on the thread that
+/// simulates it. The positions in GDML
 /// volumes need the Geant4 geometry, they are given by SampleGdmlPosition, which restG4 implements.
 /// Units: keV, mm. The generator options (YAML) and examples are documented in
 /// TRestGeant4PrimaryGenerator.cxx.
@@ -28,13 +30,18 @@ class TRestGeant4PrimaryGenerator {
     /// distributions. Throws std::runtime_error without spatial generator or with an invalid
     /// spatialDensityFunction.
     /// \param info The `generator` section of the metadata (kept by reference, it must outlive this object).
-    /// \param seed Seed of the TRandom3 of this generator.
+    /// \param seed Seed of the TRandom3 of this generator, and base of the seeds of SeedEvent.
     TRestGeant4PrimaryGenerator(const TRestGeant4PrimaryGeneratorInfo& info, unsigned int seed);
     virtual ~TRestGeant4PrimaryGenerator() = default;
 
     /// \brief The primaries of a new event: name, excitation, charge, energy, direction, origin and time.
     /// Empty for the cry generator when its maxExposureTime was reached
     std::vector<TRestGeant4ParticleState> Generate();
+    /// \brief Re-seeds the random generator, and the CRY of the cry generator, for an event: seeds from the
+    /// seed of the constructor and the event ID (TRestEvent::EventSeed). Called before Generate by restG4
+    /// at every event: the same primaries for an event ID whatever the thread or the number of threads,
+    /// and independent streams for jobs with different seeds (consecutive ones included)
+    void SeedEvent(int eventID);
 
     inline TRandom& GetRandom() { return fRandom; }  ///< The random generator of this generator
     /// \brief The `generator` section it samples
@@ -47,6 +54,7 @@ class TRestGeant4PrimaryGenerator {
 
    private:
     const TRestGeant4PrimaryGeneratorInfo* fInfo;           //!
+    unsigned int fSeed;                                     //! seed of the constructor
     TRandom3 fRandom;                                       //!
     std::unique_ptr<TRestGeant4SpatialGenerator> fSpatial;  //!
     std::vector<TRestGeant4ParticleSource> fSources;        //!

@@ -218,6 +218,11 @@ int Arg12ToFecAsic(unsigned short arg1, unsigned short arg2, unsigned short& fec
 /// \param out the words of the event, if complete
 /// \return whether a complete event was extracted
 bool TryExtractNextEvent(std::deque<uint16_t>& buffer, size_t& idx, std::vector<uint16_t>& out);
+/// \brief The event counter of the packets (14 bits, it wraps every 16384 events) unwrapped
+/// \param count the counter of an event (GET_EVENT_COUNT)
+/// \param previous the unwrapped counter of the previous event (0 before the first event)
+/// \return previous with its 14 low bits replaced by count, plus 16384 if that is below previous
+uint64_t UnwrapEventCount(uint32_t count, uint64_t previous);
 /// \brief Adds a signal of 512 samples per data packet to sEvent (ID from Arg12ToFecAsicChannel; empty
 /// packets and channels without signal are skipped)
 /// \param tS timestamp of the end-of-event mark (48 bits, ticks of 10 ns)

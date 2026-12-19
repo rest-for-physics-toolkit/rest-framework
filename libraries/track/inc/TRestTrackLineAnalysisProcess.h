@@ -7,9 +7,12 @@
 #include "TRestEventProcess.h"
 
 /// \class TRestTrackLineAnalysisProcess
-/// \brief Origin, end, length and direction of linear tracks (e.g. alpha tracks), for any readout: from
-/// the most energetic track or, for the given projections (hit types, e.g. XZ and YZ for strips), from
-/// the main tracks of all of them together. The output event holds the tracks used.
+/// \brief Origin, end, length and direction of linear tracks (e.g. alpha tracks), for any readout: from the
+/// most energetic track or, for the given projections (hit types, e.g. XZ and YZ for strips), from the main
+/// tracks of all of them together. The output event holds the tracks used.
+///
+/// The parameters (YAML keys), the observables and an example are described in the class documentation
+/// (TRestTrackLineAnalysisProcess.cxx).
 ///
 /// \author JuanAn García <juanangp@unizar.es>
 class TRestTrackLineAnalysisProcess : public TRestEventProcess {

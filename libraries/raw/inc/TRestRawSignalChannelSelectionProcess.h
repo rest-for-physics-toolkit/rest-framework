@@ -11,27 +11,8 @@ class TRestRawSignalEvent;
 /// \class TRestRawSignalChannelSelectionProcess
 /// \brief Selects the signals (DAQ channels) of a TRestRawSignalEvent by their signal ID.
 ///
-/// The signal IDs are given one by one (`...ChannelIds`) or as inclusive [min, max] ranges
-/// (`...ChannelRange`, an inverted range is ignored with a warning):
-/// - `keepChannelIds`, `keepChannelRange`: only these signals are kept. Without them all are kept.
-/// - `removeChannelIds`, `removeChannelRange`: these signals are removed, also when they are kept.
-///
-/// It is the only selection of channels of the raw processes (they have no `signalsRange`), e.g.:
-/// - Separate the detectors of a file: keep the veto channels to analyse them alone, remove them for the
-///   Micromegas (see libraries/raw/examples/VetoAnalysis.yaml). Removing whole cards keeps the common
-///   noise of the remaining ones.
-/// - Dead channels: remove them to evaluate their impact on the detector response.
-///
-/// The event is dropped (not processed further) when no signal remains. No observables.
-///
-/// Example (the veto without channel 300):
-/// \code
-/// keepVeto:
-///   class: "TRestRawSignalChannelSelectionProcess"
-///   keepChannelRange:
-///     - [288, 346]
-///   removeChannelIds: [300]
-/// \endcode
+/// The parameters (YAML keys), the observables and an example are described in the class documentation
+/// (TRestRawSignalChannelSelectionProcess.cxx).
 ///
 /// \author Javier Galán <javier.galan@unizar.es>
 /// \author JuanAn García <juanangp@unizar.es>
@@ -56,7 +37,7 @@ class TRestRawSignalChannelSelectionProcess : public TRestEventProcess {
     /// \brief Constructor from a YAML file and the name of the process section.
     TRestRawSignalChannelSelectionProcess(const std::string& fileName, const std::string& sectionName);
 
-    /// \brief Reads the keep/remove keys and drops inverted ranges with a warning.
+    /// \brief Reads the keep/remove keys; an inverted range throws.
     virtual void LoadConfig() override;
     void InitProcess() override {}
     /// \brief Copies the input event and removes the signals for which IsRemoved is true; returns false

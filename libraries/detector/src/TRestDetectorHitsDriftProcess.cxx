@@ -19,7 +19,8 @@
 ///
 /// The drift distance and its direction are given by TRestDetectorReadout::GetDistanceToReadout (e.g. the
 /// Micromegas plane and its normal). Hits without a distance or outside the drift volume (distance < 0 or
-/// beyond TRestDetectorReadout::GetMaxDistanceToReadout, the cathode) are removed. Diffused electrons are
+/// beyond TRestDetectorReadout::GetMaxDistanceToReadout, the cathode) are removed and counted in the
+/// observable NHitsOutside (also those outside the grid of a drift response, below). Diffused electrons are
 /// kept between the readout plane and the cathode, as legacy. A readout without maximum distance (NaN, e.g.
 /// a Micromegas readout without gasThickness) has no cathode: no upper cut.
 ///
@@ -55,6 +56,9 @@
 /// longSpread (0 mm), seed (0: random
 /// seed; otherwise the generator is re-seeded at each event from the seed, the process name and the event
 /// and subevent IDs, TRestEvent::EventSeed, so the result does not depend on the number of threads).
+/// driftVelocity (mm/us), longDiff, transDiff (sqrt(cm)) and attachment (1/cm): not given (negative), those
+/// of the medium at its drift field; given, used instead (e.g. a velocity measured in the data); written
+/// with the values used. Not with responseFile (written negative: not used).
 ///
 /// Example:
 ///
@@ -145,22 +149,13 @@ void TRestDetectorHitsDriftProcess::LoadConfig() {
 
 void TRestDetectorHitsDriftProcess::InitProcess() {
     if (!fManager) throw std::runtime_error("TRestDetectorHitsDriftProcess: no TRestManager");
-
-    auto* readouts =
-        dynamic_cast<TRestDetectorReadoutManager*>(fManager->GetMetadataClass("TRestDetectorReadoutManager"));
-    if (!readouts) {
-        throw std::runtime_error("TRestDetectorHitsDriftProcess: no TRestDetectorReadoutManager found");
-    }
-    fReadout = readouts->SelectReadout(fReadoutName, "TRestDetectorHitsDriftProcess");
+    RegisterObservable("NHitsOutside", fNHitsOutside);
 
     const std::string user = "TRestDetectorHitsDriftProcess";
-    const auto* medium = TRestDetectorMedium::Find(*fManager, fMediumName, "charge", user);
-    if (!medium) throw std::runtime_error(user + ": needs a TRestDetectorMedium with charge");
+    fReadout = TRestDetectorReadoutManager::FindReadout(fManager, fReadoutName, user);
+
+    const auto* medium = &TRestDetectorMedium::FindCharge(fManager, fMediumName, user);
     fCharge = &medium->GetChargeResponse(user);
-    if (fCharge->GetWValue() <= 0) {
-        throw std::runtime_error(user + ": the charge of the medium '" + medium->GetName() +
-                                 "' needs wValue > 0");
-    }
     if (fFluctuations == "fano" && fCharge->GetFanoFactor() <= 0) {
         throw std::runtime_error(user + ": fluctuations 'fano' need fanoFactor > 0 in the charge of '" +
                                  medium->GetName() + "'");
@@ -173,12 +168,17 @@ void TRestDetectorHitsDriftProcess::InitProcess() {
                                  "responseFile, diffusion true)");
     }
     // Seed 0: random seed. Otherwise re-seeded at each event in ProcessEvent
-    fRandom.SetSeed(fSeed);
+    InitRandom();
 
     if (!fResponseFile.empty()) {
         // The drift in a field map: the response replaces the transport of the medium
         if (!fDiffusion)
             throw std::runtime_error(user + ": diffusion false is not available with responseFile");
+        if (fDriftVelocity >= 0 || fLongitudinalDiffusion >= 0 || fTransversalDiffusion >= 0 ||
+            fAttachment >= 0) {
+            throw std::runtime_error(user + ": driftVelocity, longDiff, transDiff and attachment are not " +
+                                     "used with responseFile (the drift response replaces them)");
+        }
         std::unique_ptr<TFile> file(TFile::Open(fResponseFile.c_str(), "READ"));
         if (!file || file->IsZombie()) throw std::runtime_error(user + ": cannot open " + fResponseFile);
         fResponse =
@@ -191,13 +191,18 @@ void TRestDetectorHitsDriftProcess::InitProcess() {
         return;
     }
     fResponse.reset();
-    fLongitudinalDiffusion = fCharge->GetLongitudinalDiffusion();
-    fTransversalDiffusion = fCharge->GetTransversalDiffusion();
-    fAttachment = fCharge->GetAttachment();
-    fDriftVelocity = fCharge->GetDriftVelocity();
-    if (fDriftVelocity <= 0) {
-        throw std::runtime_error(user + ": the charge of the medium '" + medium->GetName() +
-                                 "' gives no drift velocity");
+    // Given: used instead of the transport of the medium
+    if (fLongitudinalDiffusion < 0) fLongitudinalDiffusion = fCharge->GetLongitudinalDiffusion();
+    if (fTransversalDiffusion < 0) fTransversalDiffusion = fCharge->GetTransversalDiffusion();
+    if (fAttachment < 0) fAttachment = fCharge->GetAttachment();
+    if (fDriftVelocity < 0) {
+        fDriftVelocity = fCharge->GetDriftVelocity();
+        if (fDriftVelocity <= 0) {
+            throw std::runtime_error(user + ": the charge of the medium '" + medium->GetName() +
+                                     "' gives no drift velocity");
+        }
+    } else if (fDriftVelocity == 0) {
+        throw std::runtime_error(user + ": driftVelocity must be > 0 (or not given: the one of the medium)");
     }
     // The stored metadata keeps the medium and the transport used
     UpdateYAMLFromParams<TRestDetectorHitsDriftProcess>(fNode);
@@ -213,7 +218,8 @@ bool TRestDetectorHitsDriftProcess::ProcessEvent(const TRestEvent& input, TRestE
 
     outputEvent->Initialize();
     outputEvent->SetEventInfo(inputEvent);
-    if (fSeed != 0) fRandom.SetSeed(TRestEvent::EventSeed(fSeed, *inputEvent, GetName()));
+    SeedRandom(*inputEvent);
+    fNHitsOutside = 0;
 
     double totalEnergy = 0;
     for (size_t n = 0; n < inputEvent->GetNumberOfHits(); n++) {
@@ -230,17 +236,24 @@ bool TRestDetectorHitsDriftProcess::ProcessEvent(const TRestEvent& input, TRestE
 
         const XYZVector position = inputEvent->GetPosition(n);
         // With a drift response: the hits in its grid, the readout plane at the position of the hit
-        if (fResponse && !fResponse->Contains(position)) continue;
+        if (fResponse && !fResponse->Contains(position)) {
+            fNHitsOutside++;
+            continue;
+        }
         const double distance = fReadout->GetDistanceToReadout(position);
         // NaN maximum distance: no cathode, no upper cut
         const double maxDistance = fReadout->GetMaxDistanceToReadout(position);
         const bool hasCathode = !std::isnan(maxDistance);
         if (!fResponse && (std::isnan(distance) || distance < 0 || (hasCathode && distance > maxDistance))) {
+            fNHitsOutside++;
             continue;
         }
         const XYZVector normal = fReadout->GetReadoutNormal(position);
         // A readout without distance (no normal) cannot place the arrivals of the response
-        if (fResponse && normal.R() == 0) continue;
+        if (fResponse && normal.R() == 0) {
+            fNHitsOutside++;
+            continue;
+        }
 
         double electrons = energy / wValue;
         if (fFluctuations == "fano") {

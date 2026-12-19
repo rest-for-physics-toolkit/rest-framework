@@ -50,9 +50,9 @@ struct ObservableRun {
 
     ObservableRun() : tree(std::make_unique<TTree>("AnalysisTree", "AnalysisTree")) {
         tree->SetDirectory(nullptr);
-        run.fOutputAnalysisTree = tree.get();
+        run.SetOutputAnalysisTree(tree.get());
     }
-    ~ObservableRun() { run.fOutputAnalysisTree = nullptr; }
+    ~ObservableRun() { run.SetOutputAnalysisTree(nullptr); }
 
     /// Binds the process to the run and initializes it (registers its observables)
     void Init(TRestEventProcess& process) {
@@ -642,4 +642,14 @@ TEST(DAQMonitor, RunFiles) {
     next = TRestDAQMonitor::FindNextFile(files, 12, 1, 0);
     EXPECT_EQ(next.name, "Run00012_Test_000.root");
     EXPECT_FALSE(next.subrun);
+
+    // restDAQ numbers the subruns from 1: the first subrun of a run is the lowest one present
+    const std::vector<std::string> fromOne = {"Run00014_Test_002.root", "Run00014_Test_001.root",
+                                              "Run00014_Test_001.log"};
+    next = TRestDAQMonitor::FindNextFile(fromOne, 13, 1, 1);
+    EXPECT_EQ(next.name, "Run00014_Test_001.root");
+    EXPECT_FALSE(next.subrun);
+    next = TRestDAQMonitor::FindNextFile(fromOne, 14, 1, 1);
+    EXPECT_EQ(next.name, "Run00014_Test_002.root");
+    EXPECT_TRUE(next.subrun);
 }

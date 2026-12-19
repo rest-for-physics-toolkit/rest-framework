@@ -18,7 +18,7 @@ class EventAction : public G4UserEventAction {
    public:
     /// \brief Starts the event of the OutputManager (it also checks the abort flag and the time limit)
     virtual void BeginOfEventAction(const G4Event*);
-    /// \brief Submits the event to be stored if it is valid (OutputManager::FinishAndSubmitEvent)
+    /// \brief Submits the events of the Geant4 event to be stored (OutputManager::EndOfEventAction)
     virtual void EndOfEventAction(const G4Event*);
 
    private:

@@ -31,8 +31,11 @@ class FEMProxy : public FEMSocket {
     bool pendingEvent = true;  ///< The event builder has not yet extracted the current event of this FEM
     bool active = true;        ///< Receives the commands and takes part in the run (`fem` command)
 
-    std::atomic<uint32_t> cmd_sent{0};    ///< Commands sent that wait for a reply
-    std::atomic<uint32_t> cmd_rcv{0};     ///< Replies received (frames that are not data)
+    std::atomic<uint32_t> cmd_sent{0};  ///< Commands sent that wait for a reply
+    std::atomic<uint32_t> cmd_rcv{0};   ///< Replies received (frames that are not data)
+    /// Error code of the last reply (word 1 of a configuration frame; 0 for a monitoring frame), set before
+    /// cmd_rcv is incremented
+    std::atomic<uint16_t> lastReplyError{0};
     std::atomic<uint32_t> daq_credit{0};  ///< Data frames received not yet requested again (ARC/FEMINOS)
     /// Wakes up the DAQ command thread when frames are received
     std::condition_variable credit_cv;

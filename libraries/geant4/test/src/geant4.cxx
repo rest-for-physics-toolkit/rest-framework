@@ -173,9 +173,9 @@ struct AnalysisTree {
 
     AnalysisTree() : tree(std::make_unique<TTree>("AnalysisTree", "AnalysisTree")) {
         tree->SetDirectory(nullptr);
-        run.fOutputAnalysisTree = tree.get();
+        run.SetOutputAnalysisTree(tree.get());
     }
-    ~AnalysisTree() { run.fOutputAnalysisTree = nullptr; }
+    ~AnalysisTree() { run.SetOutputAnalysisTree(nullptr); }
 };
 
 /// Lindhard quenching factor (as TRestGeant4QuenchingProcess), recoil energy in keV
@@ -294,6 +294,20 @@ TEST(Geant4Event, CopyAndRemoveTrackHits) {
     EXPECT_NEAR(event.GetTrack(3).GetHitPosition(0).X(), -45, 1e-6);
     // The copy is independent
     EXPECT_EQ(copy.GetTrack(0).GetNumberOfHits(), 2u);
+
+    // KeepTracks: the other tracks and their hits removed in one pass, the track ID index rebuilt
+    copy.KeepTracks({2, 4});
+    ASSERT_EQ(copy.GetNumberOfTracks(), 2u);
+    EXPECT_EQ(copy.GetEventHits().GetNumberOfHits(), 2u);
+    EXPECT_EQ(copy.GetTrack(0).GetTrackID(), 2);
+    EXPECT_NEAR(copy.GetTrack(0).GetHitPosition(0).X(), 51, 1e-6);
+    EXPECT_EQ(copy.GetTrackIDToTrackIndex().at(4), 1);
+    EXPECT_EQ(copy.GetTrackByID(4).GetParentID(), 3);
+    EXPECT_NEAR(copy.GetTrackByID(4).GetHitPosition(0).X(), -45, 1e-6);
+    EXPECT_NEAR(copy.GetTrackByID(4).GetHitEnergy(0), 7, 1e-6);
+    copy.KeepTracks({});
+    EXPECT_EQ(copy.GetNumberOfTracks(), 0u);
+    EXPECT_EQ(copy.GetEventHits().GetNumberOfHits(), 0u);
 
     event.Initialize();
     EXPECT_EQ(event.GetNumberOfTracks(), 0u);
@@ -530,6 +544,10 @@ TEST(Geant4Metadata, FromYAML) {
     EXPECT_DOUBLE_EQ(metadata.GetStorageChance("gas"), 0.5);
     EXPECT_DOUBLE_EQ(metadata.GetStorageChance("vessel"), 1);
     EXPECT_DOUBLE_EQ(metadata.GetMaxStepSize("gas"), 1);
+    EXPECT_EQ(metadata.GetActiveVolumeID("vessel"), 1);
+    EXPECT_EQ(metadata.GetActiveVolumeID("shield"), -1);
+    EXPECT_DOUBLE_EQ(metadata.GetStorageChance("shield"), 0);
+    EXPECT_DOUBLE_EQ(metadata.GetMaxStepSize("shield"), 0);
     EXPECT_EQ(metadata.GetSensitiveVolumes(), (std::vector<std::string>{"gas"}));
     EXPECT_EQ(metadata.GetSensitiveVolumeExpressions(), (std::vector<std::string>{"gas"}));
     EXPECT_TRUE(metadata.IsKeepTracksVolume("vessel"));
@@ -551,6 +569,15 @@ TEST(Geant4Metadata, FromYAML) {
     EXPECT_EQ(physics.GetProcessID("Init"), 0);
     EXPECT_EQ(physics.GetProcessID("unknown"), -1);
     EXPECT_EQ(physics.GetAllParticles(), (std::set<std::string>{"e-", "neutron"}));
+
+    // An active volume updated in place, a new one added after the others
+    metadata.SetActiveVolume("vessel", 0.25, 2);
+    metadata.SetActiveVolume("window", 1);
+    EXPECT_EQ(metadata.GetActiveVolumes(), (std::vector<std::string>{"gas", "vessel", "window"}));
+    EXPECT_DOUBLE_EQ(metadata.GetStorageChance("vessel"), 0.25);
+    EXPECT_DOUBLE_EQ(metadata.GetMaxStepSize("vessel"), 2);
+    EXPECT_EQ(metadata.GetActiveVolumeID("window"), 2);
+    EXPECT_TRUE(metadata.IsActiveVolume("window"));
 
     EXPECT_THROW(TRestGeant4Metadata("m", YAML::Load("{seed: 1, activeVolumes: [{name: gas, chance: 1.5}]}")),
                  std::runtime_error);
@@ -594,9 +621,40 @@ TEST(Geant4Metadata, PointGenerator) {
     EXPECT_DOUBLE_EQ(particles[0].GetEnergy(), 30);
     EXPECT_NEAR(particles[0].GetDirection().Z(), 1, 1e-12);
     EXPECT_NEAR(particles[0].GetOrigin().Z(), -200, 1e-12);
+
+    // The primaries of an event depend only on the seed and the event ID (SeedEvent): two generators
+    // (threads) give the same event whatever they generated before; another event or seed, others
+    TRestGeant4Metadata box("geant4Metadata",
+                            YAML::Load("seed: 1\n"
+                                       "generator:\n"
+                                       "  type: volume\n"
+                                       "  shape: box\n"
+                                       "  size: [10 mm, 10 mm, 10 mm]\n"
+                                       "  source:\n"
+                                       "    particle: gamma\n"
+                                       "    angular: {type: isotropic}\n"
+                                       "    energy: {type: flat, range: [1 keV, 2 keV]}\n"));
+    auto& boxInfo = box.GetGeant4PrimaryGeneratorInfo();
+    boxInfo.LoadDistributions();
+    TRestGeant4PrimaryGenerator first(boxInfo, 1), second(boxInfo, 1), otherSeed(boxInfo, 2);
+    const auto event = [](TRestGeant4PrimaryGenerator& generator, int eventID) {
+        generator.SeedEvent(eventID);
+        return generator.Generate().at(0);
+    };
+    const auto a = event(first, 3);
+    event(first, 4);
+    const auto b = event(second, 3);
+    EXPECT_DOUBLE_EQ(a.GetEnergy(), b.GetEnergy());
+    EXPECT_DOUBLE_EQ((a.GetOrigin() - b.GetOrigin()).R(), 0);
+    EXPECT_DOUBLE_EQ((a.GetDirection() - b.GetDirection()).R(), 0);
+    EXPECT_NE(a.GetEnergy(), event(first, 5).GetEnergy());
+    EXPECT_NE(a.GetEnergy(), event(otherSeed, 3).GetEnergy());
 }
 
 namespace {
+/// The seeds given to the FakeCRYEngine (SetSeed)
+std::vector<long> gFakeCRYSeeds;
+
 /// A CRY engine for the tests (no CRY): a muon per shower at (100, 0, 0) mm going down, 1 s per shower
 class FakeCRYEngine : public TRestGeant4CRYEngine {
    public:
@@ -610,6 +668,7 @@ class FakeCRYEngine : public TRestGeant4CRYEngine {
         return {muon};
     }
     double GetTimeSimulated() const override { return fShowers * 1e6; }
+    void SetSeed(long seed) override { gFakeCRYSeeds.push_back(seed); }
 
    private:
     int fShowers = 0;
@@ -633,6 +692,7 @@ class FakeCRYShowersEngine : public TRestGeant4CRYEngine {
         return {particle("mu-", 5000)};
     }
     double GetTimeSimulated() const override { return fShowers * 1e6; }
+    void SetSeed(long) override {}
 
    private:
     int fShowers = 0;
@@ -656,9 +716,9 @@ TEST(Geant4Metadata, CRYGenerator) {
         "  latitude: 42\n"
         "  maxExposureTime: 3 s\n";
     TRestGeant4Manager manager("g4Manager", YAML::Load(metadataSection + crySection));
-    ASSERT_NE(manager.fG4Metadata, nullptr);
-    ASSERT_NE(manager.fCRY, nullptr);
-    TRestGeant4Metadata& metadata = *manager.fG4Metadata;
+    ASSERT_NE(manager.GetGeant4Metadata(), nullptr);
+    ASSERT_NE(manager.GetCRY(), nullptr);
+    TRestGeant4Metadata& metadata = *manager.GetGeant4Metadata();
     auto& info = metadata.GetGeant4PrimaryGeneratorInfo();
     EXPECT_TRUE(info.IsCRY());
     EXPECT_EQ(metadata.GetNumberOfSources(), 0);
@@ -689,8 +749,10 @@ TEST(Geant4Metadata, CRYGenerator) {
     EXPECT_TRUE(seeds.empty());  // each generator (thread) creates its CRY at its first shower
 
     // Two generators (threads), each with its own CRY (seeds 5 and 6) and the exposure of both: the CRY +Z
-    // is +Y, the plane at y = 1 m
+    // is +Y, the plane at y = 1 m. The seed of an event (SeedEvent) re-seeds the CRY of the generator once
     TRestGeant4PrimaryGenerator first(info, 1), second(info, 2);
+    gFakeCRYSeeds.clear();
+    first.SeedEvent(7);
     for (auto* generator : {&first, &second, &first}) {
         const auto particles = generator->Generate();
         ASSERT_EQ(particles.size(), 1u);
@@ -701,6 +763,7 @@ TEST(Geant4Metadata, CRYGenerator) {
         EXPECT_NEAR(particles[0].GetDirection().Y(), -1, 1e-12);
     }
     EXPECT_EQ(seeds, (std::vector<long>{5, 6}));
+    EXPECT_EQ(gFakeCRYSeeds, (std::vector<long>{static_cast<long>(TRestEvent::EventSeed(1, 7, 0, "CRY"))}));
     EXPECT_NE(setup.find("latitude 42"), std::string::npos);
     EXPECT_NE(setup.find("subboxLength 2"), std::string::npos);
     // maxExposureTime (3 s: 2 of the first CRY and 1 of the second) reached: no more showers
@@ -721,7 +784,16 @@ TEST(Geant4Metadata, CRYGenerator) {
         "    type: point\n"
         "    source: {particle: gamma, angular: {type: flux}, energy: {type: mono, energy: 1}}\n";
     const TRestGeant4Manager pointManager("g4Manager", YAML::Load(pointSection + crySection));
-    EXPECT_EQ(pointManager.fCRY, nullptr);
+    EXPECT_EQ(pointManager.GetCRY(), nullptr);
+    // Two sections of a class kept by the manager: an error (the second would replace the first)
+    const std::string secondSection =
+        "other:\n"
+        "  class: TRestGeant4Metadata\n"
+        "  generator:\n"
+        "    type: point\n"
+        "    source: {particle: gamma, angular: {type: flux}, energy: {type: mono, energy: 1}}\n";
+    EXPECT_THROW(TRestGeant4Manager("g4Manager", YAML::Load(pointSection + secondSection)),
+                 std::runtime_error);
 
     // Only some particles: CRY returns only them
     const TRestGeant4CRY muons("cry", YAML::Load("{subBoxLength: 1 m, particles: [muons, neutrons]}"));
@@ -729,7 +801,7 @@ TEST(Geant4Metadata, CRYGenerator) {
     EXPECT_TRUE(muons.Returns("neutrons"));
     EXPECT_FALSE(muons.Returns("gammas"));
     EXPECT_NE(muons.GetCRYSetup().find("returnMuons 1 returnPions 0"), std::string::npos);
-    EXPECT_TRUE(manager.fCRY->Returns("electrons"));  // all by default
+    EXPECT_TRUE(manager.GetCRY()->Returns("electrons"));  // all by default
     // subBoxLength is needed, the particles known, the altitude one of the CRY tables
     EXPECT_THROW(TRestGeant4CRY("cry", YAML::Load("{latitude: 42}")), std::runtime_error);
     EXPECT_THROW(TRestGeant4CRY("cry", YAML::Load("{subBoxLength: 1 m, particles: [muon]}")),
@@ -747,8 +819,8 @@ TEST(Geant4Metadata, CRYGeneratorWorld) {
         "  generator: {type: cry, position: [0, 1 m, 0], verticalAxis: [0, 1, 0]}\n"
         "cry: {class: TRestGeant4CRY, subBoxLength: 10 m, maxExposureTime: 3 s}\n";
     TRestGeant4Manager manager("g4Manager", YAML::Load(config));
-    ASSERT_NE(manager.fG4Metadata, nullptr);
-    TRestGeant4Metadata& metadata = *manager.fG4Metadata;
+    ASSERT_NE(manager.GetGeant4Metadata(), nullptr);
+    TRestGeant4Metadata& metadata = *manager.GetGeant4Metadata();
     auto& info = metadata.GetGeant4PrimaryGeneratorInfo();
     info.SetCRYWorld({500, 500, 500});
     TRestGeant4SpatialGeneratorCRY::SetEngineFactory([](const std::string&, long) {
@@ -893,7 +965,6 @@ TEST(Geant4PhysicsLists, ListsOptionsAndCuts) {
         "cutForGamma: 1 mm\n"
         "cutForElectron: 2 cm\n"
         "maxEnergyRangeProductionCuts: 1 GeV\n"
-        "ionLimitStepList: [F20, Ne20]\n"
         "physicsList:\n"
         "  - name: G4EmLivermorePhysics\n"
         "    option:\n"
@@ -905,7 +976,6 @@ TEST(Geant4PhysicsLists, ListsOptionsAndCuts) {
     EXPECT_DOUBLE_EQ(lists.GetCutForElectron(), 20);
     EXPECT_DOUBLE_EQ(lists.GetCutForPositron(), 1);  // default
     EXPECT_DOUBLE_EQ(lists.GetMaximumEnergyProductionCuts(), 1e6);
-    EXPECT_EQ(lists.GetIonStepList(), (std::vector<std::string>{"F20", "Ne20"}));
 
     ASSERT_EQ(lists.fPhysicsLists.size(), 2u);
     EXPECT_EQ(lists.FindPhysicsList("G4DecayPhysics"), 1);
@@ -919,6 +989,25 @@ TEST(Geant4PhysicsLists, ListsOptionsAndCuts) {
     EXPECT_THROW(
         TRestGeant4PhysicsLists("physics", YAML::Load("{physicsList: [{name: G4EmLivermorePhysicz}]}")),
         std::runtime_error);
+    // Options not read by restG4 (a typo, an option of another list), repeated options and lists, and two
+    // electromagnetic lists (were ignored)
+    for (const std::string lists :
+         {"[{name: G4EmLivermorePhysics, option: [{name: pxie, value: \"true\"}]}]",
+          "[{name: G4DecayPhysics, option: [{name: pixe, value: \"true\"}]}]",
+          "[{name: G4RadioactiveDecay, option: [{name: ARM, value: \"true\"}, {name: ARM, value: \"0\"}]}]",
+          "[{name: G4DecayPhysics}, {name: G4DecayPhysics}]",
+          "[{name: G4EmLivermorePhysics}, {name: G4EmStandardPhysics_option4}]"}) {
+        EXPECT_THROW(TRestGeant4PhysicsLists("physics", YAML::Load("{physicsList: " + lists + "}")),
+                     std::runtime_error)
+            << lists;
+    }
+    EXPECT_NO_THROW(TRestGeant4PhysicsLists(
+        "physics", YAML::Load("{physicsList: [{name: G4EmStandardPhysics_option4}, {name: G4EmExtraPhysics}, "
+                              "{name: G4HadronElasticPhysicsHP, option: [{name: verbose, value: \"0\"}]}"
+                              "]}")));
+    // ionLimitStepList removed (maxStep applies to every charged particle): an unknown key
+    EXPECT_ANY_THROW(MetadataClassRegistry::Instance().Create("TRestGeant4PhysicsLists", "physics",
+                                                              YAML::Load("{ionLimitStepList: [F20, Ne20]}")));
 }
 
 TEST(Geant4Metadata, BiasingVolumes) {
@@ -976,9 +1065,7 @@ TEST(Geant4Metadata, BiasingVolumes) {
 TEST(Geant4QuenchingProcess, BirksAndLindhard) {
     Geometry geometry;
     TRestGeant4Metadata metadata(
-        "geant4Metadata",
-        YAML::Load("seed: 1\nstoreHadronicTargetInfo: true\nactiveVolumes: [{name: gas, sensitive: true}]\n" +
-                   kTables));
+        "geant4Metadata", YAML::Load("seed: 1\nactiveVolumes: [{name: gas, sensitive: true}]\n" + kTables));
     metadata.fGeant4GeometryInfo.LoadGeometry(geometry.geometry);
     EXPECT_EQ(metadata.GetSensitiveVolumes(), (std::vector<std::string>{"gas"}));
 
@@ -988,10 +1075,13 @@ TEST(Geant4QuenchingProcess, BirksAndLindhard) {
     // Without a run (no input file), the metadata is given directly
     process.fGeant4Metadata = &metadata;
     process.Initialize();
+    using Quenching = TRestGeant4QuenchingProcess::VolumeQuenching;
     EXPECT_EQ(process.GetVolumes(), (std::set<std::string>{"gas", "scint"}));
-    EXPECT_EQ(process.fVolumeModels.at("scint"), "birks");
-    EXPECT_EQ(process.fVolumeModels.at("gas"), "lindhard");
-    EXPECT_DOUBLE_EQ(process.fVolumeBirksConstants.at("scint"), 0.01);
+    EXPECT_EQ(process.GetVolumeQuenching(kScint).model, Quenching::kBirks);
+    EXPECT_EQ(process.GetVolumeQuenching(kGas).model, Quenching::kLindhard);
+    EXPECT_DOUBLE_EQ(process.GetVolumeQuenching(kScint).birksConstant, 0.01);
+    EXPECT_EQ(process.GetVolumeQuenching(-1).model, Quenching::kNone);
+    EXPECT_EQ(process.GetVolumeQuenching(7).model, Quenching::kNone);
 
     const TRestGeant4Event input = MakeEvent();
     TRestGeant4Event output;
@@ -1006,15 +1096,16 @@ TEST(Geant4QuenchingProcess, BirksAndLindhard) {
     // Neutral particles are not quenched by Birks
     EXPECT_NEAR(output.GetTrackByID(4).GetHitEnergy(0), 7, 1e-5);
 
-    // Lindhard: the hit with a target nucleus (A = 40, Z = 18); A = 0 is not quenched
-    const double factor = Lindhard(10, 40, 18);
-    EXPECT_NEAR(factor, 0.2706, 2e-3);
-    EXPECT_NEAR(output.GetTrackByID(1).GetHitEnergy(1), 10 * factor, 1e-4);
-    EXPECT_NEAR(output.GetTrackByID(2).GetHitEnergy(0), 5, 1e-5);
+    // Lindhard: the factor of the argon recoil track (A = 40, Z = 18) from its initial kinetic energy
+    // (100 keV) on all its hits; the neutron hit with the hadronic target is not quenched
+    const double factor = Lindhard(100, 40, 18);
+    EXPECT_NEAR(factor, 0.435, 2e-3);
+    EXPECT_NEAR(output.GetTrackByID(2).GetHitEnergy(0), 5 * factor, 1e-4);
+    EXPECT_NEAR(output.GetTrackByID(1).GetHitEnergy(1), 10, 1e-5);
 
     // The energies of the event are recomputed from the quenched hits
     const double scint = 10 / 1.2 + 20 / 1.2 + 30 / 1.15 + 7;
-    const double gas = 10 * factor + 5;
+    const double gas = 10 + 5 * factor;
     EXPECT_NEAR(output.GetEnergyInVolume(kScint), scint, 1e-3);
     EXPECT_NEAR(output.GetEnergyInVolume(kGas), gas, 1e-3);
     EXPECT_NEAR(output.GetTotalDepositedEnergy(), scint + gas, 1e-3);
@@ -1023,12 +1114,51 @@ TEST(Geant4QuenchingProcess, BirksAndLindhard) {
     // The input is not modified
     EXPECT_NEAR(input.GetEnergyInVolume(kScint), 67, 1e-6);
 
-    // Lindhard needs the hadronic target information in the simulation
-    TRestGeant4Metadata noTarget("geant4Metadata", YAML::Load("seed: 1\n" + kTables));
-    noTarget.fGeant4GeometryInfo.LoadGeometry(geometry.geometry);
+    // `model`: the volumes not in `volume`, with the Birks parameters of the process
+    TRestGeant4QuenchingProcess others(
+        "quenching",
+        YAML::Load("{model: birks, birksConstant: 0.02, volume: [{name: '^gas$', model: lindhard}]}"));
+    others.fGeant4Metadata = &metadata;
+    others.Initialize();
+    EXPECT_EQ(others.GetVolumes(), (std::set<std::string>{"gas", "scint"}));
+    EXPECT_EQ(others.GetVolumeQuenching(kGas).model, Quenching::kLindhard);
+    EXPECT_EQ(others.GetVolumeQuenching(kScint).model, Quenching::kBirks);
+    EXPECT_DOUBLE_EQ(others.GetVolumeQuenching(kScint).birksConstant, 0.02);
+
+    // A volume inside an assembly: its Geant4 name (the one of the volume ID map) holds its logical volume,
+    // not the physvol name of the geometry; the volume is matched by its logical volume, also as sensitive
+    TRestGeant4Metadata assembly(
+        "geant4Metadata",
+        YAML::Load("seed: 1\nactiveVolumes: [{name: gasVolume, sensitive: true}]\n"
+                   "volumeNameMap: {0: av_1_impr_1_gasVolume_pv_0, 1: scint}\n"
+                   "particleNamesMap: {11: e-, 22: gamma, 2112: neutron, 1000180400: Ar40}\n"
+                   "processNamesMap: {0: Init, 2002: eIoni, 4111: hadElastic}\n"));
+    assembly.fGeant4GeometryInfo.LoadGeometry(geometry.geometry);
+    TRestGeant4QuenchingProcess inAssembly("quenching",
+                                           YAML::Load("{volume: [{name: '^gasVolume$', model: lindhard}]}"));
+    inAssembly.fGeant4Metadata = &assembly;
+    inAssembly.Initialize();
+    EXPECT_EQ(inAssembly.GetVolumeQuenching(kGas).model, Quenching::kLindhard);
+    EXPECT_EQ(inAssembly.GetVolumeQuenching(kScint).model, Quenching::kNone);
+    TRestGeant4Event assemblyOutput;
+    ASSERT_TRUE(inAssembly.ProcessEvent(input, assemblyOutput));
+    EXPECT_NEAR(assemblyOutput.GetTrackByID(2).GetHitEnergy(0), 5 * factor, 1e-4);
+    EXPECT_NEAR(assemblyOutput.GetTrackByID(3).GetHitEnergy(0), 10, 1e-5);
+    // The sensitive energy of the event (it was 0: the sensitive volume was looked for by name)
+    EXPECT_NEAR(assemblyOutput.GetSensitiveVolumeEnergy(), gas, 1e-3);
+
+    // The event energies are recomputed from the hits: a simulation without tracks is an error
+    TRestGeant4Metadata noTracks("geant4Metadata", YAML::Load("seed: 1\nstoreTracks: false\n" + kTables));
+    noTracks.fGeant4GeometryInfo.LoadGeometry(geometry.geometry);
     TRestGeant4QuenchingProcess lindhard("quenching", YAML::Load("{volume: [{name: gas, model: lindhard}]}"));
-    lindhard.fGeant4Metadata = &noTarget;
+    lindhard.fGeant4Metadata = &noTracks;
     EXPECT_THROW(lindhard.Initialize(), std::runtime_error);
+
+    // An expression matching no volume (was only logged: that volume not quenched)
+    TRestGeant4QuenchingProcess unmatched("quenching",
+                                          YAML::Load("{volume: [{name: '^notAVolume$', model: birks}]}"));
+    unmatched.fGeant4Metadata = &metadata;
+    EXPECT_THROW(unmatched.Initialize(), std::runtime_error);
 
     // A volume without model (the error of the entry, wrapped by the field registry)
     EXPECT_THROW(TRestGeant4QuenchingProcess("quenching", YAML::Load("{volume: [{name: gas}]}")),

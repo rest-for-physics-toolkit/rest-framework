@@ -11,6 +11,7 @@
 #include "TFile.h"
 #include "TGraph.h"
 #include "TH1D.h"
+#include "TRestStatistics.h"
 #include "TRestYAMLUtils.h"
 
 static const bool TRestDetectorTransportManager_FieldsRegistered = []() {
@@ -41,6 +42,7 @@ static const bool TRestDetectorTransportManager_FieldsRegistered = []() {
     reg.RegisterField<G>("reducedFieldRange", &G::fReducedFieldRange);
     reg.RegisterField<G>("fieldNodes", &G::fFieldNodes);
     reg.RegisterField<G>("avalanches", &G::fAvalanches);
+    reg.RegisterField<G>("seed", &G::fSeed);
     reg.RegisterField<G>("usePenning", &G::fUsePenning);
     reg.RegisterField<G>("penningRate", &G::fPenningRate);
     reg.RegisterField<G>("overwrite", &G::fOverwrite);
@@ -475,17 +477,6 @@ bool TRestDetectorGainTable::InRange(double field) const {
     return field >= fFields.front() - tolerance && field <= fFields.back() + tolerance;
 }
 
-namespace {
-/// Linear interpolation in the field (values of a table in range)
-double InterpolateLinear(const std::vector<double>& fields, const std::vector<double>& values, double x) {
-    if (fields.size() == 1 || x <= fields.front()) return values.front();
-    if (x >= fields.back()) return values.back();
-    const size_t i = std::upper_bound(fields.begin(), fields.end(), x) - fields.begin() - 1;
-    const double t = (x - fields[i]) / (fields[i + 1] - fields[i]);
-    return values[i] + t * (values[i + 1] - values[i]);
-}
-}  // namespace
-
 double TRestDetectorGainTable::GetGain(double field) const {
     if (!InRange(field)) {
         throw std::runtime_error("TRestDetectorGainTable: amplification field " + Format(field * kVcmPerVmm) +
@@ -493,7 +484,7 @@ double TRestDetectorGainTable::GetGain(double field) const {
     }
     std::vector<double> logGain;
     for (const double gain : fGain) logGain.push_back(std::log(std::max(gain, 1e-300)));
-    return std::exp(InterpolateLinear(fFields, logGain, field));
+    return std::exp(TRestStatistics::InterpolateLinear(fFields, logGain, field));
 }
 
 double TRestDetectorGainTable::GetTheta(double field) const {
@@ -501,7 +492,7 @@ double TRestDetectorGainTable::GetTheta(double field) const {
         throw std::runtime_error("TRestDetectorGainTable: amplification field " + Format(field * kVcmPerVmm) +
                                  " V/cm out of the range of table " + GetKey());
     }
-    return InterpolateLinear(fFields, fTheta, field);
+    return TRestStatistics::InterpolateLinear(fFields, fTheta, field);
 }
 
 YAML::Node TRestDetectorGainTable::GetTables(TFile* file, const std::string& medium) {

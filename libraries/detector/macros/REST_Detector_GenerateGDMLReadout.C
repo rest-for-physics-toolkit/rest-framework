@@ -36,10 +36,12 @@ int REST_Detector_GenerateGDMLReadout(
     const std::string& decodingName = "veto_decoding", bool checkOverlaps = false) {
     std::cout << "[+] ROOT Macro -> Instantiating TRestGDMLReadout directly..." << std::endl;
 
+    delete gdmlReadout;  // the readout of a previous call
     gdmlReadout = new TRestGDMLReadout(yamlFile, "readout");
     gdmlReadout->PrintMetadata();
 
     try {
+        gdmlReadout->CheckConfig();  // a key that is not a parameter (e.g. a typo) is an error
         gdmlReadout->BuildGeometry();
     } catch (const std::exception& e) {
         std::cerr << "[-] Cannot build the readout: " << e.what() << std::endl;

@@ -43,12 +43,13 @@
 ///
 /// Parameters (`amplification` key): fieldMaps (required), dielectricMaps ([]: none; one per field map in
 /// the same order, "" for a map without), fieldMapOffset ([0, 0, 0] mm), periodicity ("xy"), mirror (false),
-/// start and anode (z in mm, start > anode), electrons (1000), usePenning (false), penningRate (0), sizeBins
-/// (100), timeBins (50), cellBins (10; 0: no map), responseFile and overwrite (false: an existing
-/// responseFile is not computed again). The gain factor of a bin has a statistical error of about
-/// 1 / sqrt((1 + theta) T n) for n primaries in the bin (~0.7 / sqrt(n) for theta 1.7, T 0.8), applied by
-/// TRestDetectorAvalancheProcess as a false non-uniformity: ~500 primaries per bin (3 %, transparency to
-/// +-0.02), electrons ~ 500 cellBins^2.
+/// start and anode (z in mm, start > anode), electrons (1000), seed (0: random; each avalanche seeded from
+/// it and its index, the same response whatever the processes of restGarfield --jobs), usePenning (false),
+/// penningRate (0), sizeBins (100), timeBins (50), cellBins (10; 0: no map), responseFile and overwrite
+/// (false: an existing responseFile is not computed again). The gain factor of a bin has a statistical
+/// error of about 1 / sqrt((1 + theta) T n) for n primaries in the bin (~0.7 / sqrt(n) for theta 1.7, T
+/// 0.8), applied by TRestDetectorAvalancheProcess as a false non-uniformity: ~500 primaries per bin (3 %,
+/// transparency to +-0.02), electrons ~ 500 cellBins^2.
 /// One response per operating point (the voltages of the CST model: mesh voltage and drift field).
 ///
 ///    amplification:
@@ -81,6 +82,7 @@
 #include "TH1D.h"
 #include "TH2D.h"
 #include "TRandom.h"
+#include "TRestDetectorResponseBins.h"
 
 static const bool TRestDetectorAmplificationResponse_FieldsRegistered = []() {
     auto& reg = TRestMetadataFieldRegistry::Instance();
@@ -93,6 +95,7 @@ static const bool TRestDetectorAmplificationResponse_FieldsRegistered = []() {
     reg.RegisterField<A>("start", &A::fStart);
     reg.RegisterField<A>("anode", &A::fAnode);
     reg.RegisterField<A>("electrons", &A::fElectrons);
+    reg.RegisterField<A>("seed", &A::fSeed);
     reg.RegisterField<A>("usePenning", &A::fUsePenning);
     reg.RegisterField<A>("penningRate", &A::fPenningRate);
     reg.RegisterField<A>("sizeBins", &A::fSizeBins);
@@ -104,27 +107,8 @@ static const bool TRestDetectorAmplificationResponse_FieldsRegistered = []() {
 }();
 
 namespace {
-/// Bin of a value in [min, max] with n bins (0 if the range is empty)
-int Bin(double value, double min, double max, int n) {
-    if (!(max > min)) return 0;
-    const int bin = static_cast<int>(std::floor((value - min) / (max - min) * n));
-    return std::clamp(bin, 0, n - 1);
-}
-
-/// A value sampled from counts over [min, max]: a bin with its counts, uniform within it
-double Sample(const std::vector<int>& counts, double min, double max, TRandom& random) {
-    long total = 0;
-    for (const int count : counts) total += count;
-    if (total <= 0 || !(max > min)) return min;
-    long target = static_cast<long>(random.Uniform() * total);
-    size_t bin = 0;
-    for (; bin + 1 < counts.size(); bin++) {
-        if (target < counts[bin]) break;
-        target -= counts[bin];
-    }
-    const double width = (max - min) / counts.size();
-    return min + (bin + random.Uniform()) * width;
-}
+using TRestDetectorResponseBins::Bin;
+using TRestDetectorResponseBins::Sample;
 
 /// A histogram of counts over [min, max] to draw it
 void WriteHistogram(const std::string& name, const std::string& title, const std::vector<int>& counts,

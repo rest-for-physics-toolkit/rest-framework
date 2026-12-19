@@ -53,7 +53,8 @@ class FEMDAQ {
     /// running. startDAQ calls it when the run ends, so the files can be closed after it.
     void stopDAQ();
     /// \brief Sends a command (a line not handled by CommandFetcher) to the active FEMs (or the TCM) and
-    /// waits for the reply; throws on an error or a timeout
+    /// waits for the reply. An error reply (e.g. an invalid command) is written in stdout and the log, the
+    /// commands go on; no reply in 10 s throws CommandTimeout (it stops a command file)
     virtual void SendCommand(const char* cmd) = 0;
     /// \brief `Pedestals` command (DCC only): pedestal acquisition and thresholds
     virtual void Pedestals(const std::vector<std::string>& flags) {
@@ -73,7 +74,8 @@ class FEMDAQ {
     bool HasRootFile() const { return runConfig.run && runConfig.run->HasOutputFileOpen(); }
 
     /// \brief Opens the output file of the current run and subrun (outputFileName of the TRestRun),
-    /// registers the event tree and writes the TRestRun and the TRestRawDAQMetadata
+    /// registers the event tree, saves the trees (empty, so a viewer finds them at once) and writes the
+    /// TRestRun and the TRestRawDAQMetadata
     void OpenRootFile();
     /// \brief Writes the metadata again and closes the output file, if open
     void CloseRootFile();

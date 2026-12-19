@@ -14,7 +14,9 @@ class TRestDetectorGainTable;
 ///
 /// The conditions are the pressures and temperatures of the configuration (by default those of the medium);
 /// the fields are the reduced field nodes (E/p) times each pressure. A table already in the medium file is
-/// skipped unless overwrite is set. With usePenning, the Penning transfer (penningRate) is enabled.
+/// skipped unless overwrite is set. With usePenning, the Penning transfer (penningRate) is enabled. Each
+/// avalanche is seeded from `seed`, the key of its table, its field node and its index (SeedGarfield; seed 0:
+/// a random one, set in the configuration); the seed used is kept in the `generator` of the table.
 ///
 /// \param medium Medium definition (a gas); its mediumFile receives the tables.
 /// \param simulation Configuration of the gain tables (the `gain` section of TRestDetectorTransportManager).

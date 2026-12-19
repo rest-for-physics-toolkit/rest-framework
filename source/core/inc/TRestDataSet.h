@@ -17,26 +17,11 @@ class TFile;
 class TRestCut;
 
 /// \class TRestDataSet
-/// \brief Selection of the analysis trees of several runs (or of several datasets, merged) in a single
-/// tree, with the description of each run (TRestRunInfo): every entry has the index of its run (`runIndex`),
-/// so the information of the runs is never lost or summarized. See the class documentation in
-/// TRestDataSet.cxx for the details of every parameter and of the dataset file.
+/// \brief Selection of the analysis trees of several runs (or of several datasets, merged) in a single tree,
+/// with the description of each run (TRestRunInfo): every entry has the index of its run (`runIndex`), so the
+/// information of the runs is never lost or summarized.
 ///
-/// Configuration keys (`inputFileName` opens an existing dataset instead of generating one):
-///
-/// \code{.yaml}
-/// dataSet:
-///   class: TRestDataSet
-///   filePattern: "R*_LINEAR.root"
-///   observables: ["trackLineAnalysis_*"]
-///   runConditions:
-///     mesh: "runInfo.meshVoltage > 300 V"
-///     dates: 'startTime > date("2022/04/28") && endTime < date("2022/11/25 13:20")'
-///   cuts: ["fiducial"]
-///   columns:
-///     energyPerVolt: "trackLineAnalysis_Energy / runInfo.meshVoltage"
-///   outputFileName: "D_[runStart]_[runEnd]_[runTag|Mixed].root"
-/// \endcode
+/// The details are described in the class documentation (TRestDataSet.cxx).
 ///
 /// \author Javier Galán <javier.galan.lacarra@cern.ch>
 /// \author JuanAn García <juanangp@unizar.es>
@@ -64,9 +49,10 @@ class TRestDataSet : public TRestMetadata {
     /// TRestEventProcessManager of the run files, instance -> configuration (without eventsToProcess,
     /// nThreads and verbose)
     std::vector<YAML::Node> fProcessings;
-    /// Input files of the last Generate
+    /// Input files of the last Generate (all those matching filePattern; the data frame reads only those
+    /// with runs selected)
     std::vector<std::string> fInputFiles;
-    /// Entries of the analysis trees of the input files (progress of Write)
+    /// Entries of the analysis trees of the input files read (progress of Write)
     long long fInputEntries = 0;
     /// Columns written by Write
     std::vector<std::string> fColumns;
@@ -96,13 +82,6 @@ class TRestDataSet : public TRestMetadata {
     std::unique_ptr<ROOT::RDataFrame> fFrame;  //!
     /// Data frame of the dataset: fFrame with the selection, cuts and columns
     ROOT::RDF::RNode fDataFrame = ROOT::RDataFrame(0);  //!
-
-    /// \brief The expression with the run parameters (identifiers that are paths of the TRestRunInfo of the
-    /// runs, e.g. runTag, runInfo.meshVoltage) replaced by columns defined in `frame` from runIndex (a
-    /// number in REST units if it is a number in all the runs, otherwise a std::string), and the dates
-    /// date("2022/04/28 00:00") by their Unix time. Identifiers that are columns of the frame are kept.
-    /// Throws if a parameter is not in all the runs.
-    std::string DefineRunParameters(ROOT::RDF::RNode& frame, const std::string& expression) const;
 
     /// \brief Warning with the parameters that differ between the processings of the runs (fProcessings),
     /// their values and runs
@@ -193,8 +172,18 @@ class TRestDataSet : public TRestMetadata {
     void Generate(const std::vector<TRestCut*>& cuts = {});
 
     /// \brief Adds a column to the data frame (also written), the expression can use observables and run
-    /// parameters (see DefineRunParameters), e.g. "trackLineAnalysis_Energy / runInfo.gain"
+    /// parameters (see ExpandExpression), e.g. "trackLineAnalysis_Energy / runInfo.gain"
     void Define(const std::string& name, const std::string& expression);
+
+    /// \brief The expression ready for RDataFrame Filter or Define on `frame` (a frame of this dataset, with
+    /// runIndex): the run parameters (identifiers that are paths of the TRestRunInfo of the runs, e.g.
+    /// runTag, runInfo.meshVoltage) replaced by columns defined in `frame` from runIndex (a number in REST
+    /// units if it is a number in all the runs, otherwise a std::string), the dates
+    /// date("2022/04/28 00:00") by their Unix time and the values with units (2 keV) by the number in REST
+    /// units. Identifiers that are columns of the frame are kept. Used for runConditions, the cuts and the
+    /// columns of the dataset, the cuts of the dataset processes and of TRestAnalysisPlot. Throws if a
+    /// parameter is not in all the runs.
+    std::string ExpandExpression(ROOT::RDF::RNode& frame, const std::string& expression) const;
 
     /// \brief Replaces the data frame by one derived from it with new columns, also written (e.g. columns
     /// defined with C++ functions by a TRestDataSetProcess)

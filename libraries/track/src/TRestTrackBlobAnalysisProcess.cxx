@@ -71,19 +71,6 @@ const bool kRegistered = []() {
         });
     return true;
 }();
-
-// Type of a set of hits: product of the coordinates any hit defines (the hit type for a track)
-int GetHitsType(const TRestHits& hits) {
-    bool defined[3] = {false, false, false};
-    for (size_t n = 0; n < hits.GetNumberOfHits(); n++) {
-        for (int a = 0; a < 3; a++) defined[a] |= TRestHitsData::IsDefined(hits.GetType(n), a);
-    }
-    int type = 1;
-    for (int a = 0; a < 3; a++) {
-        if (defined[a]) type *= TRestHitsData::kAxisTypes[a];
-    }
-    return type;
-}
 }  // namespace
 
 TRestTrackBlobAnalysisProcess::TRestTrackBlobAnalysisProcess() : TRestEventProcess() {
@@ -125,22 +112,13 @@ void TRestTrackBlobAnalysisProcess::InitProcess() {
         if (radius <= 0) throw std::runtime_error("TRestTrackBlobAnalysisProcess: the radii must be > 0");
     }
 
-    const std::map<std::string, int> hitTypes = {{"X", TRestHitsData::X},    {"Y", TRestHitsData::Y},
-                                                 {"Z", TRestHitsData::Z},    {"XY", TRestHitsData::XY},
-                                                 {"XZ", TRestHitsData::XZ},  {"YZ", TRestHitsData::YZ},
-                                                 {"XYZ", TRestHitsData::XYZ}};
     // The vectors do not change after this, so the registered references stay valid
     fBlobObs.clear();
     if (fProjections.empty()) fBlobObs.emplace_back();
     for (const auto& name : fProjections) {
-        auto it = hitTypes.find(name);
-        if (it == hitTypes.end()) {
-            throw std::runtime_error("TRestTrackBlobAnalysisProcess: unknown projection '" + name +
-                                     "' (X, Y, Z, XY, XZ, YZ or XYZ)");
-        }
         BlobObservables obs;
         obs.name = name;
-        obs.type = it->second;
+        obs.type = TRestHitsData::TypeFromName(name);  // normalised in LoadConfig
         fBlobObs.push_back(obs);
     }
 
@@ -182,7 +160,7 @@ void TRestTrackBlobAnalysisProcess::FillObservables(const TRestHits* hits, BlobO
     if (hit1 < 0) hit1 = 0;
     if (hit2 < 0) hit2 = nHits - 1;
 
-    const int type = GetHitsType(*hits);
+    const int type = hits->GetType();
     // Blob 1 closer to z = 0
     if (TRestHitsData::IsDefined(type, 2) && std::abs(hits->GetZ(hit2)) < std::abs(hits->GetZ(hit1)))
         std::swap(hit1, hit2);
@@ -230,7 +208,7 @@ bool TRestTrackBlobAnalysisProcess::ProcessEvent(const TRestEvent& input, TRestE
         // Most energetic track of the projection type (of any type without projections)
         int mainTrack = -1;
         for (int t = 0; t < event->GetNumberOfTracks(); t++) {
-            if (obs.type != 0 && GetHitsType(event->GetTrack(t).GetHits()) != obs.type) continue;
+            if (obs.type != 0 && event->GetTrack(t).GetHits().GetType() != obs.type) continue;
             if (mainTrack < 0 || event->GetTrackEnergy(t) > event->GetTrackEnergy(mainTrack)) mainTrack = t;
         }
         if (mainTrack < 0) {

@@ -20,33 +20,10 @@ class TRestDataSet;
 class TRestManager;
 
 /// \class TRestAnalysisPlot
-/// \brief Combined canvas of panels (text with run information and observable statistics) and plots
-/// (1D and 2D histograms of the analysis tree observables) of one or several files, with TRestCut.
+/// \brief Combined canvas of panels (text with run information and observable statistics) and plots (1D and
+/// 2D histograms of the analysis tree observables) of one or several files, with TRestCut.
 ///
-/// See the class documentation in TRestAnalysisPlot.cxx for all the keys of panels, plots and histograms
-/// and the {expressions} of the labels. Short example:
-///
-/// \code{.yaml}
-/// plots:
-///   class: TRestAnalysisPlot
-///   inputFileName: "R*_ANA.root"       # empty: the output of the pipeline of the manager
-///   cuts: ["fiducial"]
-///   previewPlot: false
-///   save: "Plots_{run.runTag}.pdf"
-///   outputFileName: "R[runNumber]_plots.root"
-///   paletteStyle: 57
-///   canvasSize: [1200, 600]
-///   canvasDivisions: [2, 1]
-///   canvasDivisionMargins: [0.01, 0.01]
-///   legendPosition: [0.7, 0.75, 0.88, 0.88]
-///   panels:
-///     - labels:
-///         - {text: "Rate: {entries/runLength|%.1f} per hour", position: [0.1, 0.8]}
-///   plots:
-///     - name: "Spectrum"
-///       xLabel: "Energy (ADC)"
-///       variables: [{name: "trackLineAnalysis_Energy", range: [0, 1e6], nBins: 200}]
-/// \endcode
+/// The details are described in the class documentation (TRestAnalysisPlot.cxx).
 ///
 /// \author Gloria Luzón
 /// \author Javier Galán <javier.galan@unizar.es>
@@ -120,12 +97,35 @@ class TRestAnalysisPlot : public TRestMetadata {
     void ReadPanels();
     void ReadPlots();
 
-    /// \brief Draws (and saves) the combined canvas with the frame. metadata: instance -> configuration
-    /// ({instance.key}), run: TRestRun ({run.key}), times of the runs (seconds; duration 0: from the first
-    /// and last timeSeconds) and the exposure of the simulations (seconds)
-    void DrawFrame(ROOT::RDF::RNode frame, const std::map<std::string, YAML::Node>& metadata,
+    /// \brief Draws (and saves) the combined canvas with the data frame of the dataset (its cuts can use run
+    /// parameters, TRestDataSet::ExpandExpression). metadata: instance -> configuration ({instance.key}),
+    /// run: TRestRun ({run.key}), times of the runs (seconds; duration 0: from the first and last
+    /// timeSeconds) and the exposure of the simulations (seconds)
+    void DrawFrame(const TRestDataSet& dataSet, const std::map<std::string, YAML::Node>& metadata,
                    const YAML::Node& run, double startTime, double endTime, double duration,
                    double exposureTime, const TRestManager* manager);
+
+    /// The results of DrawFrame (TRestAnalysisPlot.cxx)
+    struct Results;
+    /// \brief Books the results with the cuts, before the single loop over the data: the entries, the times
+    /// of the first and last events (without run duration), the statistics of the labels of the panels and
+    /// the histograms of the plots (a time axis without range: the run)
+    void BookResults(const TRestDataSet& dataSet, const TRestManager* manager, double startTime,
+                     double endTime, double duration, Results& results) const;
+    /// \brief The texts of the panels, their labels with the values of the results
+    void BuildPanels(Results& results, double duration);
+    /// \brief The histograms of the plots from the results: style, normalization, scale, stack and legend
+    void BuildPlots(Results& results);
+    /// \brief Draws the panels and then the plots in the pads of a canvas
+    void DrawCanvas(TCanvas* canvas);
+    /// \brief With previewPlot (not in batch mode): the canvas in a window scaled to the screen, until Enter
+    void Preview();
+    /// \brief Saves the images of the plots and of the canvas (`save`) and writes outputFileName
+    /// (WriteOutput), drawn in batch mode at canvasSize
+    void Save(const Results& results, const YAML::Node& run, const TRestManager* manager);
+    /// \brief Writes the canvas and the histograms in the output file: a data file or a file written by a
+    /// plot of this execution is updated, otherwise created with the metadata of the manager
+    void WriteOutput(TCanvas& canvas, const std::string& outputFileName, const TRestManager* manager);
 
    public:
     /// Input: a run file, a dataset or a pattern of them (e.g. R*_ANA.root). Empty: the output of the

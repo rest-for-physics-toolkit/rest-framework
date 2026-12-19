@@ -30,7 +30,9 @@ class TRestDetectorHitsDriftProcess : public TRestEventProcess {
     const TRestDetectorReadout* fReadout = nullptr;
     const TRestDetectorChargeResponse* fCharge = nullptr;
     std::shared_ptr<const TRestDetectorDriftResponse> fResponse;  //!
-    TRandom3 fRandom;                                             //!
+    /// Hits removed in the event: outside the drift volume or the grid of the response (or without a
+    /// distance to the readout)
+    int fNHitsOutside = 0;  //!
 
    public:
     /// Values accepted by fFluctuations
@@ -68,19 +70,16 @@ class TRestDetectorHitsDriftProcess : public TRestEventProcess {
     /// electronics, independent of the drift distance. 0: none
     TRestWithUnits fLongSpread = 0;
 
-    /// Seed of the random generator (0: random seed). Otherwise the generator is re-seeded at each event
-    /// with TRestEvent::EventSeed (seed, process name, event and subevent IDs): independent of the threads.
-    unsigned long fSeed = 0;
-
-    /// Written with the transport used, from the medium at its drift field (not inputs): longitudinal and
-    /// transversal diffusion (sqrt(cm)) and attachment (1/cm)
-    double fLongitudinalDiffusion = 0;
-    /// Transversal diffusion used (sqrt(cm)), written by InitProcess (not an input)
-    double fTransversalDiffusion = 0;
-    /// Attachment used (1/cm), written by InitProcess (not an input)
-    double fAttachment = 0;
-    /// Drift velocity used (mm/us), written by InitProcess (not an input): arrival time of each electron
-    double fDriftVelocity = 0;
+    /// Transport: given, the value used instead of the one of the medium; negative (default), the one of the
+    /// medium at its drift field. Written with the value used (without responseFile, which replaces them).
+    /// Longitudinal diffusion (sqrt(cm))
+    double fLongitudinalDiffusion = -1;
+    /// Transversal diffusion (sqrt(cm)); negative: the one of the medium
+    double fTransversalDiffusion = -1;
+    /// Attachment (1/cm); negative: the one of the medium
+    double fAttachment = -1;
+    /// Drift velocity (mm/us), arrival time of each electron; negative: the one of the medium
+    TRestWithUnits fDriftVelocity = -1;
 
     /// \brief Default constructor (no configuration).
     TRestDetectorHitsDriftProcess();
@@ -95,7 +94,7 @@ class TRestDetectorHitsDriftProcess : public TRestEventProcess {
     /// fano fluctuations) and either reads the drift response of responseFile or needs a drift velocity of
     /// the medium and writes the transport used to the metadata. Throws if one of them is missing, with
     /// responseFile and diffusion false, or with a negative spread or a spread without the gaussian
-    /// diffusion (responseFile or diffusion false).
+    /// diffusion (responseFile or diffusion false). Registers the observable NHitsOutside.
     void InitProcess() override;
     /// \brief Converts the hits into drifted electrons (see the class description).
     /// \return false if no electron survives.

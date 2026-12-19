@@ -9,6 +9,7 @@
 #include <TROOT.h>
 #include <TRandom3.h>
 #include <TRestGDMLParser.h>
+#include <TRestTools.h>
 
 #include <G4DecayPhysics.hh>
 #include <G4EmStandardPhysics.hh>
@@ -465,7 +466,7 @@ TRestGeant4OpticsResponse SimulateOpticalResponse(const TRestGeant4OpticsManager
 
     // The emission points from the geometry as REST reads it (TGeo, the paths of TRestGDMLReadout)
     gGeoManager = nullptr;
-    std::unique_ptr<TGeoManager> geoManager(TRestGDMLParser::Import(gdmlFile));
+    const TRestTools::GeometryPtr geoManager(TRestGDMLParser::Import(gdmlFile));
     if (!geoManager) throw std::runtime_error("restG4Optics: ROOT could not read the geometry " + gdmlFile);
     TGeoManager::SetVerboseLevel(0);
     std::string readoutPath;

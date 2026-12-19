@@ -1,3 +1,30 @@
+/// \class TRestDetectorSignalRecoveryProcess
+/// Recovers the signals of dead channels of a TRestDetectorSignalEvent from their adjacent channels,
+/// preserving the energy.
+///
+/// The adjacent channels come from the readout (TRestDetectorReadout::GetAdjacentChannels). For a group of
+/// k consecutive dead channels between the alive channels L and R, L and R keep half of their charge and
+/// the other half is shared among the dead channels with linear weights: the dead channel j (1 to k, from
+/// L) gets (k + 1 - j) / S · L / 2 + j / S · R / 2, S = k (k + 1) / 2, point by point in time. With one
+/// dead channel s_i = (s_{i-1} + s_{i+1}) / 2, with two s_i = (2 s_{i-1} + s_{i+2}) / 6 and
+/// s_{i+1} = (s_{i-1} + 2 s_{i+2}) / 6, as legacy. A neighbour without signal in the event has no charge;
+/// a group is not recovered if neither neighbour has a signal or a neighbour is not in the readout (the
+/// edge of a plane). A neighbour shared by two groups gives half of its charge to each one. The signals
+/// already present in the dead channels are replaced.
+///
+/// Parameters:
+/// - `deadChannels`: DAQ IDs of the dead channels (as in TRestDetectorHitsToSignalProcess; legacy
+///   `channelIds`).
+/// - `readout`: readout (TRestDetectorReadoutManager) that gives the adjacent channels; empty: the data
+///   readout.
+///
+/// No observables. A dead channel that is not in the readout is an error.
+///
+///    signalRecovery:
+///      class: "TRestDetectorSignalRecoveryProcess"
+///      deadChannels: [4490, 4489]
+///      readout: "IAXO_D1_Readout"
+
 #include "TRestDetectorSignalRecoveryProcess.h"
 
 #include <map>
@@ -9,17 +36,10 @@
 #include "TRestDetectorSignalEvent.h"
 #include "TRestManager.h"
 
-//---Example---
-// signalRecovery:
-//   class: "TRestDetectorSignalRecoveryProcess"
-//   name: "recoverChannels"
-//   channelIds: [4541, 4412, 4377]
-//   readout: ""
-
 static const bool TRestDetectorSignalRecoveryProcess_FieldsRegistered = []() {
     auto& reg = TRestMetadataFieldRegistry::Instance();
     using P = TRestDetectorSignalRecoveryProcess;
-    reg.RegisterField<P>("channelIds", &P::fChannelIds);
+    reg.RegisterField<P>("deadChannels", &P::fDeadChannels);
     reg.RegisterField<P>("readout", &P::fReadoutName);
     return true;
 }();
@@ -63,28 +83,23 @@ void TRestDetectorSignalRecoveryProcess::LoadConfig() {
 }
 
 void TRestDetectorSignalRecoveryProcess::InitProcess() {
-    auto* readouts = fManager ? dynamic_cast<TRestDetectorReadoutManager*>(
-                                    fManager->GetMetadataClass("TRestDetectorReadoutManager"))
-                              : nullptr;
-    if (!readouts) {
-        throw std::runtime_error("TRestDetectorSignalRecoveryProcess: no TRestDetectorReadoutManager found");
-    }
-    fReadout = readouts->SelectReadout(fReadoutName, "TRestDetectorSignalRecoveryProcess");
+    fReadout = TRestDetectorReadoutManager::FindReadout(fManager, fReadoutName,
+                                                        "TRestDetectorSignalRecoveryProcess");
     // The stored metadata keeps the readout used
     UpdateYAMLFromParams<TRestDetectorSignalRecoveryProcess>(fNode);
 
     // Groups of consecutive dead channels, from the first one (its previous channel is alive) to the last
-    const std::set<int> dead(fChannelIds.begin(), fChannelIds.end());
+    const std::set<int> dead(fDeadChannels.begin(), fDeadChannels.end());
     std::set<int> grouped;
     fGroups.clear();
-    for (const int id : fChannelIds) {
-        if (grouped.count(id)) continue;
+    for (const int id : fDeadChannels) {
         if (fReadout->GetPhysicalID(id) < 0) {
-            RESTWarning << "TRestDetectorSignalRecoveryProcess: channel " << id
-                        << " is not in the readout, not recovered" << RESTendl;
-            grouped.insert(id);
-            continue;
+            throw std::runtime_error("TRestDetectorSignalRecoveryProcess: dead channel " +
+                                     std::to_string(id) + " is not a channel of the readout");
         }
+    }
+    for (const int id : fDeadChannels) {
+        if (grouped.count(id)) continue;
 
         int first = id;
         for (size_t n = 0; n < dead.size(); n++) {

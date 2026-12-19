@@ -135,8 +135,8 @@ class TRestDAQMonitor {
     const std::vector<ReadoutView>& GetViews() const { return fViews; }
     /// \brief Rate graph (owned).
     const TGraph* GetRateGraph() const { return fRateGraph; }
-    /// \brief Pulse parameters (TRestRawSignalAnalysisProcess) used for the amplitudes.
-    const TRestRawSignalAnalysisProcess& GetPulseParameters() const { return *fPulseParameters; }
+    /// \brief Pulse parameters (of a TRestRawSignalAnalysisProcess) used for the amplitudes.
+    const TRestRawPulseParameters& GetPulseParameters() const { return fPulseParameters->fPulse; }
     /// \brief Whether all the signals of an event are drawn (parameter drawAllPulses).
     bool DrawsAllPulses() const { return fDrawAllPulses; }
 
@@ -145,8 +145,8 @@ class TRestDAQMonitor {
     static bool ParseRunSubrun(const std::string& fileName, int& run, int& subrun);
     /// \brief Next file of a run among the names of a directory: the next subrun of the run
     /// (`Run<run>_..._<subrun + 1>.root`) or, if there is none, the first subrun of the run `run + offset`
-    /// (`Run<run + offset>_..._000.root`). With offset 0 the next subrun is not looked for (the current run
-    /// from its first subrun).
+    /// (`Run<run + offset>_..._<subrun>.root` with the lowest subrun: 001 for restDAQ, 000 for files of older
+    /// versions). With offset 0 the next subrun is not looked for (the current run from its first subrun).
     static NextFile FindNextFile(const std::vector<std::string>& fileNames, int run, int subrun, int offset);
 
    private:

@@ -1,3 +1,45 @@
+/// \class TRestRun
+/// Run-level container for metadata and ROOT I/O orchestration.
+///
+/// `TRestRun` owns input/output ROOT files, event trees, event object bindings,
+/// and run descriptors used during processing and AOD persistence. The description of the run (numbers,
+/// tags, runInfo, times) is its base TRestRunInfo.
+///
+/// Configuration (a section inside the TRestManager of restManager), with the keys of TRestRunInfo plus
+/// the processing ones:
+///
+/// \code{.yaml}
+/// run:
+///   class: TRestRun
+///   name: restRun
+///   runNumber: 1              # "auto": a new run number ($REST_HOME/.rest/runNumber)
+///   subRunNumber: 0
+///   runType: Test
+///   runTag: SignalPeaks
+///   runDescription: SignalPeaks
+///   experimentName: Test
+///   runInfo: {meshVoltage: 300 V}
+///   inputFileName: SignalPeaks_input.root
+///   # [parameter] of the name of the input file, used for the run parameters not given
+///   inputFormat: "R[runNumber]_[runTag]_V[runInfo.meshVoltage].root"
+///   inheritInputRun: false    # true: the parameters not given are taken from the run of the input file
+///   mainDataPath: /data/rest  # prefix of relative output file names
+///   outputFileName: "R[runNumber]_[runTag].root"   # "/dev/null" (default): nothing written
+///   outputBasketSize: 1048576 # bytes per branch basket of the output event trees, 0: ROOT default
+///   # outputEvent is written by REST: the last saved event type; codeVersion, codeCommit and codeClean the
+///   # code that wrote the file (REST_Version)
+/// \endcode
+///
+/// The run parameters not given in the configuration are taken from the name of the input file
+/// (inputFormat), otherwise from the run of the input file if inheritInputRun is true; startTime, endTime,
+/// mergedSubRuns, exposureTime and runInfo always come from the input run unless the configuration gives
+/// them (the keys of the configuration replace those of runInfo). Input files that are not REST run files
+/// (e.g. DAQ files) are not opened: they are read by a process. A pattern with wildcards (`*`, `?`) is not
+/// opened either (used by TRestAnalysisPlot).
+///
+/// A REST run file contains the `AnalysisTree` (event info and observables), one tree per saved event
+/// type (named as the event class) and the `RESTMetadataStore` directory with the configurations.
+
 #include "TRestRun.h"
 
 #include <TBranchElement.h>
@@ -71,14 +113,8 @@ TRestRun::TRestRun(const std::string& fileName, const std::string& sectionName)
     LoadConfig();
 }
 
-TRestRun::~TRestRun() {
-    CloseFiles();
-
-    for (auto& pair : fInputEvents) {
-        delete pair.second;
-    }
-    // Output event objects are owned by TRestManager (or the caller), not TRestRun.
-}
+// The output event objects are owned by the processes (or the caller); the input events by the run
+TRestRun::~TRestRun() { CloseFiles(); }
 
 // ---------------------------------------------------------------------------
 namespace {
@@ -221,6 +257,8 @@ void TRestRun::OpenInputFile(const std::string& filename) {
     if (fInputFile || filename.empty()) return;
 
     fInputFileName = GetFullPath(filename);
+    fReadAllInputEvents = true;
+    fInputEventsToRead.clear();
 
     if (!isValidTRestRun(fInputFileName)) {
         throw std::runtime_error("TRestRun: " + filename +
@@ -293,15 +331,15 @@ void TRestRun::OpenInputFile(const std::string& filename) {
                     eventObj->TRestEvent::SetBranchAddresses(fAnalysisTree);
                 }
 
-                fInputEvents[className] = eventObj.release();
-                fEvent = fInputEvents[className];
+                fEvent = eventObj.get();
+                fInputEvents[className] = std::move(eventObj);
             }
         }
     }
 
     // The last saved event type by default, otherwise the last event tree
     const auto outputIt = fInputEvents.find(fOutputEvent);
-    if (outputIt != fInputEvents.end()) fEvent = outputIt->second;
+    if (outputIt != fInputEvents.end()) fEvent = outputIt->second.get();
 }
 
 void TRestRun::AddMetadata(TRestMetadata* metadata) {
@@ -311,8 +349,39 @@ void TRestRun::AddMetadata(TRestMetadata* metadata) {
     metadata->WriteMetadata(fOutputFile.get());
 }
 
-void TRestRun::AddHistoricMetadata() {
-    for (const auto& metadata : fMetadataStore.GetAll()) metadata->WriteMetadata(fOutputFile.get());
+void TRestRun::AddHistoricMetadata(const std::vector<TRestMetadata*>& current) {
+    // The history of the input file, copied: steps 1 to n - 1
+    int steps = 0;
+    if (fInputFile) {
+        for (const auto& step : TRestYAMLUtils::ReadMetadataHistory(fInputFile.get())) {
+            steps++;
+            for (const auto& entry : step) {
+                WriteMetadata(fOutputFile.get(), entry.first.as<std::string>(), entry.second,
+                              "history/" + std::to_string(steps));
+            }
+        }
+    }
+    // The configurations of this processing, as they will be written
+    std::map<std::string, std::string> currentConfigurations;
+    for (auto* metadata : current) {
+        if (!metadata) continue;
+        YAML::Node node = metadata->GetYAMLNode();
+        TRestMetadataFieldRegistry::Instance().ApplyFieldsToYAML(metadata, node);
+        currentConfigurations[metadata->GetName()] = YAML::Dump(TRestYAMLUtils::Detach(node));
+    }
+    // A replaced configuration that differs: step n of the history, as stored in the input file
+    if (fInputFile) {
+        for (const auto& entry : TRestYAMLUtils::ReadMetadataStore(fInputFile.get())) {
+            const std::string instance = entry.first.as<std::string>();
+            const auto found = currentConfigurations.find(instance);
+            if (found == currentConfigurations.end()) continue;
+            if (YAML::Dump(TRestYAMLUtils::Detach(entry.second)) == found->second) continue;
+            WriteMetadata(fOutputFile.get(), instance, entry.second, "history/" + std::to_string(steps + 1));
+        }
+    }
+    for (const auto& metadata : fMetadataStore.GetAll()) {
+        if (currentConfigurations.count(metadata->GetName()) == 0) metadata->WriteMetadata(fOutputFile.get());
+    }
 }
 
 YAML::Node TRestRun::GetMetadata(const std::string& instanceName) const {
@@ -331,7 +400,7 @@ TRestEvent* TRestRun::GetEvent(const std::string& treeName) {
         RESTError << "TRestRun: Tree '" << treeName << "' does not exist." << RESTendl;
         return nullptr;
     }
-    fEvent = it->second;
+    fEvent = it->second.get();
     return fEvent;
 }
 
@@ -341,22 +410,30 @@ void TRestRun::SetEvent(const std::string& treeName) {
         RESTError << "TRestRun: Tree '" << treeName << "' does not exist." << RESTendl;
         return;
     }
-    fEvent = it->second;
+    fEvent = it->second.get();
+}
+
+std::map<std::string, TRestEvent*> TRestRun::GetEventMap() const {
+    std::map<std::string, TRestEvent*> events;
+    for (const auto& [name, event] : fInputEvents) events[name] = event.get();
+    return events;
 }
 
 bool TRestRun::GetEntry(long long entry) {
     bool success = false;
+    bool treeRead = false;
     for (auto& [treeName, tree] : fInputEventTrees) {
-        if (tree) {
-            if (tree->GetEntry(entry) > 0) {
-                success = true;
-            }
+        // Only the trees the processes use (CORE-5): the others are not decompressed
+        if (!tree || !IsInputEventRead(treeName)) continue;
+        treeRead = true;
+        if (tree->GetEntry(entry) > 0) {
+            success = true;
         }
     }
     // The observables of the input file: copied to the output analysis tree, and read by the processes and
-    // macros (GetObservable). A file without event trees (only the analysis tree) is read entry by entry
-    // from the analysis tree alone
-    if (fInputEventTrees.empty()) {
+    // macros (GetObservable). A file without event trees to read (only the analysis tree, or no input event
+    // used) is read entry by entry from the analysis tree alone
+    if (!treeRead) {
         success = fAnalysisTree && fAnalysisTree->GetEntry(entry) > 0;
     } else if (success && fAnalysisTree) {
         fAnalysisTree->GetEntry(entry);
@@ -371,6 +448,21 @@ bool TRestRun::GetEntry(long long entry) {
 }
 
 bool TRestRun::GetNextEntry() { return GetEntry(++fEntry); }
+
+void TRestRun::SetInputEventsToRead(const std::set<std::string>& names) {
+    fReadAllInputEvents = false;
+    fInputEventsToRead = names;
+    for (const auto& [treeName, tree] : fInputEventTrees) {
+        if (!IsInputEventRead(treeName)) {
+            RESTDebug << "TRestRun: the input tree " << treeName << " is not read (no process uses it)"
+                      << RESTendl;
+        }
+    }
+}
+
+bool TRestRun::IsInputEventRead(const std::string& treeName) const {
+    return fReadAllInputEvents || fInputEventsToRead.count(treeName) > 0;
+}
 
 long long TRestRun::GetEntryWithID(int eventID, int subEventID, const std::string& tag) {
     if (!fAnalysisTree) return -1;
@@ -577,6 +669,18 @@ void TRestRun::Fill() {
     ++fEntriesSaved;
 }
 
+TTree* TRestRun::GetOutputEventTree(const std::string& className) const {
+    const auto it = fOutputEventTrees.find(className);
+    return it == fOutputEventTrees.end() ? nullptr : it->second;
+}
+
+void TRestRun::AutoSave() {
+    if (!fOutputFile) return;
+    fOutputFile->cd();
+    for (auto& [treeName, tree] : fOutputEventTrees) tree->AutoSave("SaveSelf");
+    if (fOutputAnalysisTree) fOutputAnalysisTree->AutoSave("SaveSelf");
+}
+
 void TRestRun::CloseFiles() {
     if (fOutputFile) {
         fOutputFile->cd();
@@ -591,17 +695,30 @@ void TRestRun::CloseFiles() {
         }
 
         fOutputFile->Close();
-        fOutputFile.reset();
-        fOutputEventTrees.clear();
-        fOutputAnalysisTree = nullptr;
-        fObservablePointers.clear();
     }
-    if (fInputFile) {
-        fInputFile->Close();
-        fInputFile.reset();
-        fInputEventTrees.clear();
-        fAnalysisTree = nullptr;
-    }
+    fOutputFile.reset();
+    fOutputEventTrees.clear();
+    fOutputEvents.clear();
+    fOutputAnalysisTree = nullptr;
+    fObservablePointers.clear();
+
+    if (fInputFile) fInputFile->Close();
+    ResetInput();
+}
+
+void TRestRun::ResetInput() {
+    // The events bound to the trees of the file, deleted after it (as the run is)
+    fInputFile.reset();
+    fInputEventTrees.clear();
+    fAnalysisTree = nullptr;
+    fInputEvents.clear();
+    fEvent = nullptr;
+    fInputEntries = 0;
+    fEntry = 0;
+    fInputFileNode = YAML::Node();
+    fMetadataStore.Clear();
+    fReadAllInputEvents = true;
+    fInputEventsToRead.clear();
 }
 
 // ---------------------------------------------------------------------------

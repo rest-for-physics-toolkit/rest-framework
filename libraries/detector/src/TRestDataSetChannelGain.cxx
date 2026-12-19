@@ -21,8 +21,9 @@
 ///
 ///     sum over events and groups g of (sum over the channels i of g of c_i a_i - K / G)^2
 ///
-/// with a_i the amplitudes, G the number of groups and K the mean total amplitude of the events (linear
-/// least squares, the normal equations solved by a Cholesky decomposition). The channels in
+/// with a_i the amplitudes, G the number of groups and K the mean total amplitude of the events in the
+/// channels of the readout (linear least squares, the normal equations solved by a Cholesky
+/// decomposition). The channels in
 /// `excludeChannels` (e.g. dead ones), not in the readout or with fewer than `minEntries` events keep the
 /// gain 1. The corrections are then scaled so that the mean corrected total amplitude is K, and the gain of
 /// each channel is the inverse of its correction (its amplitudes are proportional to it): a simulation
@@ -120,6 +121,7 @@ TRestDataSetChannelGain::TRestDataSetChannelGain(const std::string& instanceName
 
 void TRestDataSetChannelGain::LoadConfig() {
     UpdateParamsFromYAML<TRestDataSetChannelGain>(fNode);
+    CheckBaseConfig();
     const std::string context = "TRestDataSetChannelGain '" + fName + "'";
     if (fIdColumn.empty() || fAmplitudeColumn.empty())
         throw std::runtime_error(context + ": idColumn and amplitudeColumn are needed");
@@ -156,7 +158,8 @@ TRestDataSetChannelGain::Gains TRestDataSetChannelGain::FitGains(
         }
     }
 
-    // The events with signals in every group, the entries of each channel and the mean total amplitude
+    // The events with signals in every group, the entries of each channel and the mean total amplitude of
+    // the channels in the readout (the others are not in the group sums: they would bias the target)
     std::vector<size_t> used;
     std::map<int, int> entries;
     double total = 0;
@@ -168,7 +171,7 @@ TRestDataSetChannelGain::Gains TRestDataSetChannelGain::FitGains(
         used.push_back(e);
         for (size_t s = 0; s < ids[e].size(); s++) {
             entries[ids[e][s]]++;
-            total += amplitudes[e][s];
+            if (group[ids[e][s]] >= 0) total += amplitudes[e][s];
         }
     }
 
@@ -225,10 +228,11 @@ TRestDataSetChannelGain::Gains TRestDataSetChannelGain::FitGains(
     const TVectorD solution = cholesky.Solve(vector, ok);
     if (!ok) throw std::runtime_error("TRestDataSetChannelGain: the least squares fit failed");
 
-    // Scale of the fitted gains: the mean corrected total amplitude is the uncorrected one
+    // Scale of the fitted gains: the mean corrected total amplitude (in the readout) is the uncorrected one
     double fittedSum = 0, fixedSum = 0;
     for (const size_t e : used) {
         for (size_t s = 0; s < ids[e].size(); s++) {
+            if (group[ids[e][s]] < 0) continue;
             const auto it = index.find(ids[e][s]);
             if (it == index.end()) {
                 fixedSum += amplitudes[e][s];

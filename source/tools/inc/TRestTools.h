@@ -2,6 +2,7 @@
 #define TRESTTOOLS_H
 
 #include <functional>
+#include <memory>
 #include <mutex>
 #include <optional>
 #include <string>
@@ -21,7 +22,8 @@ namespace TRestTools {
 
 /// \brief Regular files of a directory whose name matches a pattern, e.g. "data/Run_*.root": `*` is the
 /// only wildcard (PatternToRegex), the match ignores case and only the directory of the pattern (the current
-/// one if it has none) is searched, not its subdirectories. Empty (with a warning) for an empty pattern.
+/// one if it has none) is searched, not its subdirectories. Sorted by name (the directory order depends on
+/// the file system). Empty (with a warning) for an empty pattern or a directory that cannot be read.
 std::vector<std::string> GetFilesMatchingPattern(const std::string& filePattern);
 /// \brief Local date and time of a Unix time, "YYYY-MM-DD HH:MM:SS"; empty if it cannot be converted
 std::string GetTimeStampFromUnixTime(const double tm);
@@ -72,8 +74,16 @@ std::string ReadGeometryHash(TDirectory* folder, const std::string& key = "Geome
 /// \brief Deletes a geometry (e.g. one of ReadGeometryCopy) with the same lock as ReadGeometry: ~TGeoManager
 /// sets gGeoManager and gGeoIdentity to nullptr, so they are restored afterwards unless the deleted geometry
 /// was the current one (gGeoIdentity is taken from the current geometry if it belonged to the deleted one).
-/// nullptr does nothing. Use it instead of `delete` (or a std::unique_ptr) for any TGeoManager.
+/// nullptr does nothing. Use it (or GeometryPtr) instead of `delete` (or a plain std::unique_ptr) for any
+/// TGeoManager.
 void DeleteGeometry(TGeoManager* geometry);
+/// \brief Deleter of a geometry with DeleteGeometry (GeometryPtr, or a std::shared_ptr of a geometry)
+struct GeometryDeleter {
+    void operator()(TGeoManager* geometry) const { DeleteGeometry(geometry); }
+};
+/// \brief A geometry owned by the caller (e.g. one of ReadGeometryCopy or TRestGDMLParser::Import), deleted
+/// with DeleteGeometry
+using GeometryPtr = std::unique_ptr<TGeoManager, GeometryDeleter>;
 /// \brief The lock of the geometries (recursive), held by ReadGeometry, ReadGeometryCopy and DeleteGeometry.
 /// Also to be held around the navigation of a geometry (FindNode, cd...): TGeo uses the navigator of
 /// gGeoManager (e.g. TGeoShapeAssembly::Contains), which must be the geometry navigated and is shared by the
@@ -93,7 +103,8 @@ std::string GetLocalFile(const std::string& location);
 /// $HOME/.rest without REST_HOME; created if it does not exist. Throws if neither is defined.
 std::string GetRESTUserDirectory();
 /// \brief Path of a file: `filename` itself if it exists, otherwise the first `<path>/<filename>` found in
-/// the paths or in their subdirectories (up to 5 levels deep); empty if it is not found
+/// the paths or in their subdirectories (up to 5 levels deep, not through links to directories): in the
+/// first path where it is, the shallowest, and the first by name at the same depth; empty if not found
 std::string SearchFileInPath(const std::vector<std::string>& paths, const std::string& filename);
 /// \brief (directory, file name) of a path, e.g. ("/data", "run.root") for "/data/run.root"
 std::pair<std::string, std::string> SeparatePathAndName(const std::string& fullname);

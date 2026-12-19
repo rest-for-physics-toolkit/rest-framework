@@ -29,7 +29,7 @@ class DetectorConstruction;
 ///     activeVolumes:
 ///       - name: "gas"          # regular expression of physical (or logical) volume names
 ///         chance: 1.0          # probability to store the hits of an event in the volume
-///         maxStep: 10 um       # Geant4 maximum step in the volume (0: no limit)
+///         maxStep: 10 um       # Geant4 maximum step of every charged particle in the volume (0: no limit)
 ///         sensitive: true      # an event is stored only with energy in a sensitive volume
 ///
 /// `chance` (0 to 1, default 1): restG4 draws, for each Geant4 event, whether the hits in the volume are
@@ -40,7 +40,9 @@ class TRestGeant4ActiveVolumeMetadata : public TRestMetadata {
    public:
     std::string fVolumeName;  ///< `name`: regular expression of physical (or logical) volume names
     double fChance = 1.0;     ///< `chance`: probability (0 to 1) to store the hits of an event in the volume
-    TRestWithUnits fMaxStep = 0.0;  ///< `maxStep`: Geant4 maximum step in the volume (mm, 0: no limit)
+    /// `maxStep`: Geant4 maximum step of every charged particle (electrons, muons, hadrons, alphas, ions) in
+    /// the volume (mm, 0: no limit)
+    TRestWithUnits fMaxStep = 0.0;
     /// If true, the volume is also sensitive (it triggers the event storage)
     bool fSensitive = false;
 
@@ -75,7 +77,7 @@ class TRestGeant4ActiveVolumeMetadata : public TRestMetadata {
 ///       nRequestedEntries: 0       # stop when this number of events is stored (0: no limit)
 ///       simulationMaxTimeSeconds: 0  # stop after this wall time (0: no limit)
 ///       seed: 17021981             # 0: a random one, written back
-///       subEventTimeDelay: 100 us  # a hit later than this starts a new sub-event
+///       subEventTimeDelay: 100 us  # decays of nuclei with a longer mean lifetime start a sub-event
 ///       fullChain: true            # full radioactive decay chain or a single decay
 ///       fullChainStopIsotopes: ["Pb210"]  # the chain stops at these isotopes
 ///       resetGlobalTime: true      # reset the global time after a long radioactive decay
@@ -86,7 +88,7 @@ class TRestGeant4ActiveVolumeMetadata : public TRestMetadata {
 ///       storeHadronicTargetInfo: false  # target nucleus of the hadronic processes in the hits
 ///       removeUnwantedTracks: false     # keep only the tracks with energy in the active volumes
 ///       removeUnwantedTracksKeepZeroEnergyTracks: false
-///       printProgress: false
+///       printProgress: false     # progress also with verbose silent or error
 ///       magneticField: [0, 0, 0]   # world magnetic field (T)
 ///       activeVolumes:             # TRestGeant4ActiveVolumeMetadata
 ///         - name: "gas"
@@ -136,9 +138,6 @@ class TRestGeant4ActiveVolumeMetadata : public TRestMetadata {
 /// \author JuanAn García <juanangp@unizar.es>
 class TRestGeant4Metadata : public TRestMetadata {
    public:
-    /// Defines if metadata is the result of a merge of other metadata
-    bool fIsMerge = false;
-
     /// Class used to store and retrieve geometry info
     TRestGeant4GeometryInfo fGeant4GeometryInfo;
 
@@ -191,11 +190,8 @@ class TRestGeant4Metadata : public TRestMetadata {
     /// k, in its energy range (N values); empty without biasing
     std::vector<int64_t> fBiasingStageParticles;
 
-    /// The maximum target step size, in mm, allowed in Geant4 for the target volume (Obsolete)
-    TRestWithUnits fMaxTargetStepSize = 0.0;  //!
-
-    /// A time gap, in us, determining if an energy hit should be considered (and stored) as an independent
-    /// event
+    /// Mean lifetime (PDG) of an unstable nucleus, in us, above which its decay starts a new sub-event (full
+    /// chain) or is not simulated (as legacy: the lifetime of the nucleus, not the time of the hits)
     TRestWithUnits fSubEventTimeDelay = 100.0;
 
     /// Defines if a radioactive isotope decay is simulated in full chain (true) or just a single decay
@@ -258,18 +254,20 @@ class TRestGeant4Metadata : public TRestMetadata {
     /// Option for removeUnwantedTracks to keep zero energy tracks such as neutron captures
     bool fRemoveUnwantedTracksKeepZeroEnergyTracks = false;
 
-    /// If set to true it will print out on screen every time 10k events are reached
+    /// `printProgress`: restG4 prints the progress every 2 s also at the verbose levels silent and error (it
+    /// prints it at the levels warning and above)
     bool fPrintProgress = false;  //!
 
     /// `registerEmptyTracks`: if false the tracks without hits in the stored volumes are removed from the
     /// stored events (restG4), to save space
     bool fRegisterEmptyTracks = true;
 
-    /// The world magnetic field (`magneticField`) in Tesla
+    /// The world magnetic field (`magneticField`) in Tesla: uniform, set by restG4 in every thread, none when
+    /// it is zero
     std::array<TRestWithUnits, 3> fMagneticField = {0.0, 0.0, 0.0};
 
-    /// Used for faster lookup (non-persisted)
-    std::set<std::string> fActiveVolumesSet = {};  //!
+    /// Index of each active volume in fActiveVolumes, for the lookups by name (non-persisted)
+    std::map<std::string, int> fActiveVolumeIndex = {};  //!
 
     // --- Constructors and Destructors ---
     /// \brief Metadata with the default values.
@@ -282,10 +280,9 @@ class TRestGeant4Metadata : public TRestMetadata {
     virtual ~TRestGeant4Metadata();
 
     // Copy constructor and assignment operator
-    /// \brief Plain copy of all the values (use Merge to add the event counts of combined simulations).
+    /// \brief Plain copy of all the values.
     TRestGeant4Metadata(const TRestGeant4Metadata& metadata);
-    /// \brief Plain assignment of all the values (use Merge to add the event counts of combined
-    /// simulations).
+    /// \brief Plain assignment of all the values.
     TRestGeant4Metadata& operator=(const TRestGeant4Metadata& metadata);
 
     /// Returns the class name used by REST metadata introspection
@@ -315,11 +312,6 @@ class TRestGeant4Metadata : public TRestMetadata {
     void SyncRuntimeMapsFromMetadata();
     /// \brief Copies the ID tables of the geometry and physics information to the stored ones.
     void SyncMetadataMapsFromRuntime();
-    /// \brief Merges another metadata object into this one for combined simulations: the values of `other`
-    /// are copied, but the number of events, of requested entries, the simulation wall time, the cry
-    /// showers and exposure and the counts of the biasing stages (if they have the same stages), which are
-    /// added.
-    void Merge(const TRestGeant4Metadata& other);
 
     // --- Immutable Getters for Internal Structures ---
     inline long GetSeed() const { return fSeed; }  ///< `seed`
@@ -357,7 +349,6 @@ class TRestGeant4Metadata : public TRestMetadata {
     inline bool IsIsotopeFullChainStop(const std::string& isotope) const {
         return fFullChainStopIsotopes.count(isotope) > 0;
     }
-    inline double GetMaxTargetStepSize() const { return fMaxTargetStepSize; }  ///< Obsolete (mm)
     inline double GetSubEventTimeDelay() const { return fSubEventTimeDelay; }  ///< `subEventTimeDelay` (us)
     inline bool GetSaveAllEvents() const { return fSaveAllEvents; }            ///< `saveAllEvents`
     inline bool PrintProgress() const { return fPrintProgress; }               ///< `printProgress`
@@ -457,12 +448,6 @@ class TRestGeant4Metadata : public TRestMetadata {
         }
     }
 
-    /// \brief True if the physical volume is sensitive
-    bool IsSensitiveVolume(const std::string& volumeName) {
-        return std::find(fSensitiveVolumes.begin(), fSensitiveVolumes.end(), volumeName) !=
-               fSensitiveVolumes.end();
-    }
-
     // --- Fast Lookup and Modernized Volume Properties ---
     /// \brief Number of active physical volumes
     inline unsigned int GetNumberOfActiveVolumes() const {
@@ -470,7 +455,7 @@ class TRestGeant4Metadata : public TRestMetadata {
     }
     /// \brief True if the physical volume is active (its hits are stored)
     inline bool IsActiveVolume(const std::string& volumeName) const {
-        return fActiveVolumesSet.count(volumeName) > 0;
+        return fActiveVolumeIndex.count(volumeName) > 0;
     }  //!
     /// \brief True if the tracks with hits in the volume are kept by removeUnwantedTracks
     inline bool IsKeepTracksVolume(const std::string& volumeName) const {
@@ -539,9 +524,7 @@ class TRestGeant4Metadata : public TRestMetadata {
     void SetComputingTime(double time);
 
     /// \brief Index of an active physical volume in the active volume list (-1 if not active)
-    int GetActiveVolumeID(const std::string& name);
-    /// \brief True if the volume is active (IsActiveVolume)
-    bool isVolumeStored(const std::string& volume) const;
+    int GetActiveVolumeID(const std::string& name) const;
     /// \brief Adds an active physical volume, or updates its chance and maximum step (mm)
     void SetActiveVolume(const std::string& name, double chance, double maxStep = 0.0);
 
@@ -579,7 +562,6 @@ class TRestGeant4Metadata : public TRestMetadata {
 
     friend class SteppingAction;
     friend class DetectorConstruction;
-    friend class TRestGeant4Hits;
 };
 
 #endif

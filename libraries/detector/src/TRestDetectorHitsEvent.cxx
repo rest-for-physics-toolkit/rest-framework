@@ -34,61 +34,32 @@ void TRestDetectorHitsEvent::Sort(std::function<bool(int, int)> compareCondition
     RebuildHitsView();
 }
 
-void TRestDetectorHitsEvent::Shuffle(int NLoop) {
-    const int n = static_cast<int>(GetNumberOfHits());
-    if (n < 2) return;
-    const auto order = TRestHitsUtils::BuildShuffleOrder(n, NLoop);
-    TRestHitsUtils::ApplyPermutation(order, 0, fHitsData.x, fHitsData.y, fHitsData.z, fHitsData.time,
-                                     fHitsData.energy, fHitsData.type, fParticleIDs);
-    RebuildHitsView();
+TRestHits* TRestDetectorHitsEvent::CopyHitsOfType(REST_HitType type, TRestHitsData& data, TRestHits& view) {
+    data.clear();
+    for (unsigned int i = 0; i < GetNumberOfHits(); i++) {
+        if (GetType(i) == type) {
+            data.x.push_back((float)GetX(i));
+            data.y.push_back((float)GetY(i));
+            data.z.push_back((float)GetZ(i));
+            data.time.push_back(GetTime(i));
+            data.energy.push_back((float)GetEnergy(i));
+            data.type.push_back((int)type);
+        }
+    }
+    view = TRestHits(&data, 0, (int)data.x.size());
+    return &view;
 }
 
 TRestHits* TRestDetectorHitsEvent::GetXZHits() {
-    fXZData.clear();
-    for (unsigned int i = 0; i < GetNumberOfHits(); i++) {
-        if (GetType(i) == REST_HitType::XZ) {
-            fXZData.x.push_back((float)GetX(i));
-            fXZData.y.push_back((float)GetY(i));
-            fXZData.z.push_back((float)GetZ(i));
-            fXZData.time.push_back(GetTime(i));
-            fXZData.energy.push_back((float)GetEnergy(i));
-            fXZData.type.push_back((int)REST_HitType::XZ);
-        }
-    }
-    fXZHitsView = TRestHits(&fXZData, 0, (int)fXZData.x.size());
-    return &fXZHitsView;
+    return CopyHitsOfType(REST_HitType::XZ, fXZData, fXZHitsView);
 }
 
 TRestHits* TRestDetectorHitsEvent::GetYZHits() {
-    fYZData.clear();
-    for (unsigned int i = 0; i < GetNumberOfHits(); i++) {
-        if (GetType(i) == REST_HitType::YZ) {
-            fYZData.x.push_back((float)GetX(i));
-            fYZData.y.push_back((float)GetY(i));
-            fYZData.z.push_back((float)GetZ(i));
-            fYZData.time.push_back(GetTime(i));
-            fYZData.energy.push_back((float)GetEnergy(i));
-            fYZData.type.push_back((int)REST_HitType::YZ);
-        }
-    }
-    fYZHitsView = TRestHits(&fYZData, 0, (int)fYZData.x.size());
-    return &fYZHitsView;
+    return CopyHitsOfType(REST_HitType::YZ, fYZData, fYZHitsView);
 }
 
 TRestHits* TRestDetectorHitsEvent::GetXYZHits() {
-    fXYZData.clear();
-    for (unsigned int i = 0; i < GetNumberOfHits(); i++) {
-        if (GetType(i) == REST_HitType::XYZ) {
-            fXYZData.x.push_back((float)GetX(i));
-            fXYZData.y.push_back((float)GetY(i));
-            fXYZData.z.push_back((float)GetZ(i));
-            fXYZData.time.push_back(GetTime(i));
-            fXYZData.energy.push_back((float)GetEnergy(i));
-            fXYZData.type.push_back((int)REST_HitType::XYZ);
-        }
-    }
-    fXYZHitsView = TRestHits(&fXYZData, 0, (int)fXYZData.x.size());
-    return &fXYZHitsView;
+    return CopyHitsOfType(REST_HitType::XYZ, fXYZData, fXYZHitsView);
 }
 
 void TRestDetectorHitsEvent::PrintDetectorHitsEvent(int nHits) const {

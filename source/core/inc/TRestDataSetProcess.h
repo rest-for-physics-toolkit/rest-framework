@@ -17,47 +17,8 @@ class TRestManager;
 /// \brief Process of a TRestDataSetProcessManager: computes its parameters from a reference dataset (e.g.
 /// the calibration line from the peaks of a calibration) and adds columns to the dataset processed with them.
 ///
-/// A process works in two steps, called by the manager for each dataset:
-/// 1. ObtainParameters: the parameters (results, registered fields) are read from the reference if it was
-///    processed by this process, otherwise computed on it (ComputeParameters, implemented by each process:
-///    peak fits in TRestDataSetCalibration and TRestDataSetGainMap, PDFs in TRestDataSetLogOdds). The
-///    reference is only read, its columns are not changed.
-/// 2. Apply: the columns computed with the parameters are added to the dataset processed (e.g. the
-///    calibrated energy of a background with the parameters of a calibration).
-///
-/// Parameters common to all the dataset processes:
-/// * referenceFileName: dataset where the parameters are computed, used as it is (the previous processes
-///   of the pipeline are not applied to it). Empty: the dataset processed, with the columns of the
-///   previous processes. A pattern (* and ?) must match a single dataset, unless referenceSelection is
-///   given. `restManager --r <process>=<file>` sets it.
-/// * referenceSelection: how a dataset is chosen among those matching referenceFileName: "closest" in time
-///   to the dataset processed (the smallest gap between their start and end times, 0 if they overlap;
-///   then the closest middle times), e.g. the calibration taken nearest to a background. Empty (default):
-///   a single match.
-/// * cuts: names of the TRestCut (defined in the manager) applied to the reference.
-///
-/// If the reference has in its metadata a process with the same name and class (a dataset processed by
-/// it), its stored configuration, with its results, is used and nothing is computed.
-///
-/// Results:
-/// * referenceUsed: the dataset used as reference (chosen by referenceSelection).
-/// * parametersFileName: the dataset where the parameters were computed. The same as referenceUsed unless
-///   they were read from it: then the one where they were originally computed (stored with them), e.g. a
-///   background B with a calibration A as reference, A processed with the parameters computed on C:
-///   referenceUsed is A and parametersFileName is C.
-///
-/// The objects of a process (spectra, fits, PDFs) are in the folder RESTDataSetStore/<class>/<name> of the
-/// dataset (e.g. RESTDataSetStore/TRestDataSetCalibration/calib), its configuration with the results in
-/// RESTMetadataStore as any metadata.
-///
-/// \code{.yaml}
-/// calib:
-///   class: TRestDataSetCalibration   # a derived class, with its own keys
-///   referenceFileName: "Dataset_Calibration_*.root"
-///   referenceSelection: closest
-///   cuts: ["energy"]
-///   # referenceUsed and parametersFileName are results, written by REST
-/// \endcode
+/// The parameters (YAML keys), the observables and an example are described in the class documentation
+/// (TRestDataSetProcess.cxx).
 ///
 /// \author JuanAn García <juanangp@unizar.es>
 class TRestDataSetProcess : public TRestMetadata {
@@ -103,11 +64,26 @@ class TRestDataSetProcess : public TRestMetadata {
     }
 
     /// \brief Expression (conditions joined by &&) of the TRestCut of the manager given to ObtainParameters,
-    /// by name; empty without cuts. Throws if a cut is not in the manager.
-    std::string GetCutExpression(const std::vector<std::string>& cutNames) const;
+    /// by name, ready for Filter or Define on `frame`, a frame of `dataSet`: run parameters, dates and units
+    /// as in the cuts of TRestDataSet (TRestDataSet::ExpandExpression, which defines their columns in
+    /// `frame`). Empty without cuts. Throws if a cut is not in the manager.
+    std::string GetCutExpression(const TRestDataSet& dataSet, ROOT::RDF::RNode& frame,
+                                 const std::vector<std::string>& cutNames) const;
 
     /// Manager given to ObtainParameters (its TRestCut), nullptr before
     const TRestManager* fManager = nullptr;  //!
+
+    /// \brief Checks the fields of this base class (referenceSelection); called by the LoadConfig of each
+    /// derived class after reading its fields
+    void CheckBaseConfig();
+    /// \brief Checks `folds` and `foldColumn` of a process with folds (TRestDataSetTMVA,
+    /// TRestDataSetSignalSelection): throws std::runtime_error with folds < 1, or folds > 1 without
+    /// foldColumn
+    static void CheckFolds(const std::string& context, int folds, const std::string& foldColumn);
+    /// \brief Expression of the fold of an entry: foldColumn modulo folds, non-negative also for a negative
+    /// value of the column (0 to folds - 1); "0" with one fold. One expression for all the processes with
+    /// folds, so that they agree on the fold of each entry
+    static std::string GetFoldExpression(int folds, const std::string& foldColumn);
 
     /// \brief Loads a stored configuration of this process (with its results)
     void LoadStoredConfig(const YAML::Node& config);

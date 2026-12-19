@@ -8,6 +8,7 @@
 #include <atomic>
 #include <cerrno>
 #include <iostream>
+#include <stdexcept>
 #include <string>
 
 /// \file FEMSocket.h
@@ -15,6 +16,13 @@
 
 /// UDP port of the FEMs (and the TCM)
 constexpr unsigned short remote_dst_port = 1122;
+
+/// \brief A FEM (or the TCM, the DCC) did not reply to a command in time: it stops a command file and the
+/// data taking (an error reply of the FEM is only written, see FEMDAQ::SendCommand)
+class CommandTimeout : public std::runtime_error {
+   public:
+    using std::runtime_error::runtime_error;
+};
 
 /// \class FEMSocket
 /// \brief UDP socket to a FEM: 8 MB receive buffer (if the kernel allows it) and a receive timeout of 1 s.
@@ -42,8 +50,12 @@ class FEMSocket {
     /// \brief Sends a command (a datagram) to the target; throws if it cannot be sent
     void Send(const char* cmd) const;
 
-    /// \brief Waits for a datagram up to timeoutSeconds (each recvfrom waits at most the 1 s of
-    /// SO_RCVTIMEO). Returns its length in bytes, or -1 if `abort` becomes true while waiting. Throws on a
-    /// socket error or the timeout.
+    /// \brief Waits for a datagram of the target up to timeoutSeconds (each recvfrom waits at most the 1 s of
+    /// SO_RCVTIMEO); datagrams from other addresses are ignored. Returns its length in bytes, or -1 if
+    /// `abort` becomes true while waiting. Throws on a socket error, CommandTimeout on the timeout.
     int Receive(void* buffer, size_t size, int timeoutSeconds, const std::atomic<bool>* abort = nullptr);
+    /// \brief Discards the datagrams already received (without waiting): before a command, a late reply of
+    /// a previous one (after its timeout) or data left by an aborted request would be read as its reply
+    /// \return the number of datagrams discarded
+    int Drain();
 };

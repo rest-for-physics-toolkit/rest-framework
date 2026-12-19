@@ -1,27 +1,19 @@
-//////////////////////////////////////////////////////////////////////////
-///
-///
-/// This class opens input file with TRestRun and shows the plot of each event
-/// The plot is shown through TRestEventViewer interface on the right. On the left
-/// there is a control bar to switch the events. Plot options can also be given.
-///
 /// \class TRestBrowser
+/// Event browser of REST files: a ROOT TBrowser with a control panel (entry, event ID and subID, event
+/// type, plot option, open file, exit) on the left, the event viewer (TRestEventViewer or a derived viewer)
+/// on the right, and a selection box with previous/next buttons at the bottom.
 ///
-///--------------------------------------------------------------------------
-///
-/// RESTsoft - Software for Rare Event Searches with TPCs
+/// The file is opened with a TRestRun; the selected event type is the last saved event of the file
+/// (TRestRun::GetOutputEvent). The selection is an expression of the analysis tree observables
+/// (TTreeFormula) used to jump to the previous/next entry passing it. Opened, e.g., with the macro
+/// REST_ViewEvents.
 ///
 /// History of developments:
 ///
-/// 2014-june: First concept. As part of conceptualization of previous REST
-///            code (REST v2)
-///            Igor G. Irastorza
+/// 2014-june: First concept. As part of conceptualization of previous REST code (REST v2), Igor G.
+/// Irastorza.
 ///
-/// 2017-Aug:  Major change: added for multi-thread capability
-///            Kaixiang Ni
-///
-/// <hr>
-//////////////////////////////////////////////////////////////////////////
+/// 2017-Aug: Major change: added for multi-thread capability, Kaixiang Ni.
 
 #include "TRestBrowser.h"
 
@@ -33,15 +25,12 @@
 
 #include <stdexcept>
 
-using namespace std;
-using namespace TRestTools;
-
 TRestBrowser::TRestBrowser() {
     if ((TDirectory*)gDirectory != nullptr && gDirectory->GetFile() != nullptr) {
         Initialize();
         SetViewer("TRestEventViewer");
         OpenFile(gDirectory->GetFile()->GetName());
-        cout << "Loaded File : " << fInputFileName << endl;
+        std::cout << "Loaded File : " << fInputFileName << std::endl;
     } else {
         // Plain ROOT browser: the control panels are added by OpenFile (Initialize) when a file is opened
         fBrowser = new TBrowser("Browser", nullptr, "REST Browser");
@@ -49,7 +38,7 @@ TRestBrowser::TRestBrowser() {
     }
 }
 
-TRestBrowser::TRestBrowser(const string& viewerName, double geomScale) {
+TRestBrowser::TRestBrowser(const std::string& viewerName, double geomScale) {
     Initialize("I");
     SetViewer(viewerName, geomScale);
 }
@@ -76,7 +65,7 @@ TRestBrowser::~TRestBrowser() {
     fRestRun = nullptr;
 }
 
-void TRestBrowser::Initialize(const string& opt) {
+void TRestBrowser::Initialize(const std::string& opt) {
     pureAnalysis = kFALSE;
 
     // A plain ROOT browser already created (default constructor without file) gets the control panels
@@ -117,7 +106,7 @@ void TRestBrowser::Initialize(const string& opt) {
 
 void TRestBrowser::SetViewer(TRestEventViewer* eV, double geomScale) {
     if (fEventViewer != nullptr) {
-        cout << "Event viewer has already been set!" << endl;
+        std::cout << "Event viewer has already been set!" << std::endl;
         // The given viewer is owned by the browser: deleted if it is not the current one
         if (eV != fEventViewer) delete eV;
         return;
@@ -132,7 +121,7 @@ void TRestBrowser::SetViewer(TRestEventViewer* eV, double geomScale) {
 }
 
 void TRestBrowser::SetViewer(const std::string& viewerName, double geomScale) {
-    if (CountString((string)viewerName, "Viewer") > 0) {
+    if (TRestTools::CountString((std::string)viewerName, "Viewer") > 0) {
         TClass* cl = TClass::GetClass(viewerName.c_str());
         if (!cl) {
             throw std::runtime_error("TRestBrowser::SetViewer: the class '" + viewerName +
@@ -276,10 +265,8 @@ void TRestBrowser::SetBottomPanelButtons() {
     frmBot->MapWindow();
 }
 
-void TRestBrowser::InitFromConfigFile() { cout << __PRETTY_FUNCTION__ << endl; }
-
 bool TRestBrowser::LoadEventEntry(int n) {
-    if (fRestRun->fInputFile == nullptr || fRestRun->fInputFile->IsZombie()) {
+    if (!fRestRun->IsOpen()) {
         RESTWarning << "TRestBrowser::LoadEventEntry. No File..." << RESTendl;
         return kFALSE;
     }
@@ -288,7 +275,7 @@ bool TRestBrowser::LoadEventEntry(int n) {
         return kFALSE;
     }
 
-    if (fRestRun->fAnalysisTree != nullptr && n < fRestRun->fAnalysisTree->GetEntries() && n >= 0) {
+    if (fRestRun->GetAnalysisTree() != nullptr && n < fRestRun->GetAnalysisTree()->GetEntries() && n >= 0) {
         fRestRun->GetEntry(n);
         TRestEvent* ev = fRestRun->GetEvent();
         if (!ev) {
@@ -314,7 +301,7 @@ bool TRestBrowser::LoadEventEntry(int n) {
         inputEvent->SetRestRun(fRestRun);
         fEventViewer->AddEvent(inputEvent);
         fEventViewer->Plot(fPlotOptionTextBox->GetText());
-        cout << endl;
+        std::cout << std::endl;
     }
 
     fCanDefault->cd();
@@ -322,17 +309,17 @@ bool TRestBrowser::LoadEventEntry(int n) {
 }
 
 bool TRestBrowser::LoadEventId(int eventID, int subEventID) {
-    if (fRestRun->fInputFile == nullptr || fRestRun->fInputFile->IsZombie()) {
+    if (!fRestRun->IsOpen()) {
         RESTWarning << "TRestBrowser::LoadEventEntry. No File..." << RESTendl;
         return kFALSE;
     }
     if (pureAnalysis) {
-        cout << "" << endl;
+        std::cout << "" << std::endl;
         RESTWarning << "TRestBrowser::LoadEventEntry. This is a pure analysis file..." << RESTendl;
         return kFALSE;
     }
 
-    if (fRestRun->fAnalysisTree != nullptr && fRestRun->GetEntries() > 0) {
+    if (fRestRun->GetAnalysisTree() != nullptr && fRestRun->GetEntries() > 0) {
         auto entry = fRestRun->GetEntryWithID(eventID, subEventID);
         if (entry < 0) {
             RESTWarning << "Event ID : " << eventID << " with sub ID : " << subEventID << " not found!"
@@ -358,7 +345,7 @@ bool TRestBrowser::LoadEventId(int eventID, int subEventID) {
         inputEvent->SetRestRun(fRestRun);
         fEventViewer->AddEvent(inputEvent);
         fEventViewer->Plot(fPlotOptionTextBox->GetText());
-        cout << endl;
+        std::cout << std::endl;
     }
 
     fCanDefault->cd();
@@ -393,7 +380,7 @@ bool TRestBrowser::OpenFile(const std::string& filename) {
             return false;
         }
         fInputFileName = filename;
-        fRestRun->fInputFile->cd();
+        fRestRun->GetInputFile()->cd();
 
         TGeoManager* geometry = gGeoManager;
 
@@ -441,15 +428,15 @@ void TRestBrowser::SetEvent(const std::string& eventType) {
             fEventTypeComboBox->Select(entry->EntryId(), false);
         }
     }
-    if (fRestRun != nullptr && fRestRun->fInputFile != nullptr && !pureAnalysis) LoadEventEntry(fEventRow);
+    if (fRestRun != nullptr && fRestRun->IsOpen() && !pureAnalysis) LoadEventEntry(fEventRow);
 }
 
 void TRestBrowser::NextPlotOptionAction() {
-    string text = fPlotOptionTextBox->GetText();
+    std::string text = fPlotOptionTextBox->GetText();
     if (text.empty()) {
         text = "0";
-    } else if (isANumber(text)) {
-        text = std::to_string(StringToInteger(text) + 1);
+    } else if (TRestTools::isANumber(text)) {
+        text = std::to_string(TRestTools::StringToInteger(text) + 1);
     }
 
     fPlotOptionTextBox->SetText(text.c_str());
@@ -457,11 +444,11 @@ void TRestBrowser::NextPlotOptionAction() {
 }
 
 void TRestBrowser::PreviousPlotOptionAction() {
-    string text = fPlotOptionTextBox->GetText();
+    std::string text = fPlotOptionTextBox->GetText();
     if (text.empty()) {
         text = "0";
-    } else if (isANumber(text)) {
-        text = std::to_string(StringToInteger(text) - 1);
+    } else if (TRestTools::isANumber(text)) {
+        text = std::to_string(TRestTools::StringToInteger(text) - 1);
     }
 
     fPlotOptionTextBox->SetText(text.c_str());
@@ -489,7 +476,7 @@ void TRestBrowser::RowValueChangedAction(long val) {
 }
 
 void TRestBrowser::EventTypeChangedAction(int id) {
-    string eventType = fEventTypeComboBox->GetSelectedEntry()->GetTitle();
+    std::string eventType = fEventTypeComboBox->GetSelectedEntry()->GetTitle();
 
     if (!eventType.empty()) {
         fRestRun->SetEvent(eventType);
@@ -545,14 +532,14 @@ void TRestBrowser::SelectEvent(int step) {
         LoadEventEntry(fEventRow);
         return;
     }
-    TTree* tree = fRestRun->fAnalysisTree;
+    TTree* tree = fRestRun->GetAnalysisTree();
     if (tree == nullptr) {
         RESTWarning << "TRestBrowser: no analysis tree for the selection" << RESTendl;
         return;
     }
     TTreeFormula formula("Selection", sel.c_str(), tree);
     if (formula.GetNdim() <= 0) {
-        cout << "invalid selection!" << endl;
+        std::cout << "invalid selection!" << std::endl;
         return;
     }
     const long long row = FindSelectedEntry(tree, formula, fEventRow + step, step);
@@ -576,7 +563,7 @@ void TRestBrowser::LoadFileAction() {
     if (fi.fFilename == nullptr) return;
     const std::string dir = fi.fFilename;
 
-    cout << "Opening " << dir << endl;
+    std::cout << "Opening " << dir << std::endl;
 
     OpenFile(dir);
 }

@@ -15,21 +15,28 @@
 #include <regex>
 #include <stdexcept>
 
+#include "TRestLogManager.h"
 #include "TRestTools.h"
 
 namespace {
 
-/// \brief Node with `${ENV:VAR}` replaced by the environment variable VAR (empty if it is not defined)
+/// \brief Node with `${ENV:VAR}` replaced by the environment variable VAR (empty, with a warning naming it,
+/// if it is not defined)
 YAML::Node ResolveEnvVars(const YAML::Node& node) {
     if (node.IsScalar()) {
         std::string str = node.as<std::string>();
-        std::regex re(R"(\$\{ENV:([^}]+)\})");
+        static const std::regex re(R"(\$\{ENV:([^}]+)\})");
         std::smatch match;
         std::string::const_iterator searchStart(str.cbegin());
 
         while (std::regex_search(searchStart, str.cend(), match, re)) {
             std::string varName = match[1].str();
             const char* envValue = std::getenv(varName.c_str());
+            if (!envValue) {
+                RESTWarning << "${ENV:" << varName << "}: the environment variable " << varName
+                            << " is not defined, replaced by an empty text in \"" << node.Scalar() << "\""
+                            << RESTendl;
+            }
             std::string replacement = envValue ? envValue : "";
             // match.position is relative to searchStart; the value is not searched again
             const size_t position = (searchStart - str.cbegin()) + match.position(0);
@@ -77,7 +84,7 @@ YAML::Node ResolveParameters(const YAML::Node& node) {
     if (node.IsScalar()) {
         std::string str = node.as<std::string>();
         const std::string original = str;
-        const std::regex re(R"(\$\{PARAM:([^}]+)\})");
+        static const std::regex re(R"(\$\{PARAM:([^}]+)\})");
         std::smatch match;
         bool replaced = false;
         int substitutions = 0;
@@ -115,17 +122,14 @@ YAML::Node ResolveYamlRefs(const YAML::Node& root, const YAML::Node& node) {
         std::smatch match;
         int substitutions = 0;
 
-        std::regex yamlRe(R"(\$\{([^}]+)\})");
+        static const std::regex yamlRe(R"(\$\{([^}]+)\})");
         while (std::regex_search(str, match, yamlRe)) {
             CheckSubstitutions(substitutions, original);
             std::string keyPath = match[1].str();
 
-            YAML::Node refNode = YAML::Clone(root);
-            for (auto key : TRestTools::Split(keyPath, '.')) {
-                if (!refNode[key]) throw std::runtime_error("key not found: " + keyPath);
-                refNode = refNode[key];
-            }
-
+            // Read through const nodes: the root is not modified, nor copied for each reference
+            const YAML::Node refNode = TRestYAMLUtils::GetNodeAtPath(root, keyPath);
+            if (!refNode) throw std::runtime_error("key not found: " + keyPath);
             if (!refNode.IsScalar())
                 throw std::runtime_error("Cannot substitute non-scalar node: " + keyPath);
 
@@ -477,7 +481,8 @@ std::pair<std::string, YAML::Node> TRestYAMLUtils::GetMetadataClass(const YAML::
         if (cName == className) return std::make_pair(key, value);
     }
 
-    return {};
+    // Undefined, not a default node (a defined null): `!section.second` is true when there is none
+    return {"", YAML::Node(YAML::NodeType::Undefined)};
 }
 
 YAML::Node TRestYAMLUtils::GetNodeAtPath(const YAML::Node& node, const std::string& path) {
@@ -557,6 +562,32 @@ YAML::Node TRestYAMLUtils::ReadMetadataStore(TFile* file) {
         }
     }
     return store;
+}
+
+YAML::Node TRestYAMLUtils::ReadMetadataHistory(TFile* file) {
+    YAML::Node history(YAML::NodeType::Sequence);
+    if (!file || file->IsZombie()) return history;
+    TDirectory* directory = file->GetDirectory("RESTMetadataStore/history");
+    if (!directory) return history;
+    for (int step = 1;; step++) {
+        TDirectory* stepDirectory = directory->GetDirectory(std::to_string(step).c_str());
+        if (!stepDirectory) break;
+        YAML::Node sections(YAML::NodeType::Map);
+        for (const auto* key : *stepDirectory->GetListOfKeys()) {
+            const std::string instance = key->GetName();
+            std::unique_ptr<TObjString> text(stepDirectory->Get<TObjString>(instance.c_str()));
+            if (!text) continue;
+            try {
+                sections[instance] = YAML::Load(text->GetString().Data());
+            } catch (const std::exception& error) {
+                throw std::runtime_error("TRestYAMLUtils::ReadMetadataHistory: cannot read '" + instance +
+                                         "' of the step " + std::to_string(step) + " of " + file->GetName() +
+                                         ": " + error.what());
+            }
+        }
+        history.push_back(sections);
+    }
+    return history;
 }
 
 YAML::Node TRestYAMLUtils::ReadMetadataStore(const std::string& fileName) {

@@ -3,6 +3,7 @@
 
 #include <set>
 #include <string>
+#include <vector>
 
 #include "TRestEventProcess.h"
 class TRestGeant4Event;
@@ -39,15 +40,22 @@ class TRestGeant4QuenchingInfo : public TRestMetadata {
 /// hits.
 ///
 /// Models, per volume:
-/// - `lindhard`: the hit energy is multiplied by the Lindhard factor of the hadronic target nucleus of the
-///   hit (A, Z), for the hits with a target (A > 0). It needs the simulation with
-///   storeHadronicTargetInfo: true; otherwise InitProcess throws (a configuration error).
+/// - `lindhard`: nuclear recoils. The hits of a nucleus track (PDG 10LZZZAAAI, alphas included) or of a
+///   proton are multiplied by the Lindhard factor of the track: the one of its initial kinetic energy, with
+///   its own A and Z (A = Z = 1 for a proton), the same for all its hits. The other particles (electrons,
+///   gammas, neutrons...) are not quenched. A stopped-recoil approximation: the energy the recoil gives to
+///   explicit secondaries (delta electrons) is not quenched, a recoil leaving the volume keeps the factor
+///   of its full energy, and an energy deposited by Geant4 at the hadronic step without a recoil track is
+///   not quenched.
 /// - `birks`: Birks law, factor 1 / (1 + kB dE/dx) with dE/dx the hit energy over the step length (the
 ///   distance to the previous hit of the track in the same volume, birksFallbackStepLength for the first
 ///   one). Not applied to gamma, opticalphoton, geantino, chargedgeantino and neutrinos.
 ///
 /// Only the volumes given are quenched, each one with its model (required): those of `volume` and, with
-/// `model`, all the other volumes of the geometry; the rest keep their energy.
+/// `model`, all the other volumes of the geometry; the rest keep their energy. The expressions are resolved
+/// to volume IDs at InitProcess as in TRestGeant4AnalysisProcess, also the volumes inside an assembly
+/// (Geant4 name av_<n>_impr_<n>_<logical>_pv_<n>) whose logical volume matches; a later entry overrides an
+/// earlier one. A `volume` expression that matches no volume of the geometry throws at InitProcess.
 ///
 ///     quenching:
 ///       class: "TRestGeant4QuenchingProcess"
@@ -65,9 +73,10 @@ class TRestGeant4QuenchingInfo : public TRestMetadata {
 ///
 /// Observables: sensitiveVolumeEnergyBefore and sensitiveVolumeEnergyAfter (keV, energy in the sensitive
 /// volumes before and after the quenching) and sensitiveQuenched (1 if they differ by more than 0.01 keV,
-/// 0 otherwise). It throws at initialization if the run has no TRestGeant4Metadata or if a volume uses the
-/// lindhard model and the simulation has no storeHadronicTargetInfo; a volume entry without model is a
-/// configuration error; an expression without matching volume is reported as an error and skipped.
+/// 0 otherwise). It throws at initialization if the run has no TRestGeant4Metadata or if the simulation
+/// was made with storeTracks: false (the event energies are recomputed from the hits); a volume entry
+/// without model is a configuration error; an expression without matching volume is reported as an error
+/// and skipped.
 ///
 /// \author Luis Obis <luis.antonio.obis@gmail.com>
 /// \author JuanAn García <juanangp@unizar.es>
@@ -88,12 +97,24 @@ class TRestGeant4QuenchingProcess : public TRestEventProcess {
     QuenchingObservables fObs;
 
    public:
+    /// The quenching of a volume ID: its model and Birks parameters
+    struct VolumeQuenching {
+        enum Model { kNone, kLindhard, kBirks };
+        Model model = kNone;
+        double birksConstant = 0;            ///< mm/keV
+        double birksFallbackStepLength = 0;  ///< mm
+    };
+
+   private:
+    /// The quenching of each volume ID (indexed by the ID), resolved from the expressions (InitProcess)
+    std::vector<VolumeQuenching> fVolumeQuenching;  //!
+    /// The volume IDs of the sensitive volumes of the metadata (InitProcess)
+    std::set<int> fSensitiveVolumeIDs;  //!
+
+   public:
     std::vector<TRestGeant4QuenchingInfo> fUserVolumes;  ///< `volume`: the volume entries
 
-    std::set<std::string> fVolumes;  ///< The volume names resolved from the expressions (InitProcess)
-    std::map<std::string, std::string> fVolumeModels;     ///< Model of each resolved volume
-    std::map<std::string, double> fVolumeBirksConstants;  ///< Birks constant of each resolved volume
-    std::map<std::string, double> fVolumeBirksFallbackStepLengths;  ///< Fallback step of each volume
+    std::set<std::string> fVolumes;  ///< The names of the volumes quenched (InitProcess)
 
     /// `birksConstant`: default Birks constant of the volumes
     TRestWithUnits fBirksConstant = 0.000126;  // mm/keV, equivalent to 0.126 mm/MeV
@@ -107,10 +128,13 @@ class TRestGeant4QuenchingProcess : public TRestEventProcess {
     /// are recomputed in any case)
     bool fApplyToHitEnergies = true;
 
-    TRestGeant4Metadata* fGeant4Metadata = nullptr;  ///< The simulation metadata of the run (InitProcess)
+    /// The simulation metadata: that of the run (InitProcess) or, without one, the one given
+    TRestGeant4Metadata* fGeant4Metadata = nullptr;
 
-    /// \brief The volume names resolved from the expressions
+    /// \brief The names of the volumes quenched
     std::set<std::string> GetVolumes() const { return fVolumes; }
+    /// \brief The quenching of a volume ID (model kNone if the volume is not quenched)
+    const VolumeQuenching& GetVolumeQuenching(int volumeID) const;
 
     /// \brief Process without configuration.
     TRestGeant4QuenchingProcess();
@@ -123,8 +147,8 @@ class TRestGeant4QuenchingProcess : public TRestEventProcess {
     /// `applyToHitEnergies`; the volume entries without Birks parameters take the process ones.
     virtual void LoadConfig() override;
     /// \brief Gets the TRestGeant4Metadata of the run, registers the observables and resolves the volume
-    /// expressions with its geometry (model and Birks parameters of each volume). Throws without metadata,
-    /// or if a volume uses lindhard and the simulation has no storeHadronicTargetInfo.
+    /// expressions with its geometry (model and Birks parameters of each volume). Throws without metadata
+    /// or if the simulation has no tracks (storeTracks: false).
     void InitProcess() override;
     /// \brief Copies the input event to the output, quenches the energy of its hits in the selected
     /// volumes and recomputes the event energies.

@@ -32,11 +32,12 @@ the sections are free, their `class` identifies them):
 
 - a `TRestRun`: run number, tags, `outputFileName` (e.g. `"data/Run_[runTag].root"`), `mainDataPath`...
 - a `TRestGeant4Metadata`: the geometry (`gdmlFilename`, `geometryPath`), `nEvents`, `seed`, the `generator`
-  (sources, energy and angular distributions, `cry`...), the `activeVolumes` (`sensitive`, `maxStep`, `chance`:
-  probability to store the hits of the volume in an event), `activateAllVolumes` (all the volumes active),
-  `killVolumes`, `energyRangeStored`, `saveAllEvents`, `storeTracks`, `registerEmptyTracks` (false: the tracks
-  without hits in the stored volumes are not stored), `subEventTimeDelay`, `fullChain`, `biasingVolumes` (see
-  Volume biasing)...
+  (sources, energy and angular distributions, `cry`...), the `activeVolumes` (`sensitive`, `maxStep`: maximum
+  step of every charged particle in the volume, `chance`: probability to store the hits of the volume in an
+  event), `activateAllVolumes` (all the volumes active), `killVolumes`, `energyRangeStored`, `saveAllEvents`,
+  `storeTracks`, `registerEmptyTracks` (false: the tracks without hits in the stored volumes are not stored),
+  `subEventTimeDelay`, `fullChain`, `biasingVolumes` (see Volume biasing), `magneticField` (uniform field
+  of the world in T, in every thread; none when it is zero)...
 - a `TRestGeant4PhysicsLists`: the Geant4 physics lists (`physicsList`, only the ones supported by restG4, an
   unknown name is an error) and the production cuts.
 - only with the generator `type: "cry"`, a `TRestGeant4CRY`: the options of CRY (see Cosmic-ray showers with
@@ -105,13 +106,12 @@ significantly increase simulation speed.
 
 By default `restG4` is executed in serial mode (one single thread) and is equivalent to the `-t 0` option.
 
-Simulation results are determined by the random seed and the number of threads, so using different number of
-threads with the same seed will produce different results. Using the same seed and same number of threads
-produces the same results.
-
-The multithreading implementation of `restG4` is new and although it looks to be working properly it may have
-some bugs. If you find one of such bugs, please post an issue [here](https://github.com/rest-for-physics/restG4/issues)
-with the `multithreading` label.
+With threads, the results are determined by the random seed only: the primaries of each event are drawn from
+the seed and the event ID (also the CRY showers), Geant4 (MixMax engine, seeded with the whole seed) seeds
+each event from the seed, and the events are written in event ID order. The same seed gives the same output
+with any number of threads (`-t 1`, `-t 8`...); the serial mode (`-t 0`) gives the same primaries but another
+Geant4 tracking (Geant4 does not re-seed each event there). Jobs with different seeds, consecutive ones
+included, draw independent numbers.
 
 We encourage our users to use the multithreading feature especially when performing exploratory simulations.
 
@@ -149,12 +149,14 @@ additional conditions to end the simulation early.
   the larger the `-e` parameter.
 - `restG4 simulation.yaml --time 1h20m30s` will signal the simulation to stop after 1 hour 20 minutes and 30
   seconds have elapsed since the start. You can specify any value using this format such as `1h15m`, `30s`, etc.
-- Sending the interrupt signal (typically via `CTRL+C`) will signal the simulation to stop, and it will attempt to
-  save the results into disk before closing the process.
+- Sending the interrupt signal (typically via `CTRL+C`) will signal the simulation to stop at the start of the next
+  event, and it will attempt to save the results into disk before closing the process. A second `CTRL+C` ends
+  the process at once: the file keeps the events of its last periodic save (every 5 minutes), without metadata.
 
 The same limits can be given in the configuration (`nRequestedEntries`, `simulationMaxTimeSeconds` of the
 `TRestGeant4Metadata`). With the `cry` generator and `maxExposureTime` the simulation also ends when CRY has
-simulated that time.
+simulated that time. Without `nEvents` (0, and no `-n`) one of these conditions is required, otherwise restG4
+stops with an error before simulating. The values of `-t`, `-s` and `--runNumber` must be integers in range.
 
 The output trees are saved in the file every 5 minutes: if the job dies (a crash, `kill -9`, the time limit of
 a batch system), ROOT recovers the file when it is opened and its trees keep the events written up to the last

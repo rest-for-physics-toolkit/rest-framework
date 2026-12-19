@@ -73,7 +73,6 @@ file(COPY ${CMAKE_CURRENT_SOURCE_DIR}/examples
 
 install(DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}/examples/
         DESTINATION examples/restG4)
-install(DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}/mac DESTINATION macros)
 install(TARGETS RestG4 DESTINATION lib)
 install(FILES ${RESTG4_HEADERS} DESTINATION include)
 

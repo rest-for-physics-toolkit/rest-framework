@@ -10,7 +10,6 @@
 #include <G4ParticleTable.hh>
 #include <G4RunManager.hh>
 #include <G4SystemOfUnits.hh>
-#include <G4Threading.hh>
 #include <chrono>
 #include <sstream>
 
@@ -117,12 +116,14 @@ void PrimaryGeneratorAction::GeneratePrimaries(G4Event* event) {
     }
 
     if (!fGenerator) {
-        const auto seed = static_cast<unsigned int>(metadata->GetSeed() + G4Threading::G4GetThreadId() + 1);
+        const auto seed = static_cast<unsigned int>(metadata->GetSeed());
         fGenerator = make_unique<Geant4PrimaryGenerator>(metadata->GetGeant4PrimaryGeneratorInfo(), seed);
     }
 
     vector<TRestGeant4ParticleState> particles;
     try {
+        // The primaries of an event from the seed and its ID, whatever the thread
+        fGenerator->SeedEvent(event->GetEventID());
         particles = fGenerator->Generate();
     } catch (const exception& error) {
         G4Exception("PrimaryGeneratorAction::GeneratePrimaries", "REST_G4_GENERATOR", FatalException,

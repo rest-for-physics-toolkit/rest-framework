@@ -1,6 +1,33 @@
+/// \class TRestMetadata
+/// Abstract base class for metadata and configuration objects.
+///
+/// Instances are configured from YAML nodes or files and define a common
+/// lifecycle interface (`LoadConfig`, `Initialize`, `PrintMetadata`).
+///
+/// Every derived class registers its configurable members once (usually in a static initializer of its
+/// .cxx) with TRestMetadataFieldRegistry::RegisterField, and itself in MetadataClassRegistry so it can
+/// be created from the `class` key of a YAML section:
+///
+/// \code
+/// static bool registered = [] {
+///     auto& reg = TRestMetadataFieldRegistry::Instance();
+///     reg.RegisterField<TRestCut>("conditions", &TRestCut::fConditions);
+///     MetadataClassRegistry::Instance().Register("TRestCut", ...creator...);
+///     return true;
+/// }();
+/// \endcode
+///
+/// Only registered keys may appear in the configuration: besides them, every section accepts `class`,
+/// `name` and `verbose` (`silent`, `error`, `warning`, `info`, `debug`), and any other key throws
+/// (CheckConfig). The configuration (with the values actually used) is stored in the output ROOT file
+/// as a YAML string in the `RESTMetadataStore` directory (WriteMetadata), and read back with
+/// ReadMetadata / TRestMetadataStore.
+
 #include "TRestMetadata.h"
 
 #include <TObjString.h>
+
+#include <stdexcept>
 
 #include "TRestTools.h"
 #include "TRestYAMLUtils.h"
@@ -21,9 +48,11 @@ TRestMetadata::TRestMetadata(const std::string& fileName, const std::string& sec
     // Its own parameters, without replacing those of the main configuration
     YAML::Node cfg = TRestYAMLUtils::ResolveRefs(raw, {}, false);
     fNode = cfg[sectionName];
-    if (fNode) {
-        fName = TRestYAMLUtils::ReadParamOrDefault<std::string>(fNode, "name", sectionName);
+    // A missing section would give a metadata with no configuration and no name
+    if (!fNode) {
+        throw std::runtime_error("TRestMetadata: section '" + sectionName + "' not found in " + fileName);
     }
+    fName = TRestYAMLUtils::ReadParamOrDefault<std::string>(fNode, "name", sectionName);
     ReadVerbose();
 }
 
@@ -53,8 +82,8 @@ void TRestMetadata::WriteMetadata(TFile* file) {
     TRestMetadata::WriteMetadata(file, fName, fNode);
 }
 
-void TRestMetadata::WriteMetadata(TFile* file, const std::string& instanceName,
-                                  const YAML::Node& configNode) {
+void TRestMetadata::WriteMetadata(TFile* file, const std::string& instanceName, const YAML::Node& configNode,
+                                  const std::string& subdirectory) {
     if (!file || file->IsZombie()) {
         throw std::runtime_error("TRestMetadata::WriteMetadata: the ROOT file is not valid (null or zombie)");
     }
@@ -71,6 +100,15 @@ void TRestMetadata::WriteMetadata(TFile* file, const std::string& instanceName,
         if (!metadataDir) {
             throw std::runtime_error("TRestMetadata::WriteMetadata: cannot create RESTMetadataStore");
         }
+    }
+    if (!subdirectory.empty()) {
+        TDirectory* directory = metadataDir->GetDirectory(subdirectory.c_str());
+        if (!directory) directory = metadataDir->mkdir(subdirectory.c_str(), "", true);
+        if (!directory) {
+            throw std::runtime_error("TRestMetadata::WriteMetadata: cannot create RESTMetadataStore/" +
+                                     subdirectory);
+        }
+        metadataDir = directory;
     }
 
     metadataDir->cd();

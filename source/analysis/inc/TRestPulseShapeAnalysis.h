@@ -28,7 +28,8 @@ class TF1;
 namespace TRestPulseShapeAnalysis {
 
 /// Options of CalculateBaselineAndSigma ("": mean and standard deviation, robust: median and IQR, outliers:
-/// excluding the outliers), for TRestTools::NormalizeOption
+/// median and standard deviation of the central 50 %, about 0.38 sigma for gaussian noise, as legacy), for
+/// TRestTools::NormalizeOption
 inline const std::vector<std::string> kBaselineOptions = {"", "robust", "outliers"};
 
 /// Options of GetMax, for TRestTools::NormalizeOption
@@ -89,7 +90,9 @@ std::vector<float> CalculateBaselineAndSigmaIQR(const std::vector<T>& signal, in
                                                 double& baseLine, double& baseLineSigma);
 
 /// \brief Baseline as the median and sigma as the standard deviation of the values of the bins [startBin,
-/// endBin) between the first and third quartiles, and the signal with the baseline subtracted
+/// endBin) between the first and third quartiles, and the signal with the baseline subtracted. Not rescaled
+/// (as legacy): about 0.38 times the sigma of gaussian noise, so thresholds in sigmas are about 2.6 times
+/// tighter than with the other options
 template <typename T>
 std::vector<float> CalculateBaselineAndSigmaExcludeOutliers(const std::vector<T>& signal, int startBin,
                                                             int endBin, double& baseLine,
@@ -202,13 +205,17 @@ template <typename T>
 TGraph GetGraph(const std::vector<T>& signal, const std::string& title = "");
 
 /// \brief Fills `noise` (its size kept) with gaussian noise of sigma `amplitude`, from `random` (gRandom if
-/// nullptr)
+/// nullptr). As the other noise functions, for an integer T (e.g. short, ADC samples) each value is rounded
+/// to the nearest integer (not truncated toward zero, which narrows the noise) and clamped to the range of T.
+/// To add several noises to the same samples, generate them as double and round their sum once
+/// (TRestRawSignalAddNoiseProcess): each rounding adds a variance of 1/12.
 template <typename T>
 void GetWhiteNoise(std::vector<T>& noise, double amplitude, TRandom* random = nullptr);
 
 /// \brief Fills `noise` (its size kept) with a sine of `period` bins (not necessarily an integer) and `phase`
 /// whose amplitude is modulated by a slower random sine (period 4 to 8 times longer), at most maxAmplitude
-/// (random numbers from `random`, gRandom if nullptr); zeros if period or maxAmplitude are not positive
+/// (random numbers from `random`, gRandom if nullptr); zeros if period or maxAmplitude are not positive.
+/// Rounded for an integer T (GetWhiteNoise).
 template <typename T>
 void GetSinNoise(std::vector<T>& noise, double maxAmplitude, double period, double phase = 0,
                  TRandom* random = nullptr);
@@ -217,7 +224,8 @@ void GetSinNoise(std::vector<T>& noise, double maxAmplitude, double period, doub
 /// `random`, gRandom if nullptr) convolved with `response` (e.g. BuildResponse) and scaled to an rms of
 /// `amplitude`, the noise of an electronics whose shaper filters it (correlated over the length of the
 /// response). The white noise starts a response length before the first sample, so all the samples have the
-/// same rms. Zeros if amplitude is not positive or the response is empty or null.
+/// same rms. Zeros if amplitude is not positive or the response is empty or null. Rounded for an integer T
+/// (GetWhiteNoise).
 template <typename T>
 void GetShapedNoise(std::vector<T>& noise, double amplitude, const std::vector<double>& response,
                     TRandom* random = nullptr);
@@ -233,8 +241,8 @@ std::array<std::pair<double, double>, 3> GetTripleMax(TGraph& signal);
 std::pair<double, double> GetMin(TGraph& signal);
 /// \brief (time, amplitude) of the maximum with an option of kMaxOptions: onlyMax (GetMaxAmplitude,
 /// also for an unknown option), tripleMax (GetTripleMaxIntegral), tripleMaxAverage (GetTripleMaxAverage),
-/// gaussFit (GetMaxGauss), landauFit (GetMaxLandau) or agetFit (GetMaxAget); (-1, -1) for an empty graph or
-/// a failed agetFit
+/// gaussFit (GetMaxGauss), landauFit (GetMaxLandau) or agetFit (GetMaxAget); (-1, -1) for an empty graph
+/// (a failed fit gives the maximum point)
 std::pair<double, double> GetMax(TGraph& signal, std::string option);
 /// \brief (time, value) of the maximum point; (-1, -1) for an empty graph
 std::pair<double, double> GetMaxAmplitude(TGraph& signal);
@@ -248,12 +256,13 @@ std::pair<double, double> GetTripleMaxIntegral(TGraph& signal);
 /// each side), with initial values from the pulse: (mean, amplitude); the maximum point if the top has less
 /// than 4 points or the fit fails, (-1, -1) for an empty graph
 std::pair<double, double> GetMaxGauss(TGraph& signal);
-/// \brief Landau fit of the top of the pulse (as GetMaxGauss): (most probable value, constant); the maximum
-/// point if the top has less than 4 points or the fit fails, (-1, -1) for an empty graph
+/// \brief Landau fit of the top of the pulse (as GetMaxGauss): (time, value) of the maximum of the fitted
+/// function (not its location parameter and constant); the maximum point if the top has less than 4 points
+/// or the fit fails, (-1, -1) for an empty graph
 std::pair<double, double> GetMaxLandau(TGraph& signal);
-/// \brief AGET response fit (FitAget, with sine, baseline fixed to 0) to the points in [0.75, 1.35] times
-/// the time of the maximum point: (time of the maximum, amplitude); (-1, -1) for an empty graph or a failed
-/// fit
+/// \brief AGET response fit (FitAget, with sine, baseline fixed to 0) to the points around the maximum over
+/// 20 % of it and one more on each side: (time of the maximum, amplitude); the maximum point if the window
+/// has less than 4 points or the fit fails, (-1, -1) for an empty graph
 std::pair<double, double> GetMaxAget(TGraph& signal);
 
 /// \brief Fits the AGET response to all the points of the graph (to fit a different range or to exclude

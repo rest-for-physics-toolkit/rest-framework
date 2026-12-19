@@ -133,19 +133,6 @@ void GetNodeSizes(const TRestTrackEvent& event, int t, double& size, double& max
         maxNodeSize = std::max(maxNodeSize, nodeSize);
     }
 }
-
-// Type of a set of hits: product of the coordinates any hit defines (the hit type for a track)
-int GetHitsType(const TRestHits& hits) {
-    bool defined[3] = {false, false, false};
-    for (size_t n = 0; n < hits.GetNumberOfHits(); n++) {
-        for (int a = 0; a < 3; a++) defined[a] |= TRestHitsData::IsDefined(hits.GetType(n), a);
-    }
-    int type = 1;
-    for (int a = 0; a < 3; a++) {
-        if (defined[a]) type *= TRestHitsData::kAxisTypes[a];
-    }
-    return type;
-}
 }  // namespace
 
 void TRestTrackAnalysisProcess::TracksObservables::clear() {
@@ -239,21 +226,11 @@ void TRestTrackAnalysisProcess::RegisterCoordinateObservables(const std::string&
 void TRestTrackAnalysisProcess::InitProcess() {
     // Projections and their pairs; the vectors do not change after this, so the registered references
     // stay valid
-    const std::map<std::string, int> hitTypes = {{"X", TRestHitsData::X},    {"Y", TRestHitsData::Y},
-                                                 {"Z", TRestHitsData::Z},    {"XY", TRestHitsData::XY},
-                                                 {"XZ", TRestHitsData::XZ},  {"YZ", TRestHitsData::YZ},
-                                                 {"XYZ", TRestHitsData::XYZ}};
     fProjectionObs.clear();
     for (const auto& name : fProjections) {
-        auto it = hitTypes.find(name);
-        if (it == hitTypes.end()) {
-            RESTError << "TRestTrackAnalysisProcess: unknown projection '" << name
-                      << "' (X, Y, Z, XY, XZ, YZ or XYZ)" << RESTendl;
-            continue;
-        }
         ProjectionObservables projection;
         projection.name = name;
-        projection.type = it->second;
+        projection.type = TRestHitsData::TypeFromName(name);  // normalised in LoadConfig
         fProjectionObs.push_back(projection);
     }
 
@@ -349,7 +326,7 @@ TRestTrackAnalysisProcess::TrackObservables TRestTrackAnalysisProcess::GetHitsOb
     obs.nHits = nHits;
     if (nHits == 0) return obs;
 
-    obs.type = GetHitsType(hits);
+    obs.type = hits.GetType();
 
     const auto mean = hits.GetMeanPosition();
     const double means[3] = {mean.X(), mean.Y(), mean.Z()};
@@ -410,7 +387,7 @@ bool TRestTrackAnalysisProcess::ProcessEvent(const TRestEvent& input, TRestEvent
         for (const auto& projection : fProjectionObs) {
             int nTracks = 0;
             for (int t = 0; t < fNTracks; t++)
-                nTracks += GetHitsType(event->GetTrack(t).GetHits()) == projection.type;
+                nTracks += event->GetTrack(t).GetHits().GetType() == projection.type;
             if (outOfRange(nTracks)) return false;
         }
     }

@@ -12,8 +12,8 @@ links it. Its contents are free functions grouped in namespaces, plus the loggin
   ReplaceIdentifiers...), files (GetFilesMatchingPattern, SearchFileInPath, DownloadFile, GetRESTUserDirectory,
   GetRunNumberAuto, stored in `<GetRESTUserDirectory()>/runNumber`), REST/ROOT files (isRootFile,
   isValidTRestRun, isDataSet, CopyDirectory), times (GetCurrentTime, StringToTimeStamp, ToTimeStringLong) and
-  geometries stored in the files (WriteGeometry, ReadGeometry, ReadGeometryCopy, DeleteGeometry, geometry
-  hashes).
+  geometries stored in the files (WriteGeometry, ReadGeometry, ReadGeometryCopy, DeleteGeometry and
+  `GeometryPtr`, the owner of a geometry deleted with it, geometry hashes).
 - `TRestConstants` (TRestConstants.h): mathematical and physical constants (NaN, c, e, k_B, hBar, unit
   conversions to natural units...).
 
@@ -23,7 +23,8 @@ links it. Its contents are free functions grouped in namespaces, plus the loggin
   section taken from another file, its own keys overriding it; LoadConfigFile) and its references resolved
   (`${ENV:VAR}`, `${PARAM:name}`, `${a.b}`), the `parameters` section and its `--set` overrides, access to
   the parameters of a node (GetParam, GetList, ReadParamOrDefault), editing YAML files in place
-  (SetValuesInFile) and reading the metadata stored in a REST file (ReadMetadataStore).
+  (SetValuesInFile) and reading the metadata stored in a REST file (ReadMetadataStore) and the history of
+  its processing (ReadMetadataHistory).
 - `REST_Units` and `TRestWithUnits` (TRestSystemOfUnits.h): the system of units (keV, us, mm, kg, V, T, bar,
   rad, MHz), parsing of values with units ("300 V", "1 kV/cm") and formatting with SI prefixes. A configuration
   field declared as `TRestWithUnits` accepts units in the YAML.
@@ -31,6 +32,8 @@ links it. Its contents are free functions grouped in namespaces, plus the loggin
   (PDG encodings, as stored in the events), nuclei (Z, A) and the matching of a particle to a name of a
   configuration (`ion`: any nucleus). Used by TRestGeant4PhysicsInfo for the particles not in a simulation
   and by the scintillation profiles of the detector media.
+- `TRestStatistics` (TRestStatistics.h): the median (the mean of the two middle values for an even number),
+  quantiles with linear interpolation and linear interpolation in a table, shared by the processes.
 - `REST_Version` (TRestVersion.h): the version of the code (the `VERSION` of the project), the commit of the
   build and whether it had uncommitted changes, obtained at each build by `cmake/RestVersion.cmake`
   (`REST_GIT_COMMIT` for a build without git); stored in the run and dataset files and printed by the

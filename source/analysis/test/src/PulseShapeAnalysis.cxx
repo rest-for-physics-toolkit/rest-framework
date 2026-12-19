@@ -4,6 +4,7 @@
 
 #include <TF1.h>
 #include <TGraph.h>
+#include <TMath.h>
 #include <TRandom.h>
 #include <gtest/gtest.h>
 
@@ -258,6 +259,19 @@ TEST(PulseShapeAnalysis, GaussianFitOfTheMaximum) {
     EXPECT_EQ(PSA::GetMaxGauss(few), std::make_pair(2., 10.));
 }
 
+TEST(PulseShapeAnalysis, LandauFitOfTheMaximum) {
+    // Landau pulse of ROOT (location 100, sigma 5, constant 1000): the fit gives the time and value of its
+    // maximum, as the other options of GetMax, not the location and the constant
+    std::vector<std::pair<double, double>> points;
+    for (int i = 0; i < 400; i++) points.emplace_back(0.5 * i, 1000 * TMath::Landau(0.5 * i, 100, 5));
+    TGraph graph = MakeGraph(points);
+    const double peakTime = 100 - 0.22278298 * 5, peakValue = 1000 * TMath::Landau(peakTime, 100, 5);
+    const auto [time, amplitude] = PSA::GetMaxLandau(graph);
+    EXPECT_NEAR(time, peakTime, 0.05);
+    EXPECT_NEAR(amplitude, peakValue, 0.005 * peakValue);
+    EXPECT_EQ(PSA::GetMax(graph, "landauFit"), std::make_pair(time, amplitude));
+}
+
 TEST(PulseShapeAnalysis, AgetFit) {
     // AGET response: baseline 0, amplitude 500, maximum at t = 100, width 20 (as the model of FitAget)
     constexpr double peakU = 1.1664;
@@ -276,6 +290,19 @@ TEST(PulseShapeAnalysis, AgetFit) {
     // Too few points
     TGraph few = MakeGraph({{0, 0}, {1, 1}, {2, 0}});
     EXPECT_TRUE(PSA::FitAget(few) == nullptr);
+    // GetMaxAget: the maximum point (the legacy window [0.75, 1.35] times its time was empty for t <= 0)
+    EXPECT_EQ(PSA::GetMaxAget(few), std::make_pair(1., 1.));
+
+    // GetMaxAget: the window is built from the pulse, the same fit at any position of the pulse (the legacy
+    // window was proportional to the time of the maximum, empty at negative times)
+    for (const double shift : {-300., 0., 2000.}) {
+        std::vector<std::pair<double, double>> shifted;
+        for (const auto& [t, value] : points) shifted.emplace_back(t + shift, value);
+        TGraph shiftedGraph = MakeGraph(shifted);
+        const auto [time, amplitude] = PSA::GetMaxAget(shiftedGraph);
+        EXPECT_NEAR(time, 100 + shift, 0.5) << "shift " << shift;
+        EXPECT_NEAR(amplitude, 500, 5) << "shift " << shift;
+    }
 }
 
 TEST(PulseShapeAnalysis, IntegrationWindows) {
@@ -344,6 +371,31 @@ TEST(PulseShapeAnalysis, Noise) {
     }
     EXPECT_NEAR(mean, 0, 0.1);
     EXPECT_NEAR(std::sqrt(mean2 - mean * mean), 2, 0.1);
+
+    // Integer samples rounded to the nearest integer: rms sqrt(sigma^2 + 1/12) = 2.02 and 20 % of zeros
+    // (truncated toward zero: rms 1.64 and 38 % of zeros)
+    std::vector<short> whiteShort(20000);
+    PSA::GetWhiteNoise(whiteShort, 2);
+    double sum = 0, sum2 = 0;
+    int zeros = 0;
+    for (short value : whiteShort) {
+        sum += value;
+        sum2 += value * value;
+        if (value == 0) zeros++;
+    }
+    const double meanShort = sum / whiteShort.size();
+    EXPECT_NEAR(meanShort, 0, 0.05);
+    EXPECT_NEAR(std::sqrt(sum2 / whiteShort.size() - meanShort * meanShort), 2.02, 0.05);
+    EXPECT_NEAR(zeros / double(whiteShort.size()), 0.197, 0.02);
+
+    // Shaped noise with an integer type: rms of the amplitude (correlated samples: ~1 % of statistical error)
+    int center = 0;
+    const auto response = PSA::BuildResponse("shaperSin", 10, 1, center);
+    std::vector<short> shaped(65536);
+    PSA::GetShapedNoise(shaped, 10, response);
+    double shaped2 = 0;
+    for (short value : shaped) shaped2 += double(value) * value / shaped.size();
+    EXPECT_NEAR(std::sqrt(shaped2), 10, 0.35);
 
     std::vector<double> sine(500, 1);
     PSA::GetSinNoise(sine, 3, 20);

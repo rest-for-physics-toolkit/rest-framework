@@ -1,16 +1,11 @@
 #include "AmplificationSimulation.h"
 
-#include <sys/wait.h>
-#include <unistd.h>
-
 #include <algorithm>
 #include <array>
 #include <chrono>
 #include <cmath>
 #include <cstdio>
-#include <ctime>
 #include <filesystem>
-#include <iostream>
 #include <memory>
 #include <stdexcept>
 #include <string>
@@ -22,10 +17,10 @@
 #include "Garfield/MediumMagboltz.hh"
 #include "Garfield/Random.hh"
 #include "Garfield/Sensor.hh"
+#include "GarfieldUtils.h"
 #include "TFile.h"
 #include "TRestDetectorAmplificationResponse.h"
 #include "TRestDetectorMedium.h"
-#include "TRestVersion.h"
 #include "TransportSimulation.h"
 
 namespace {
@@ -135,17 +130,20 @@ void ComputeAmplificationResponse(const TRestDetectorMedium& medium,
     response.fPressure = medium.GetPressure();
     response.fTemperature = medium.GetTemperature();
     response.fPenning = penning;
+    const long seed = ResolveSeed(response.fSeed);
     // The cell of the map of the response, x and y in mm
     response.fCellLow = {low[0] / kCmPerMm, low[1] / kCmPerMm};
     response.fCellHigh = {high[0] / kCmPerMm, high[1] / kCmPerMm};
 
-    // The avalanches of a process (part of parts), with their progress: start point, size, time and
-    // electrons in another cell of each primary, and where the lost ones ended
+    // The avalanches of a process (part of parts: every parts-th primary), with their progress: start point,
+    // size, time and electrons in another cell of each primary, and where the lost ones ended. The random
+    // numbers of each primary seeded by its index (whatever the processes)
     auto computePart = [&](size_t part, size_t parts, Losses& losses, std::vector<Avalanche>& avalanches) {
         const int electrons = response.fElectrons;
         const int partElectrons = (electrons - static_cast<int>(part) + static_cast<int>(parts) - 1) / parts;
         int reported = 0, primaries = 0;
         for (int e = static_cast<int>(part); e < electrons; e += parts) {
+            SeedGarfield(seed, "amplification", e);
             const double x = low[0] + Garfield::RndmUniform() * (high[0] - low[0]);
             const double y = low[1] + Garfield::RndmUniform() * (high[1] - low[1]);
             avalanche.AvalancheElectron(x, y, start, 0, kInitialEnergy);
@@ -203,53 +201,26 @@ void ComputeAmplificationResponse(const TRestDetectorMedium& medium,
         response.SetResult(avalanches, losses);
         return;
     }
-    // In parallel (Garfield++ is not thread safe): forked processes, each with its own random seed (from the
-    // generator of Garfield++, drawn once here), send their avalanches through a pipe
-    const auto seed = static_cast<unsigned int>(Garfield::RndmUniform() * 1e9) + 1;
-    struct Child {
-        pid_t pid;
-        FILE* pipe;
-    };
-    std::vector<Child> children;
-    for (size_t part = 0; part < parts; part++) {
-        int fd[2];
-        if (pipe(fd) != 0) throw std::runtime_error(error + "cannot create a pipe");
-        std::cout.flush();
-        std::fflush(nullptr);
-        const pid_t pid = fork();
-        if (pid < 0) throw std::runtime_error(error + "cannot create a process");
-        if (pid == 0) {
-            close(fd[0]);
-            int status = 1;
-            try {
-                Garfield::randomEngine.Seed(seed + part);
-                Losses partLosses;
-                std::vector<Avalanche> partAvalanches;
-                computePart(part, parts, partLosses, partAvalanches);
-                FILE* output = fdopen(fd[1], "wb");
-                const bool ok = output != nullptr && WriteResult(output, partLosses, partAvalanches);
-                if (output && fclose(output) == 0 && ok) status = 0;
-            } catch (const std::exception& exception) {
-                std::cerr << "restGarfield: " << exception.what() << std::endl;
-            }
-            std::cout.flush();
-            // Without the exit handlers of the parent (ROOT)
-            _exit(status);
-        }
-        close(fd[1]);
-        children.push_back({pid, fdopen(fd[0], "rb")});
-    }
+    // In parallel (Garfield++ is not thread safe): forked processes send their avalanches through a pipe
     RESTInfo << "restGarfield: " << response.fElectrons << " avalanches of the amplification response in "
              << parts << " processes" << RESTendl;
-    bool ok = true;
-    for (auto& child : children) {
-        ok = ok && child.pipe && ReadResult(child.pipe, losses, avalanches);
-        if (child.pipe) fclose(child.pipe);
-        int status = 0;
-        waitpid(child.pid, &status, 0);
-        ok &= WIFEXITED(status) && WEXITSTATUS(status) == 0;
+    std::vector<std::vector<Avalanche>> partAvalanches(parts);
+    RunInProcesses(
+        parts,
+        [&](size_t part, FILE* output) {
+            Losses partLosses;
+            std::vector<Avalanche> computed;
+            computePart(part, parts, partLosses, computed);
+            return WriteResult(output, partLosses, computed);
+        },
+        [&](size_t part, FILE* input) { return ReadResult(input, losses, partAvalanches[part]); }, error);
+    // In the order of the primaries, as in one process (the sums of the response in the same order)
+    for (int e = 0; e < response.fElectrons; e++) {
+        const auto& part = partAvalanches[e % parts];
+        const size_t index = e / parts;
+        if (index >= part.size()) throw std::runtime_error(error + "avalanches missing from a process");
+        avalanches.push_back(part[index]);
     }
-    if (!ok) throw std::runtime_error(error + "a process computing the avalanches failed");
     response.SetResult(avalanches, losses);
 }
 
@@ -310,13 +281,8 @@ void RunAmplificationResponse(const TRestDetectorMedium& medium, TRestDetectorAm
         }
     }
 
-    YAML::Node generator;
-    generator["program"] = "Garfield++ AvalancheMicroscopic (field maps of a unit cell)";
-    const std::time_t now = std::time(nullptr);
-    char date[32];
-    std::strftime(date, sizeof(date), "%Y-%m-%d %H:%M:%S", std::localtime(&now));
-    generator["date"] = date;
-    generator["code"] = REST_Version::GetSummary();
+    YAML::Node generator = MakeGenerator("Garfield++ AvalancheMicroscopic (field maps of a unit cell)");
+    generator["seed"] = response.fSeed;
     const std::filesystem::path path(fileName);
     if (path.has_parent_path()) std::filesystem::create_directories(path.parent_path());
     std::unique_ptr<TFile> file(TFile::Open(fileName.c_str(), "RECREATE"));

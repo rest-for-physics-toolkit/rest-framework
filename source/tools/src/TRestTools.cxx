@@ -62,14 +62,22 @@ std::vector<std::string> TRestTools::GetFilesMatchingPattern(const std::string& 
 
     std::regex regex_pattern(TRestTools::PatternToRegex(filenamePattern), std::regex::icase);
 
-    for (const auto& entry : fs::directory_iterator(directory)) {
-        if (fs::is_regular_file(entry.status())) {
-            std::string filename = entry.path().filename().string();
-            if (std::regex_match(filename, regex_pattern)) {
-                outputFileNames.push_back(entry.path().string());
-            }
+    // A directory that cannot be read (e.g. it does not exist) has no files: the callers report it
+    std::error_code error;
+    fs::directory_iterator it(directory, error);
+    for (const fs::directory_iterator end; !error && it != end; it.increment(error)) {
+        std::error_code status;
+        if (!it->is_regular_file(status)) continue;
+        if (std::regex_match(it->path().filename().string(), regex_pattern)) {
+            outputFileNames.push_back(it->path().string());
         }
     }
+    if (error) {
+        RESTWarning << "GetFilesMatchingPattern: cannot read the directory " << directory.string() << " ("
+                    << error.message() << ")" << RESTendl;
+    }
+    // Sorted: the directory order depends on the file system
+    std::sort(outputFileNames.begin(), outputFileNames.end());
     return outputFileNames;
 }
 
@@ -369,8 +377,7 @@ std::string TRestTools::ReadGeometryHash(TDirectory* folder, const std::string& 
     std::unique_ptr<TObjString> stored(folder->Get<TObjString>((key + "MD5").c_str()));
     if (stored) return stored->GetString().Data();
     // Written before the hash: a copy of the geometry is read (gGeoManager kept)
-    std::unique_ptr<TGeoManager, void (*)(TGeoManager*)> geometry(ReadGeometryCopy(folder, key),
-                                                                  &TRestTools::DeleteGeometry);
+    const GeometryPtr geometry(ReadGeometryCopy(folder, key));
     return geometry ? GetGeometryHash(geometry.get()) : "";
 }
 
@@ -434,26 +441,25 @@ int TRestTools::GetRunNumberAuto() {
 std::string TRestTools::SearchFileInPath(const std::vector<std::string>& paths, const std::string& filename) {
     if (fs::exists(filename)) return filename;
 
+    // Breadth first, each level sorted: the shallowest match, the same on every file system
+    constexpr int maxDepth = 5;
     for (const auto& p : paths) {
-        fs::path basePath(p);
-        if (fs::exists(basePath / filename)) return (basePath / filename).string();
-
-        if (fs::is_directory(basePath)) {
-            // Use explicit iterator to access depth() control
-            for (fs::recursive_directory_iterator it(basePath, fs::directory_options::skip_permission_denied),
-                 end;
-                 it != end; ++it) {
-                // Keeps the 5-level recursion limit using the iterator depth
-                if (it.depth() >= 5) {
-                    it.disable_recursion_pending();  // Optimization: stop descending deeper into this branch
-                    continue;
-                }
-
-                const auto& entry = *it;
-                if (entry.is_directory() && fs::exists(entry.path() / filename)) {
-                    return (entry.path() / filename).string();
+        std::vector<fs::path> level = {fs::path(p)};
+        for (int depth = 0; depth <= maxDepth && !level.empty(); depth++) {
+            std::vector<fs::path> next;
+            for (const auto& directory : level) {
+                std::error_code error;
+                if (fs::exists(directory / filename, error)) return (directory / filename).string();
+                if (depth == maxDepth) continue;
+                // The subdirectories, not the links to directories (as recursive_directory_iterator)
+                fs::directory_iterator it(directory, fs::directory_options::skip_permission_denied, error);
+                for (const fs::directory_iterator end; !error && it != end; it.increment(error)) {
+                    std::error_code type;
+                    if (it->is_directory(type) && !it->is_symlink(type)) next.push_back(it->path());
                 }
             }
+            std::sort(next.begin(), next.end());
+            level = std::move(next);
         }
     }
     return "";

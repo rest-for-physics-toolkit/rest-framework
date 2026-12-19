@@ -32,10 +32,11 @@
 /// GetChannelsBoundingBox, plus `margin` on each side; the range along the normal is needed), margin (5 mm),
 /// gridStep (required: the largest spacing of the nodes along x, y and z; each range is divided into the
 /// fewest equal steps not larger than it, at least 2 nodes per axis), electrons (1000, at most 65535),
-/// stepSize (1 mm), positionBins (20), timeBins (20), responseFile and overwrite (false: an existing
-/// responseFile is not computed again). The pressure and temperature are those of the medium. The time of the
-/// computation grows with the nodes, the electrons and the drift length over stepSize. The response file
-/// keeps the ranges used (those of the readout included).
+/// seed (0: random; each node seeded from it and its index, the same response whatever the processes of
+/// restGarfield --jobs), stepSize (1 mm), positionBins (20), timeBins (20), responseFile and overwrite
+/// (false: an existing responseFile is not computed again). The pressure and temperature are those of the
+/// medium. The time of the computation grows with the nodes, the electrons and the drift length over
+/// stepSize. The response file keeps the ranges used (those of the readout included).
 ///
 ///    drift:
 ///      fieldMap: "drift_field.txt"
@@ -74,6 +75,7 @@
 #include "TFile.h"
 #include "TLeaf.h"
 #include "TRandom.h"
+#include "TRestDetectorResponseBins.h"
 #include "TTree.h"
 
 using ROOT::Math::XYZVector;
@@ -93,6 +95,7 @@ static const bool TRestDetectorDriftResponse_FieldsRegistered = []() {
     reg.RegisterField<D>("gridStep", &D::fGridStep);
     reg.RegisterField<D>("margin", &D::fMargin);
     reg.RegisterField<D>("electrons", &D::fElectrons);
+    reg.RegisterField<D>("seed", &D::fSeed);
     reg.RegisterField<D>("stepSize", &D::fStepSize);
     reg.RegisterField<D>("positionBins", &D::fPositionBins);
     reg.RegisterField<D>("timeBins", &D::fTimeBins);
@@ -101,29 +104,8 @@ static const bool TRestDetectorDriftResponse_FieldsRegistered = []() {
     return true;
 }();
 
-namespace {
-/// Bin of a value in [min, max] with n bins (0 if the range is empty)
-int Bin(double value, double min, double max, int n) {
-    if (!(max > min)) return 0;
-    const int bin = static_cast<int>(std::floor((value - min) / (max - min) * n));
-    return std::clamp(bin, 0, n - 1);
-}
-
-/// A value sampled from counts over [min, max]: a bin with its counts, uniform within it
-double Sample(const std::vector<int>& counts, double min, double max, TRandom& random) {
-    long total = 0;
-    for (const int count : counts) total += count;
-    if (total <= 0 || !(max > min)) return min;
-    long target = static_cast<long>(random.Uniform() * total);
-    size_t bin = 0;
-    for (; bin + 1 < counts.size(); bin++) {
-        if (target < counts[bin]) break;
-        target -= counts[bin];
-    }
-    const double width = (max - min) / counts.size();
-    return min + (bin + random.Uniform()) * width;
-}
-}  // namespace
+using TRestDetectorResponseBins::Bin;
+using TRestDetectorResponseBins::Sample;
 
 TRestDetectorDriftResponse::TRestDetectorDriftResponse() : TRestMetadata() {
     fName = "TRestDetectorDriftResponse";

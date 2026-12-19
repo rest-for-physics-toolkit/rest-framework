@@ -143,16 +143,22 @@ void TRestGeant4SpatialGeneratorVolume::LoadConfig() {
 
 XYZVector TRestGeant4SpatialGeneratorVolume::Sample(TRandom& random) {
     if (IsGdml()) throw runtime_error(GetClassName() + ": a GDML volume needs the Geant4 geometry");
-    const double phi = random.Uniform(0, 2 * M_PI);
+    // One draw per statement: the order of the draws does not depend on the compiler
     XYZVector local;
     if (fShape == "box") {
-        local = {fSize[0] * (random.Uniform() - 0.5), fSize[1] * (random.Uniform() - 0.5),
-                 fSize[2] * (random.Uniform() - 0.5)};
+        const double x = random.Uniform();
+        const double y = random.Uniform();
+        const double z = random.Uniform();
+        local = {fSize[0] * (x - 0.5), fSize[1] * (y - 0.5), fSize[2] * (z - 0.5)};
     } else if (fShape == "sphere") {
-        local = fSize[0] * cbrt(random.Uniform()) * IsotropicDirection(random);
+        const double r = fSize[0] * cbrt(random.Uniform());
+        const XYZVector direction = IsotropicDirection(random);
+        local = r * direction;
     } else {
+        const double phi = random.Uniform(0, 2 * M_PI);
         const double r = fSize[0] * sqrt(random.Uniform());
-        local = {r * cos(phi), r * sin(phi), fSize[1] * (random.Uniform() - 0.5)};
+        const double z = random.Uniform();
+        local = {r * cos(phi), r * sin(phi), fSize[1] * (z - 0.5)};
     }
     return ToWorld(local);
 }
@@ -191,17 +197,22 @@ double TRestGeant4SpatialGeneratorSurface::GetFluxSurfaceCm2() const {
 
 XYZVector TRestGeant4SpatialGeneratorSurface::Sample(TRandom& random) {
     if (IsGdml()) throw runtime_error(GetClassName() + ": a GDML surface needs the Geant4 geometry");
-    const double phi = random.Uniform(0, 2 * M_PI);
+    // One draw per statement: the order of the draws does not depend on the compiler
     XYZVector local;
     if (fShape == "sphere") {
         local = fSize[0] * IsotropicDirection(random);
     } else if (fShape == "cylinder") {
-        local = {fSize[0] * cos(phi), fSize[0] * sin(phi), fSize[1] * (random.Uniform() - 0.5)};
+        const double phi = random.Uniform(0, 2 * M_PI);
+        const double z = random.Uniform();
+        local = {fSize[0] * cos(phi), fSize[0] * sin(phi), fSize[1] * (z - 0.5)};
     } else if (fShape == "circle") {
+        const double phi = random.Uniform(0, 2 * M_PI);
         const double r = fSize[0] * sqrt(random.Uniform());
         local = {r * cos(phi), r * sin(phi), 0};
     } else {
-        local = {fSize[0] * (random.Uniform() - 0.5), fSize[1] * (random.Uniform() - 0.5), 0};
+        const double x = random.Uniform();
+        const double y = random.Uniform();
+        local = {fSize[0] * (x - 0.5), fSize[1] * (y - 0.5), 0};
     }
     return ToWorld(local);
 }
@@ -385,6 +396,10 @@ bool TRestGeant4SpatialGeneratorCRY::NextShower(vector<TRestGeant4ParticleState>
         const long seed = fState->seed + static_cast<long>(fState->engines.size());
         fEngine->engine = CRYEngineFactory()(fState->setup, seed);
         fState->engines.push_back(fEngine);
+    }
+    if (fEventSeed != 0) {
+        fEngine->engine->SetSeed(fEventSeed);
+        fEventSeed = 0;
     }
     particles.clear();
     const XYZVector center = GetCenter();

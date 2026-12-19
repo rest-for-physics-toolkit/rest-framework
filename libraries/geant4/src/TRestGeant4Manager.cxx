@@ -24,6 +24,20 @@ const bool kRegistered = []() {
         });
     return true;
 }();
+
+/// \brief Takes `meta` into `owner` if it is a T. Throws if `owner` already holds one: two sections of
+/// the class in the manager (the second one would replace the first silently)
+template <class T>
+void Keep(std::unique_ptr<TRestMetadata>& meta, std::unique_ptr<T>& owner, const std::string& section) {
+    auto* object = dynamic_cast<T*>(meta.get());
+    if (!object) return;
+    if (owner) {
+        throw std::runtime_error("TRestGeant4Manager: the section " + section + " is a second " +
+                                 object->GetClassName() + " (one per manager)");
+    }
+    meta.release();
+    owner.reset(object);
+}
 }  // namespace
 
 /// \brief Builds Geant4 manager metadata from an in-memory YAML node.
@@ -38,12 +52,15 @@ TRestGeant4Manager::TRestGeant4Manager(const std::string& fileName, const std::s
     LoadConfig();
 }
 
+TRestGeant4Manager::~TRestGeant4Manager() = default;
+
 /// \brief Resolves and stores nested metadata blocks declared under the manager node.
 void TRestGeant4Manager::LoadConfig() {
-    fG4Metadata = nullptr;
     fRunInfo = nullptr;
-    fG4PhysicsLists = nullptr;
-    fCRY = nullptr;
+    fRun.reset();
+    fG4Metadata.reset();
+    fG4PhysicsLists.reset();
+    fCRY.reset();
 
     for (const auto& element : fNode) {
         const auto key = element.first.as<std::string>();
@@ -54,24 +71,12 @@ void TRestGeant4Manager::LoadConfig() {
         auto meta = MetadataClassRegistry::Instance().Create(key, value);
         if (!meta) continue;
 
-        if (auto* run = dynamic_cast<TRestRun*>(meta.get())) {
-            fRunInfo = run;
-            meta.release();
-        }
-        if (auto* pL = dynamic_cast<TRestGeant4PhysicsLists*>(meta.get())) {
-            fG4PhysicsLists = pL;
-            meta.release();
-        }
-
-        if (auto* G4Meta = dynamic_cast<TRestGeant4Metadata*>(meta.get())) {
-            fG4Metadata = G4Meta;
-            meta.release();
-        }
-        if (auto* cry = dynamic_cast<TRestGeant4CRY*>(meta.get())) {
-            fCRY = cry;
-            meta.release();
-        }
+        Keep(meta, fRun, key);
+        Keep(meta, fG4PhysicsLists, key);
+        Keep(meta, fG4Metadata, key);
+        Keep(meta, fCRY, key);
     }
+    fRunInfo = fRun.get();
 
     // The cry generator takes the options of CRY of their own section, as a process its readout. With
     // another generator the section is not used (nor stored): the same configuration for several generators
@@ -83,9 +88,8 @@ void TRestGeant4Manager::LoadConfig() {
     }
     if (cryGenerator) {
         fG4Metadata->GetGeant4PrimaryGeneratorInfo().SetCRY(*fCRY);
-    } else if (fCRY) {
-        delete fCRY;
-        fCRY = nullptr;
+    } else {
+        fCRY.reset();
     }
 }
 
@@ -98,11 +102,11 @@ void TRestGeant4Manager::SaveMetadata() {
     // The run section itself (start and end time stamps, run number...): TRestRun::AddMetadata writes the
     // metadata in the output file of the run, and the run is not written by TRestRun::CloseFiles
     fRunInfo->AddMetadata(fRunInfo);
-    if (fG4PhysicsLists) fRunInfo->AddMetadata(fG4PhysicsLists);
-    if (fCRY) fRunInfo->AddMetadata(fCRY);
+    if (fG4PhysicsLists) fRunInfo->AddMetadata(fG4PhysicsLists.get());
+    if (fCRY) fRunInfo->AddMetadata(fCRY.get());
     if (fG4Metadata) {
         fG4Metadata->SyncMetadataMapsFromRuntime();
-        fRunInfo->AddMetadata(fG4Metadata);
+        fRunInfo->AddMetadata(fG4Metadata.get());
     }
 }
 

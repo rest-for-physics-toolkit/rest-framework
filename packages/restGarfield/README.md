@@ -52,7 +52,10 @@ restGarfield --version
 
 `--version` prints the version of the code, also printed at the start; each table keeps in its `generator`
 (entry of the table in the metadata of the medium file) the configuration used, the `program`, the `date`
-and the `code` (version, commit and clean state of restGarfield).
+and the `code` (version, commit and clean state of restGarfield), and the `seed` used (gain tables and
+responses: their `seed`, or the random one drawn for `seed: 0`). Each avalanche (gain, amplification) and
+each start point (drift) is seeded from the seed and its index: with the same `seed` the tables and
+responses are the same, whatever `--jobs`.
 
 `--set` overrides a parameter of the `parameters` section for this execution (repeatable). `--jobs N`
 splits the field nodes of each gas transport table in up to N processes, each computing a contiguous part
@@ -112,6 +115,7 @@ amplification responses last.
 | `reducedFieldRange` | (required) | Reduced field range E/p; the fields are E = (E/p) * p. |
 | `fieldNodes` | 5 | Number of equally spaced field nodes. |
 | `avalanches` | 1000 | Avalanches (one primary electron each) per field node. |
+| `seed` | 0 | Seed of the avalanches (0: random, the one used kept in the `generator`). |
 | `usePenning` | false | Penning transfer. |
 | `penningRate` | 0 | Penning transfer probability. |
 | `overwrite` | false | Compute again the tables already in the file. |
@@ -130,6 +134,7 @@ amplification responses last.
 | `margin` | 5 mm | Added on each side of the extent of the readout channels. |
 | `gridStep` | (required) | Largest spacing of the nodes along x, y and z: each range is divided into the fewest equal steps not larger than it (at least 2 nodes per axis), e.g. a multiple of the readout pitch. |
 | `electrons` | 1000 | Electrons drifted from each node (at most 65535: the counts are stored as 16-bit integers, the file compressed with LZMA). |
+| `seed` | 0 | Seed of the drift (0: random, the one used kept in the `generator`). |
 | `stepSize` | 1 mm | Distance step of `AvalancheMC`. |
 | `positionBins` | 20 | Bins per axis of the displacement histogram of each node. |
 | `timeBins` | 20 | Bins of the drift time histogram of each node. |
@@ -137,7 +142,7 @@ amplification responses last.
 | `overwrite` | false | Compute the response again if the file exists. |
 
 `--jobs N` also splits the start points of the drift response in N processes (every N-th point each,
-so that each process gets points at all the drift lengths; each process with its own random seed).
+so that each process gets points at all the drift lengths); the response is the same.
 
 `amplification` (lengths in mm unless a unit is given; z along the drift, the electrons moving to -z):
 
@@ -151,6 +156,7 @@ so that each process gets points at all the drift lengths; each process with its
 | `start` | (required) | z of the plane where the primary electrons start, at random over the cell: the `boundary` of the drift response, measured from the mesh. |
 | `anode` | (required) | z below which an electron of the avalanche is collected by the anode (a little above the anode surface: the electrons stop in the last cell before the conductor). |
 | `electrons` | 1000 | Avalanches, one primary electron each. |
+| `seed` | 0 | Seed of the avalanches (0: random, the one used kept in the `generator`). |
 | `usePenning`, `penningRate` | false, 0 | Penning transfer of the gas. |
 | `sizeBins` | 100 | Bins of the avalanche size histogram (over [0, the largest size]). |
 | `timeBins` | 50 | Bins of the histogram of the time from the start plane to the anode (mean time of the electrons of an avalanche). |
@@ -169,8 +175,8 @@ mean size of the avalanches by the start point (TH2D `AmplificationTransparencyM
 another cell (charge sharing: the diffusion across the cell edge below the start plane) is printed with the
 sigma of the Gaussian displacement giving it, which `TRestDetectorAvalancheProcess` applies to the hits in
 the readout plane (e.g. 5.5 % of a cell of 0.675 mm: 23 um). One response per operating point (the voltages
-of the CST model). `--jobs N` splits the avalanches in N processes. E.g. the pixel cell of a microbulk (mesh
-at z = 0, anode below -55 um):
+of the CST model). `--jobs N` splits the avalanches in N processes (the same response). E.g. the pixel
+cell of a microbulk (mesh at z = 0, anode below -55 um):
 
 ```yaml
   amplification:

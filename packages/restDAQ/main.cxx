@@ -18,8 +18,11 @@
 /// * **--version**: the version of the code (also printed at the start and stored in the run files).
 ///
 /// CTRL-C (SIGINT) or SIGTERM aborts the run in progress and ends the interactive console (the files are
-/// closed at exit). An error in a command is written and the session continues; an error in the
-/// configuration ends femclient. The exit code is 1 only for a wrong command line.
+/// closed at exit); a command file goes on to its end without fopen, startDAQ nor Pedestals (its
+/// configuration commands are executed), except during addMetadata, which ends femclient. An error in a
+/// command is written and the session continues; a FEM that does not reply stops the command file; an
+/// error in the configuration ends femclient. The exit code is 1 when femclient is aborted (a wrong command
+/// line or configuration, a command file stopped by a timeout, CTRL-C during addMetadata), 0 otherwise.
 
 // readline.h uses FILE without including stdio.h (needed on macOS)
 #include <readline/readline.h>
@@ -42,7 +45,7 @@ const char* kUsage =
 
 void signalHandler(int) {
     // Only async-signal-safe calls (write, atomics) in a signal handler
-    const char message[] = "\n[Signal] Caught signal. Shutting down...\n";
+    const char message[] = "\n[Signal] Caught signal: the acquisition is aborted...\n";
     [[maybe_unused]] const auto written = write(STDOUT_FILENO, message, sizeof(message) - 1);
     CommandFetcher::requestShutdown();
 }
@@ -112,9 +115,14 @@ int main(int argc, char** argv) {
             cmdFetcher.runInteractive();
 
     } catch (const std::exception& e) {
+        // The files are closed (destructors) before: the exit code tells scripts that it failed
         std::cout << "\n[!] Execution aborted: " << e.what() << std::endl;
+        rl_event_hook = nullptr;
+        return 1;
     } catch (...) {
         std::cout << "\n[!] An unexpected error occurred." << std::endl;
+        rl_event_hook = nullptr;
+        return 1;
     }
 
     rl_event_hook = nullptr;

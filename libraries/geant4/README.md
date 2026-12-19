@@ -29,7 +29,7 @@ units (e.g. `5.3 MeV`, `2 cm`, `30 deg`).
 
 | Class | Description |
 | --- | --- |
-| `TRestGeant4Manager` | Top section of a restG4 configuration: creates the run, the `TRestGeant4Metadata`, the `TRestGeant4PhysicsLists` and the `TRestGeant4CRY`, linked to the `cry` generator. |
+| `TRestGeant4Manager` | Top section of a restG4 configuration: creates and owns the run, the `TRestGeant4Metadata`, the `TRestGeant4PhysicsLists` and the `TRestGeant4CRY`, linked to the `cry` generator (one section of each class). |
 | `TRestGeant4CRY` | The options of CRY for the `cry` generator (`subBoxLength`, `latitude`, `altitude`, `date`, `particles` returned, `maxExposureTime`), a section of the `TRestGeant4Manager`. |
 | `TRestGeant4Metadata` | Simulation conditions (geometry, number of events, seed, stored energy range, active volumes with their storage `chance`, `activateAllVolumes`, sensitive and kill volumes, `registerEmptyTracks`, decay chain options, biasing volumes, generator) and the ID tables and biasing results (`biasingTotalFactor`, events and particles per stage) written by restG4; it keeps the geometry with the file. Normalize with `GetEquivalentNumberOfEvents` (`nEvents` without biasing). |
 | `TRestGeant4ActiveVolumeMetadata` | An entry of `activeVolumes`: volume expression, maximum step and sensitive flag. |
@@ -42,7 +42,7 @@ units (e.g. `5.3 MeV`, `2 cm`, `30 deg`).
 
 | Class | Description |
 | --- | --- |
-| `TRestGeant4PhysicsLists` | Geant4 physics lists (with their options), production cuts and ions with step limit. A physics list name restG4 does not support is a configuration error (the error lists the valid ones). |
+| `TRestGeant4PhysicsLists` | Geant4 physics lists (with their options) and production cuts. A physics list name restG4 does not support is a configuration error (the error lists the valid ones). |
 | `TRestPhysicsListItem` | An entry of `physicsList`: name and options. |
 | `TRestPhysicsListOption` | An option (`name`, `value`) of a physics list. |
 
@@ -74,7 +74,7 @@ The `generator` section of `TRestGeant4Metadata`; the options and examples are d
 
 | Class | Description |
 | --- | --- |
-| `TRestGeant4QuenchingProcess` | Quenches the hit energies only in the volumes given (`volume`, each with its model, lindhard or birks, required; `model`: the same model for all the other volumes of the geometry) and recomputes the event energies. The Lindhard model needs a simulation with `storeHadronicTargetInfo: true` (error otherwise). |
+| `TRestGeant4QuenchingProcess` | Quenches the hit energies only in the volumes given (`volume`, each with its model, lindhard or birks, required; `model`: the same model for all the other volumes of the geometry) and recomputes the event energies. The volume expressions are resolved to volume IDs as in `TRestGeant4AnalysisProcess` (also the volumes of an assembly, by their logical volume). Lindhard: one factor per nuclear recoil track (nuclei and protons), from its initial kinetic energy and its own A and Z. Error if the simulation has `storeTracks: false`. |
 | `TRestGeant4AnalysisProcess` | Observables of the event: global and primary ones and, per selection of volumes, particles and processes, energy, mean position, entering particle, energy per volume and interaction points (e.g. neutron captures). Times relative to the first energy deposit of the event (`GetFirstDepositTime`), as the hits of `TRestGeant4ToDetectorHitsProcess`. |
 
 The configuration keys, the observables and a YAML example of each process are given in its class

@@ -158,6 +158,7 @@ TRestDataSetCalibration::~TRestDataSetCalibration() = default;
 
 void TRestDataSetCalibration::LoadConfig() {
     UpdateParamsFromYAML<TRestDataSetCalibration>(fNode);
+    CheckBaseConfig();
     if (fObservable.empty())
         throw std::runtime_error("TRestDataSetCalibration '" + fName + "': no observable");
     if (fCalibratedObservable.empty())

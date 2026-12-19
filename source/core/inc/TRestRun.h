@@ -7,6 +7,7 @@
 #include <map>
 #include <memory>
 #include <optional>
+#include <set>
 #include <string>
 #include <typeinfo>
 #include <vector>
@@ -19,43 +20,7 @@
 /// \class TRestRun
 /// \brief Run-level container for metadata and ROOT I/O orchestration.
 ///
-/// `TRestRun` owns input/output ROOT files, event trees, event object bindings,
-/// and run descriptors used during processing and AOD persistence. The description of the run (numbers,
-/// tags, runInfo, times) is its base TRestRunInfo.
-///
-/// Configuration (a section inside the TRestManager of restManager), with the keys of TRestRunInfo plus
-/// the processing ones:
-///
-/// \code{.yaml}
-/// run:
-///   class: TRestRun
-///   name: restRun
-///   runNumber: 1              # "auto": a new run number ($REST_HOME/.rest/runNumber)
-///   subRunNumber: 0
-///   runType: Test
-///   runTag: SignalPeaks
-///   runDescription: SignalPeaks
-///   experimentName: Test
-///   runInfo: {meshVoltage: 300 V}
-///   inputFileName: SignalPeaks_input.root
-///   # [parameter] of the name of the input file, used for the run parameters not given
-///   inputFormat: "R[runNumber]_[runTag]_V[runInfo.meshVoltage].root"
-///   inheritInputRun: false    # true: the parameters not given are taken from the run of the input file
-///   mainDataPath: /data/rest  # prefix of relative output file names
-///   outputFileName: "R[runNumber]_[runTag].root"   # "/dev/null" (default): nothing written
-///   outputBasketSize: 1048576 # bytes per branch basket of the output event trees, 0: ROOT default
-///   # outputEvent is written by REST: the last saved event type; codeVersion, codeCommit and codeClean the
-///   # code that wrote the file (REST_Version)
-/// \endcode
-///
-/// The run parameters not given in the configuration are taken from the name of the input file
-/// (inputFormat), otherwise from the run of the input file if inheritInputRun is true; startTime, endTime,
-/// mergedSubRuns and runInfo always come from the input run (the keys of the configuration replace those
-/// of runInfo). Input files that are not REST run files (e.g. DAQ files) are not opened: they are read
-/// by a process. A pattern with wildcards (`*`, `?`) is not opened either (used by TRestAnalysisPlot).
-///
-/// A REST run file contains the `AnalysisTree` (event info and observables), one tree per saved event
-/// type (named as the event class) and the `RESTMetadataStore` directory with the configurations.
+/// The details are described in the class documentation (TRestRun.cxx).
 ///
 /// \author Igor G. Irastorza
 /// \author Kaixiang Ni
@@ -81,6 +46,40 @@ class TRestRun : public TRestRunInfo {
     /// fInputAnalysisStorage)
     bool CopiesInputAnalysisTree() const { return fAnalysisTree && fInputAnalysisStorage; }
 
+    /// Current entry of the input file (GetEntry).
+    long long fEntry = 0;
+    /// Entries of the input analysis tree.
+    long long fInputEntries = 0;
+
+    /// Configuration of the TRestRun stored in the input file.
+    YAML::Node fInputFileNode;
+
+    std::unique_ptr<TFile> fInputFile;   ///< Input ROOT file.
+    std::unique_ptr<TFile> fOutputFile;  ///< Output ROOT file.
+
+    /// Event trees of the input file, by event class name (owned by the input file).
+    std::map<std::string, TTree*> fInputEventTrees;
+    /// Input event trees read by GetEntry (SetInputEventsToRead); all of them while fReadAllInputEvents.
+    std::set<std::string> fInputEventsToRead;  //!
+    /// Whether GetEntry reads every input event tree (default, macros and browser).
+    bool fReadAllInputEvents = true;  //!
+    /// Event trees of the output file, by event class name (owned by the output file).
+    std::map<std::string, TTree*> fOutputEventTrees;
+    TTree* fAnalysisTree = nullptr;        ///< `AnalysisTree` of the input file.
+    TTree* fOutputAnalysisTree = nullptr;  ///< `AnalysisTree` of the output file.
+
+    /// Events bound to the input event trees, by class name.
+    std::map<std::string, std::unique_ptr<TRestEvent>> fInputEvents;
+    /// Events registered for output (RegisterEvent), by class name (not owned).
+    std::map<std::string, TRestEvent*> fOutputEvents;
+
+    /// Selected event, see GetEvent/SetEvent
+    TRestEvent* fEvent = nullptr;
+
+    /// \brief Clears the state of the input file (closed): its trees, events, entries and metadata, as a
+    /// new run.
+    void ResetInput();
+
    public:
     /// Input file (`inputFileName`), "Null" if none.
     std::string fInputFileName = "Null";
@@ -96,8 +95,6 @@ class TRestRun : public TRestRunInfo {
     /// TRestTrackEvent), preserved from the input file otherwise. Selected event (GetEvent) when the file
     /// is opened
     std::string fOutputEvent = "";
-    /// Current entry of the input file (GetEntry).
-    long long fEntry = 0;
     /// Version of the code that wrote the file (`codeVersion`, REST_Version::GetVersion), set when the output
     /// file is opened; read from the run of an input file. Not an input of the configuration
     std::string fCodeVersion = "";
@@ -105,30 +102,6 @@ class TRestRun : public TRestRunInfo {
     std::string fCodeCommit = "";
     /// Whether the code that wrote the file had no uncommitted changes (`codeClean`, REST_Version::IsClean)
     bool fCodeClean = false;
-
-    /// Entries of the input analysis tree.
-    long long fInputEntries = 0;
-
-    /// Configuration of the TRestRun stored in the input file.
-    YAML::Node fInputFileNode;
-
-    std::unique_ptr<TFile> fInputFile;   ///< Input ROOT file.
-    std::unique_ptr<TFile> fOutputFile;  ///< Output ROOT file.
-
-    /// Event trees of the input file, by event class name (owned by the input file).
-    std::map<std::string, TTree*> fInputEventTrees;
-    /// Event trees of the output file, by event class name (owned by the output file).
-    std::map<std::string, TTree*> fOutputEventTrees;
-    TTree* fAnalysisTree = nullptr;        ///< `AnalysisTree` of the input file.
-    TTree* fOutputAnalysisTree = nullptr;  ///< `AnalysisTree` of the output file.
-
-    /// Events bound to the input event trees, by class name (owned by the run).
-    std::map<std::string, TRestEvent*> fInputEvents;
-    /// Events registered for output (RegisterEvent), by class name (not owned).
-    std::map<std::string, TRestEvent*> fOutputEvents;
-
-    /// Selected event, see GetEvent/SetEvent
-    TRestEvent* fEvent = nullptr;
 
     /// inheritInputRun: the run parameters not given in the configuration nor in the name of the input
     /// file (inputFormat) are taken from the run of the input file
@@ -225,6 +198,12 @@ class TRestRun : public TRestRunInfo {
     bool IsOpen() const { return fInputFile && !fInputFile->IsZombie(); }
     /// \brief Input ROOT file, or nullptr if none is open.
     TFile* GetInputFile() const { return fInputFile.get(); }
+    /// \brief Output ROOT file, or nullptr if none is open.
+    TFile* GetOutputFile() const { return fOutputFile.get(); }
+    /// \brief `AnalysisTree` of the input file (owned by the file), nullptr if none is open.
+    TTree* GetAnalysisTree() const { return fAnalysisTree; }
+    /// \brief Whether the input file has event trees.
+    bool HasInputEventTrees() const { return !fInputEventTrees.empty(); }
 
     /// \brief Whether the output analysis tree copies the observables of the input file (default true).
     /// When false, it only has the event info branches and the observables of the processes (as without
@@ -237,7 +216,21 @@ class TRestRun : public TRestRunInfo {
     /// \param option TFile open option.
     void OpenOutputFile(std::string fileName = "", const std::string& option = "RECREATE");
 
-    /// \brief Writes the output trees and closes open input/output files.
+    /// \brief `AnalysisTree` of the output file (or the one of SetOutputAnalysisTree), nullptr if none.
+    TTree* GetOutputAnalysisTree() const { return fOutputAnalysisTree; }
+    /// \brief Binds an analysis tree without output file (not owned, nullptr to unbind): the processes
+    /// register and read their observables in it (tests of the processes). Cleared by CloseFiles.
+    void SetOutputAnalysisTree(TTree* tree) { fOutputAnalysisTree = tree; }
+    /// \brief Output event tree of an event class (owned by the output file), nullptr if not registered.
+    TTree* GetOutputEventTree(const std::string& className) const;
+    /// \brief Saves the output trees in the output file (TTree::AutoSave "SaveSelf"): the entries filled so
+    /// far stay readable if the job dies and while the file is written (e.g. an online viewer). Nothing
+    /// without output file.
+    void AutoSave();
+
+    /// \brief Writes the output trees, closes the input and output files and clears their state (trees,
+    /// events, entries and metadata of the input file), as a new run: another input file can be opened.
+    /// The events of GetEvent are deleted.
     void CloseFiles();
 
     /// \brief Returns number of entries of the input file (its analysis tree).
@@ -264,11 +257,19 @@ class TRestRun : public TRestRunInfo {
     /// \brief Prints the observables of the input analysis tree for the current entry (TTree::Show).
     void PrintObservables();
 
-    /// \brief Loads one entry from input trees (event trees and, if any was read, the analysis tree). A
-    /// file without event trees (only the analysis tree) is read from the analysis tree alone.
+    /// \brief Loads one entry from input trees (the event trees to read and, if any was read, the analysis
+    /// tree). Without event trees to read (a file with only the analysis tree, or no input event used) the
+    /// entry is read from the analysis tree alone.
     /// \param entry Entry index.
     /// \return `true` if entry was loaded (from an event tree, or from the analysis tree without them).
     bool GetEntry(long long entry);
+    /// \brief Restricts GetEntry to the given input event trees (the others are neither read nor
+    /// decompressed, their events keep the values of the last entry read). Set by
+    /// TRestEventProcessManager::Run from the inputs of the processes; reset by OpenInputFile/CloseFiles.
+    /// \param names Event tree/class names; names not in the input file are ignored.
+    void SetInputEventsToRead(const std::set<std::string>& names);
+    /// \brief Whether GetEntry reads the given input event tree.
+    bool IsInputEventRead(const std::string& treeName) const;
     /// \brief Loads the entry following the current one.
     /// \return `true` if entry was loaded.
     bool GetNextEntry();
@@ -377,8 +378,14 @@ class TRestRun : public TRestRunInfo {
     /// \brief Writes a metadata (its configuration) to the RESTMetadataStore of the output file.
     /// \param metadata Metadata to write; throws if null.
     void AddMetadata(TRestMetadata* metadata);
-    /// \brief Writes the metadata of the input file (GetMetadataStore) to the output file.
-    void AddHistoricMetadata();
+    /// \brief Writes the metadata of the input file (GetMetadataStore) to the output file, the history of
+    /// the processing. A metadata of the input file with the name of one of `current` (the metadata of this
+    /// processing, written after it under the same name) is not written there: if its configuration differs,
+    /// it goes to RESTMetadataStore/history/<n>/ (as stored in the input file), after the steps 1 to n - 1
+    /// of the history of the input file, copied (TRestYAMLUtils::ReadMetadataHistory). The readers of the
+    /// store (TRestMetadataStore, ReadMetadataStore) see only the current configurations.
+    /// \param current Metadata of this processing (e.g. those of the TRestManager).
+    void AddHistoricMetadata(const std::vector<TRestMetadata*>& current = {});
 
     /// \brief Retrieves metadata YAML node by instance name from the input file.
     /// \param instanceName Metadata instance name.
@@ -410,7 +417,7 @@ class TRestRun : public TRestRunInfo {
     void SetEvent(const std::string& treeName);
 
     /// \brief The input events by class name.
-    std::map<std::string, TRestEvent*> GetEventMap() const { return fInputEvents; }
+    std::map<std::string, TRestEvent*> GetEventMap() const;
 
     /// \brief Fills all registered output trees and the output analysis tree for the current event, and
     /// increases the saved entries.

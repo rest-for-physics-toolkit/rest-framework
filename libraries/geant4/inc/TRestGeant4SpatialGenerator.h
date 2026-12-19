@@ -225,14 +225,17 @@ class TRestGeant4CRYEngine {
     virtual std::vector<TRestGeant4ParticleState> Generate() = 0;
     /// \brief Time simulated by CRY so far (us): the exposure of the showers generated
     virtual double GetTimeSimulated() const = 0;
+    /// \brief Re-seeds the random generator of CRY (before the shower of an event, SetEventSeed)
+    virtual void SetSeed(long seed) = 0;
 };
 
 /// \class TRestGeant4SpatialGeneratorCRY
 /// \brief `type: "cry"`: the cosmic-ray showers of CRY, generated during the simulation, one per event with
 /// all its particles, with the options of the TRestGeant4CRY section (SetCRY). The CRY plane (z = 0, the
 /// square of subBoxLength) is centered at `position` and its +Z (up) is `verticalAxis`. Each copy (thread)
-/// has its own CRY, with the seed of Start plus its index (in the order of their first showers), and the
-/// showers and the exposure are the sums of all of them; the generator has no sources.
+/// has its own CRY, with the seed of Start plus its index (in the order of their first showers) or, after
+/// SetEventSeed (restG4, every event), the seed of the event; the showers and the exposure are the sums of
+/// all of them; the generator has no sources.
 /// With the world set (SetWorld, restG4), as the cosmic generator only the particles crossing the world are
 /// generated: a particle whose line misses the world box is removed, one starting outside it is moved along
 /// its direction to where it enters the world (its time delayed by the flight), and the showers without
@@ -281,6 +284,9 @@ class TRestGeant4SpatialGeneratorCRY : public TRestGeant4SpatialGenerator {
     /// \brief The particles of a new shower of the CRY of this copy, in world coordinates (a copy per
     /// thread). False if maxExposureTime was reached by all the copies
     bool NextShower(std::vector<TRestGeant4ParticleState>& particles);
+    /// \brief The seed of the CRY of this copy for the next shower (NextShower re-seeds it once): the
+    /// shower of an event does not depend on the thread (TRestGeant4PrimaryGenerator::SeedEvent)
+    void SetEventSeed(long seed) { fEventSeed = seed; }
 
     /// \brief The configuration string of CRYSetup (lengths in m), of the TRestGeant4CRY
     inline const std::string& GetCRYSetup() const { return fCRYSetup; }
@@ -303,6 +309,8 @@ class TRestGeant4SpatialGeneratorCRY : public TRestGeant4SpatialGenerator {
     double fMaxExposureTime = 0;  //!
     /// Half size of the world box (SetWorld, mm), zero if not set
     ROOT::Math::XYZVector fWorldHalfSize;  //!
+    /// Seed of the CRY of this copy for the next shower (SetEventSeed), 0 if none
+    long fEventSeed = 0;  //!
 
     struct State;
     struct Engine;

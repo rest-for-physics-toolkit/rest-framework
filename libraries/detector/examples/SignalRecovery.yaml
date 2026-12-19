@@ -29,4 +29,4 @@ manager:
     signalRecovery:
       class: "TRestDetectorSignalRecoveryProcess"
       readout: "IAXO_D1_Readout"
-      channelIds: [4490, 4489, 4601]
+      deadChannels: [4490, 4489, 4601]

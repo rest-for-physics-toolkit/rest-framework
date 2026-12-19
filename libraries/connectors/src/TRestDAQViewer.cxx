@@ -189,9 +189,11 @@ void TRestDAQViewer::LoadDataFile(const char* path, bool newRun) {
     if (fFile && !fFile->IsZombie()) fFile->GetObject("TRestRawSignalEvent", fTree);
     if (!fTree) {
         // The tree is in the file after the first AutoSave of the DAQ
-        std::cout << "No TRestRawSignalEvent tree in the file yet, please reload the file... "
+        std::cout << "No TRestRawSignalEvent tree in the file yet (opened again every 5 s in the live mode): "
                   << fBaseFileName << std::endl;
         CloseDataFile();
+        // Tried again by CheckForNewData in live mode
+        fPendingNewRun = newRun;
         fStatusLabel->SetText("Status: Waiting for DAQ initialization...");
         fDataPathEntry->SetText("");
         return;
@@ -340,7 +342,7 @@ void TRestDAQViewer::ReloadConfig() {
 
 void TRestDAQViewer::ReloadRun() {
     if (fBaseFileName == "") return;
-    // Offset 0: the first subrun (000) of the current run, histograms reset
+    // Offset 0: the first subrun (the lowest one) of the current run, histograms reset
     CheckNewFile(0);
 }
 
@@ -359,7 +361,17 @@ void TRestDAQViewer::ToggleAuto() {
 }
 
 void TRestDAQViewer::CheckForNewData() {
-    if (!fTree || !fIsRunning || fCheckNextRun->GetState() != kButtonDown) return;
+    if (!fIsRunning) return;
+    // A file opened before its tree was written (a run or subrun just started): opened again, otherwise the
+    // viewer stopped following the run
+    if (!fTree) {
+        if (fBaseFileName != "") {
+            const TString path = fBaseFileName;
+            LoadDataFile(path.Data(), fPendingNewRun);
+        }
+        return;
+    }
+    if (fCheckNextRun->GetState() != kButtonDown) return;
 
     // Events of the current file not read yet
     if (fEntry < RefreshEntries()) return;

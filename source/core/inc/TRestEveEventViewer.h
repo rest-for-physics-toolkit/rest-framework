@@ -36,8 +36,7 @@ class TPad;
 /// (3D, R-Phi and Rho-Z projections) and orthogonal XY, XZ and YZ projections, with the geometry and the
 /// energy deposits of the event as points.
 ///
-/// Derived classes implement AddEvent, adding the hits of their event with AddSphericalHit and calling
-/// Update. The Eve windows are created in the constructor (Initialize), not embedded in TRestBrowser.
+/// The details are described in the class documentation (TRestEveEventViewer.cxx).
 ///
 /// \author Javier Galán <javier.galan@unizar.es>
 /// \author JuanAn García <juanangp@unizar.es>
@@ -62,11 +61,6 @@ class TRestEveEventViewer : public TRestEventViewer {
     TEveProjectionAxes* rhozAxes;  ///< Axes of the Rho-Z projection.
 
     TEvePointSet* fEnergyDeposits;  ///< Points of the energy deposits of the current event.
-
-    char pointName[256];  ///< Buffer for point names of derived viewers.
-
-    double fMinRadius = 0.2;  ///< Minimum marker radius of a hit, for derived viewers.
-    double fMaxRadius = 3.0;  ///< Maximum marker radius of a hit, for derived viewers.
 
     /// Logical volumes placed more times than this are not drawn (0 for no limit), see SetMaxVolumeCopies
     size_t fMaxVolumeCopies = 1000;
@@ -116,11 +110,6 @@ class TRestEveEventViewer : public TRestEventViewer {
     void SetMaxVolumeCopies(size_t maxCopies);
     /// \brief Limit of placements of a drawn logical volume (0 for no limit).
     size_t GetMaxVolumeCopies() const { return fMaxVolumeCopies; }
-
-    /// \brief Sets the minimum marker radius.
-    void SetMinRadius(double rmin) { fMinRadius = rmin; }
-    /// \brief Sets the maximum marker radius.
-    void SetMaxRadius(double rmax) { fMaxRadius = rmax; }
 
     /// \brief Constructor: creates the Eve windows (Initialize).
     TRestEveEventViewer();

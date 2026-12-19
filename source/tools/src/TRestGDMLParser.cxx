@@ -217,10 +217,14 @@ std::string TRestGDMLParser::WriteResolved(const std::string& gdmlFile) {
 TGeoManager* TRestGDMLParser::Import(const std::string& gdmlFile) {
     const std::string resolved = WriteResolved(gdmlFile);
     // TGeoManager::Import deletes the current gGeoManager, which may be owned by someone else (e.g. the
-    // geometry of a readout, deleted by it): it is only replaced as current
+    // geometry of a readout, deleted by it): set aside and current again after the import, as
+    // TRestTools::ReadGeometry
+    const std::lock_guard<std::recursive_mutex> lock(TRestTools::GetGeometryMutex());
+    TGeoManager* currentGeometry = gGeoManager;
     gGeoManager = nullptr;
     TGeoManager* geometry = TGeoManager::Import(resolved.c_str());
     fs::remove(resolved);
+    if (currentGeometry) gGeoManager = currentGeometry;
     return geometry;
 }
 

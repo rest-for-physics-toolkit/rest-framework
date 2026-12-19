@@ -13,8 +13,8 @@
 /// floating (its electronics may still read a small induced signal, not simulated). A fraction
 /// deadChannelTransfer of the charge of a hit on a dead channel is collected by the live channels around it,
 /// the rest is lost: the charge goes to the channels of 8 points around the hit in the plane of the readout,
-/// at the smallest distance where any of them is live (in steps of a tenth of the pixel), shared by the
-/// points of live channels. The hits on dead channels are counted in the observable NHitsDead.
+/// at the smallest distance where any of them is live (in steps of 1/20 of the pixel, up to 5 pixels), shared
+/// by the points of live channels. The hits on dead channels are counted in the observable NHitsDead.
 ///
 /// With channelGains, a dataset processed by a TRestDataSetChannelGain (the relative gain of each channel
 /// measured in a calibration of the data), the charge of each channel is multiplied by its gain (1 for the
@@ -110,12 +110,8 @@ void TRestDetectorHitsToSignalProcess::InitProcess() {
     if (fSampling < 0) throw std::runtime_error("TRestDetectorHitsToSignalProcess: sampling must be >= 0");
     if (!fManager) throw std::runtime_error("TRestDetectorHitsToSignalProcess: no TRestManager");
 
-    auto* readouts =
-        dynamic_cast<TRestDetectorReadoutManager*>(fManager->GetMetadataClass("TRestDetectorReadoutManager"));
-    if (!readouts) {
-        throw std::runtime_error("TRestDetectorHitsToSignalProcess: no TRestDetectorReadoutManager found");
-    }
-    fReadout = readouts->SelectReadout(fReadoutName, "TRestDetectorHitsToSignalProcess");
+    fReadout =
+        TRestDetectorReadoutManager::FindReadout(fManager, fReadoutName, "TRestDetectorHitsToSignalProcess");
     // The stored metadata keeps the readout used
     UpdateYAMLFromParams<TRestDetectorHitsToSignalProcess>(fNode);
 
@@ -153,7 +149,8 @@ std::vector<int> TRestDetectorHitsToSignalProcess::GetLiveChannelsAround(const X
     u = u.Unit();
     const XYZVector v = normal.Cross(u).Unit();
 
-    // Steps of a tenth of the pixel containing the position, up to ten pixels
+    // Steps of a tenth of the half size of the pixel containing the position (1/20 of the pixel), up to
+    // five pixels
     double step = 0.01;  // mm, if the channel is not a volume of the geometry
     TRestDetectorReadout::PixelPosition pixel;
     if (fReadout->GetPixelPosition(position, pixel)) {

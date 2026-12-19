@@ -2,15 +2,12 @@
 
 #include <fcntl.h>
 #include <sys/file.h>
-#include <sys/wait.h>
 #include <unistd.h>
 
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
-#include <ctime>
 #include <filesystem>
-#include <iostream>
 #include <map>
 #include <memory>
 #include <stdexcept>
@@ -24,10 +21,10 @@
 #include "Garfield/MediumGas.hh"
 #include "Garfield/MediumMagboltz.hh"
 #include "Garfield/MediumSilicon.hh"
+#include "GarfieldUtils.h"
 #include "TFile.h"
 #include "TRestDetectorMedium.h"
 #include "TRestDetectorTransportManager.h"
-#include "TRestVersion.h"
 
 namespace {
 // Garfield units: V/cm, cm/ns, eV, Torr. REST units: V/mm, mm/us, keV, bar
@@ -192,57 +189,28 @@ Carriers ComputeInParallel(const TRestDetectorMedium& definition,
                            double pressure, double temperature, bool verbose, int jobs) {
     const size_t nodes = fields.size();
     const size_t parts = std::max<size_t>(1, std::min<size_t>(jobs, nodes / 2));
-    struct Child {
-        pid_t pid;
-        FILE* pipe;
-        size_t nFields;
-    };
-    std::vector<Child> children;
+    // Parts of nodes / parts nodes (the first ones one more): at least 2
+    std::vector<std::vector<double>> partFields;
     size_t begin = 0;
     for (size_t part = 0; part < parts; part++) {
-        // Parts of nodes / parts nodes (the first ones one more): at least 2
         const size_t size = nodes / parts + (part < nodes % parts ? 1 : 0);
-        const std::vector<double> partFields(fields.begin() + begin, fields.begin() + begin + size);
+        partFields.emplace_back(fields.begin() + begin, fields.begin() + begin + size);
         begin += size;
-        int fd[2];
-        if (pipe(fd) != 0) throw std::runtime_error("restGarfield: cannot create a pipe");
-        std::cout.flush();
-        std::fflush(nullptr);
-        const pid_t pid = fork();
-        if (pid < 0) throw std::runtime_error("restGarfield: cannot create a process");
-        if (pid == 0) {
-            close(fd[0]);
-            int status = 1;
-            try {
-                Carriers carriers =
-                    ComputeCarriers(definition, simulation, partFields, pressure, temperature, verbose);
-                FILE* output = fdopen(fd[1], "wb");
-                if (output && WriteCarriers(output, carriers, partFields.size()) && fclose(output) == 0) {
-                    status = 0;
-                }
-            } catch (const std::exception& error) {
-                std::cerr << "restGarfield: " << error.what() << std::endl;
-            }
-            std::cout.flush();
-            // Without the exit handlers of the parent (ROOT)
-            _exit(status);
-        }
-        close(fd[1]);
-        children.push_back({pid, fdopen(fd[0], "rb"), partFields.size()});
     }
     RESTInfo << "restGarfield: " << nodes << " field nodes in " << parts << " processes" << RESTendl;
 
     Carriers carriers;
-    bool ok = true;
-    for (size_t i = 0; i < children.size(); i++) {
-        auto& child = children[i];
-        ok &= child.pipe && ReadCarriers(child.pipe, carriers, child.nFields, i == 0);
-        if (child.pipe) fclose(child.pipe);
-        int status = 0;
-        waitpid(child.pid, &status, 0);
-        ok &= WIFEXITED(status) && WEXITSTATUS(status) == 0;
-    }
-    if (!ok) throw std::runtime_error("restGarfield: a process computing the field nodes failed");
+    RunInProcesses(
+        parts,
+        [&](size_t part, FILE* output) {
+            Carriers computed =
+                ComputeCarriers(definition, simulation, partFields[part], pressure, temperature, verbose);
+            return WriteCarriers(output, computed, partFields[part].size());
+        },
+        [&](size_t part, FILE* input) {
+            return ReadCarriers(input, carriers, partFields[part].size(), part == 0);
+        },
+        "restGarfield: transport table of " + definition.GetName() + ": ");
     return carriers;
 }
 
@@ -355,13 +323,8 @@ void RunTransportSimulation(const TRestDetectorMedium& medium, TRestDetectorTran
         }
 
         // The configuration used: the simulation section (all its conditions) and the program
-        YAML::Node generator = YAML::Clone(simulation.GetYAMLNode());
-        generator["program"] = medium.IsGas() ? "Magboltz (Garfield++)" : "Garfield++";
-        const std::time_t now = std::time(nullptr);
-        char date[32];
-        std::strftime(date, sizeof(date), "%Y-%m-%d %H:%M:%S", std::localtime(&now));
-        generator["date"] = date;
-        generator["code"] = REST_Version::GetSummary();
+        const YAML::Node generator =
+            MakeGenerator(medium.IsGas() ? "Magboltz (Garfield++)" : "Garfield++", simulation.GetYAMLNode());
 
         // Locked (other processes may write other media or tables) until the file is closed
         const MediumFileLock lock(mediumFile);

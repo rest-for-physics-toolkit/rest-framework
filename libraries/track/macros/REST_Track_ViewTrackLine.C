@@ -203,7 +203,7 @@ void DrawSplitSignals(const Event& event, const TRestDetectorReadout& readout, T
 bool TrackLineViewer::ReadLine(const std::string& prefix, const char* const observables[6], double origin[3],
                                double end[3]) const {
     TRestRun* run = fEvent ? fEvent->GetRestRun() : nullptr;
-    TTree* tree = run ? run->fAnalysisTree : nullptr;
+    TTree* tree = run ? run->GetAnalysisTree() : nullptr;
     if (!tree) return false;
 
     // Values of the current entry (TRestRun::GetEntry, called by the browser)

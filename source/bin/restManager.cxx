@@ -37,11 +37,14 @@
 /// - `--version`: prints the version of the code (REST_Version::GetSummary) and exits; it is also printed at
 ///   the start of each execution and stored in the output files.
 ///
-/// SIGINT, SIGTERM, SIGHUP and SIGQUIT request a clean stop (TRestManager::RequestStop).
+/// SIGINT, SIGTERM, SIGHUP and SIGQUIT request a clean stop (TRestManager::RequestStop); a second one ends
+/// the program at once (e.g. a second Ctrl+C when the stop hangs).
 
 #include <TROOT.h>
+#include <pthread.h>
 
 #include <csignal>
+#include <cstdlib>
 #include <iostream>
 #include <map>
 #include <string>
@@ -55,14 +58,25 @@
 #include "TRestVersion.h"
 #include "TRestYAMLUtils.h"
 
-/// \brief Waits (in its own thread) for one of the signals of waitSet, blocked in the other threads, and
-/// requests the stop of the TRestManager (TRestManager::RequestStop) when it arrives.
+/// \brief Waits (in its own thread) for the signals of waitSet, blocked in the other threads. The first one
+/// requests the stop of the TRestManager (TRestManager::RequestStop, a clean stop); a second one, if the
+/// stop hangs, ends the program with the default action of that signal (as without restManager).
 /// \param waitSet Signals to wait for.
 void SignalWaiterThread(sigset_t waitSet) {
     int signum = 0;
-    sigwait(&waitSet, &signum);
-    std::cout << "\n[SignalWaiter] signal " << signum << " captured, stopping..." << std::endl;
+    if (sigwait(&waitSet, &signum) != 0) return;
+    std::cout << "\n[SignalWaiter] signal " << signum << " captured, stopping (again to kill)..."
+              << std::endl;
     TRestManager::RequestStop();
+    if (sigwait(&waitSet, &signum) != 0) return;
+    // The default action, unblocked in this thread, so the signal raised here takes effect
+    std::signal(signum, SIG_DFL);
+    sigset_t raised;
+    sigemptyset(&raised);
+    sigaddset(&raised, signum);
+    pthread_sigmask(SIG_UNBLOCK, &raised, nullptr);
+    std::raise(signum);
+    std::_Exit(128 + signum);  // if the default action does not end the program
 }
 
 /// \brief Parses the command line options (see the file documentation), applies them to the TRestManager

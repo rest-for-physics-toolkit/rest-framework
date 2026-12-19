@@ -1,3 +1,27 @@
+/// \class TRestRawDAQMetadata
+/// Configuration of the data taking of restDAQ (packages/restDAQ), stored in each file it writes.
+///
+/// The run (numbers, tags, runInfo, output file) is the TRestRun of the same configuration.
+/// `updateRate` is raised to 1 s if smaller, and an invalid `maxFileSize` throws in LoadConfig.
+///
+///     daq:
+///       class: "TRestRawDAQMetadata"
+///       verbose: "info"           # silent, info or debug (also the `verbose` command of femclient)
+///       electronics: "FEMINOS"    # ARC, FEMINOS or DCC
+///       fems:
+///         - id: 0
+///           IP: "192.168.10.2"
+///       # DCC: the FECs read by each FEM
+///       #   - id: 0
+///       #     IP: "192.168.10.13"
+///       #     FECs: [0, 1, 2]
+///       TCM: "192.168.10.1"       # only for femclient --tcm
+///       nEvents: 0                # events of a run, 0: no limit
+///       time: 0 s                 # duration of a run, 0: no limit
+///       maxFileSize: "1GB"        # a new subrun (file) when reached
+///       updateRate: 5 s           # rate printout and Prometheus update
+///       prometheusAddress: "0.0.0.0:8080"
+
 #include "TRestRawDAQMetadata.h"
 
 #include <algorithm>

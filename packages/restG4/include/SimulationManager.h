@@ -11,13 +11,20 @@
 #include <atomic>
 #include <chrono>
 #include <cstdint>
+#include <map>
 #include <mutex>
-#include <queue>
 #include <set>
 #include <string>
 #include <thread>
+#include <unordered_map>
+#include <unordered_set>
+#include <vector>
 
+#include "EventBuilder.h"
+
+class G4Event;
 class G4ParticleDefinition;
+class G4VPhysicalVolume;
 class G4Step;
 class G4Track;
 class TRestGeant4BiasingVolume;
@@ -49,10 +56,14 @@ struct BiasingParticle {
 /// the queue of events to write, the counters and the stop conditions.
 ///
 /// Created once in the master thread. Each worker thread has its own OutputManager (thread_local), which
-/// builds the TRestGeant4Event of the current event and submits it to the queue (InsertEvent); WriteEvents
-/// writes the queued events in the TRestRun output tree, one thread at a time. The run stops when nEvents
+/// builds the TRestGeant4Event of the current event and, at the end of each Geant4 event, submits its
+/// events (sub-events; none if not stored) to the queue (InsertEvents); WriteEvents writes the queued
+/// events in the TRestRun output tree in Geant4 event ID order, one thread at a time: with the primaries
+/// seeded per event (PrimaryGeneratorAction) and Geant4 seeding each event, a multithreaded run gives the
+/// same output whatever the number of threads. The run stops when nEvents
 /// are simulated, the requested entries are stored, the time limit is reached or on CTRL-C
-/// (StopSimulation).
+/// (StopSimulation; the handler only sets a flag, read at the start of the next event, and a second CTRL-C
+/// ends the program at once).
 ///
 /// Volume biasing (`biasingVolumes` of the metadata): Application runs a Geant4 run (BeamOn) per stage.
 /// During stage k (k < number of volumes) the worker threads store the particles entering volume k
@@ -74,16 +85,18 @@ class SimulationManager {
 
     TRestGeant4Event fEvent;  // Branch on EventTree
 
-    /// \brief Queues an event to be written (thread safe); the pointer is moved
-    void InsertEvent(std::unique_ptr<TRestGeant4Event>& event);
+    /// \brief Queues the events (sub-events, possibly none) of a finished Geant4 event to be written in
+    /// event ID order (thread safe); the events are moved
+    void InsertEvents(int eventID, std::vector<std::unique_ptr<TRestGeant4Event>>& events);
 
-    // blocking=false returns immediately if another thread is already writing (it drains the queue)
-    /// \brief Writes the queued events in the event tree of the TRestRun (the tracks are cleared if the
-    /// metadata does not store them) and stops the simulation when the requested number of entries is
-    /// reached. Every kAutoSaveSeconds the output trees are saved in the file (TTree::AutoSave), so a job
-    /// that dies keeps the events written up to then
+    /// \brief Writes the queued events of the consecutive Geant4 events from the next event ID in the event
+    /// tree of the TRestRun (the tracks are cleared if the metadata does not store them) and stops the
+    /// simulation when the requested number of entries is reached. Every kAutoSaveSeconds the output trees
+    /// are saved in the file (TTree::AutoSave), so a job that dies keeps the events written up to then
     /// \param blocking if false, returns immediately when another thread is already writing
-    void WriteEvents(bool blocking = true);
+    /// \param flush if true (end of the run), all the queued events in ID order, also after the IDs never
+    /// finished (an aborted run); the next run starts again from event ID 0
+    void WriteEvents(bool blocking = true, bool flush = false);
 
     /// Thread that writes the progress every 2 s
     std::unique_ptr<std::thread> fPeriodicPrintThread = nullptr;
@@ -97,11 +110,11 @@ class SimulationManager {
     /// \brief The TRestGeant4PhysicsLists of the configuration
     inline TRestGeant4PhysicsLists* GetRestPhysicsLists() const { return fRestGeant4PhysicsLists; }
 
-    /// \brief Sets the TRestRun (owned by the SimulationManager from now on)
+    /// \brief Sets the TRestRun (not owned: the TRestGeant4Manager of the Application, deleted after this)
     inline void SetRestRun(TRestRun* run) { fRestRun = run; }
-    /// \brief Sets the TRestGeant4Metadata (owned by the SimulationManager from now on)
+    /// \brief Sets the TRestGeant4Metadata (not owned, as the run)
     inline void SetRestMetadata(TRestGeant4Metadata* metadata) { fRestGeant4Metadata = metadata; }
-    /// \brief Sets the TRestGeant4PhysicsLists (owned by the SimulationManager from now on)
+    /// \brief Sets the TRestGeant4PhysicsLists (not owned, as the run)
     inline void SetRestPhysicsLists(TRestGeant4PhysicsLists* physicsLists) {
         fRestGeant4PhysicsLists = physicsLists;
     }
@@ -109,9 +122,9 @@ class SimulationManager {
     /// \brief Whether the progress thread must end
     bool GetPeriodicPrintThreadEndFlag() const { return fPeriodicPrintThreadEndFlag; }
 
-    /// \brief Start of the run (master or serial thread only): CTRL-C handler, start time (at the first run
-    /// only, the time limit is for the whole simulation), events of the run, processed events to 0 and
-    /// progress thread
+    /// \brief Start of the run (master or serial thread only): CTRL-C handler and start time (both at the
+    /// first run only, the time limit is for the whole simulation), events of the run, processed events to 0
+    /// and progress thread
     void BeginOfRunAction();
     /// \brief End of the run (master or serial thread only): writes the events left, ends the progress
     /// thread and, in the first biasing stage (or without biasing), sets the number of events of the metadata
@@ -196,7 +209,10 @@ class SimulationManager {
     static thread_local OutputManager* fOutputManager;
     std::mutex fSimulationManagerMutex;
     std::mutex fWriteMutex;  // serializes fEvent and TTree::Fill, never held while pushing events
-    std::queue<std::unique_ptr<TRestGeant4Event> > fEventContainer;
+    /// Events of the finished Geant4 events not written yet, by event ID (fSimulationManagerMutex)
+    std::map<int, std::vector<std::unique_ptr<TRestGeant4Event>>> fPendingEvents;
+    /// Next Geant4 event ID to write (fSimulationManagerMutex)
+    int fNextEventID = 0;
     /// Seconds between two saves of the output trees (TTree::AutoSave) by WriteEvents
     static constexpr double kAutoSaveSeconds = 300;
     /// Elapsed time (GetElapsedTime) of the last save of the output trees (fWriteMutex)
@@ -251,9 +267,12 @@ class OutputManager {
     /// sources (except Decay0 sources and the cry generator)
     void UpdateEvent();
     /// \brief If the event is valid (and the biasing stage is the output one), removes the unwanted tracks
-    /// (if configured) and, without registerEmptyTracks, the empty tracks, sets its wall times and submits it
-    /// to be written; then starts a new event
+    /// (if configured) and, without registerEmptyTracks, the empty tracks, sets its wall times and keeps it
+    /// to be written at the end of the Geant4 event; then starts a new event
     void FinishAndSubmitEvent();
+    /// \brief End of a Geant4 event: FinishAndSubmitEvent and the events kept for this Geant4 event (none
+    /// if not stored) queued in the SimulationManager (InsertEvents), which writes them in event ID order
+    void EndOfEventAction(int eventID);
 
     /// \brief Whether the event has no tracks
     bool IsEmptyEvent() const;
@@ -261,8 +280,6 @@ class OutputManager {
     /// \brief Whether the event is stored: not empty and, unless saveAllEvents, with an energy in the
     /// sensitive volumes above 0 and inside the energy range stored of the metadata
     bool IsValidEvent() const;
-    bool IsValidTrack(const G4Track*) const;  // TODO
-    bool IsValidStep(const G4Step*) const;    // TODO
 
     /// \brief Inserts a new track in the event
     void RecordTrack(const G4Track*);
@@ -287,11 +304,27 @@ class OutputManager {
     /// this event (each one with the probability `chance` of its activeVolumes entry)
     void BeginOfEventAction();
 
-    /// \brief False if the hits of the active volume are not stored in the current Geant4 event (its
-    /// `chance` draw failed at BeginOfEventAction; the same for all its sub-events)
-    inline bool IsVolumeStoredInEvent(const std::string& volume) const {
-        return fVolumesNotStored.count(volume) == 0;
+    /// The information of a volume used at each step, from the metadata
+    struct VolumeInfo {
+        int id = -1;           ///< Volume ID (-1 if not in the volume ID map)
+        int activeIndex = -1;  ///< Index in the active volumes of the metadata (-1: not active)
+        bool kill = false;     ///< Kill volume
+    };
+    /// \brief The information of a physical volume, computed from its name at its first step in this thread
+    const VolumeInfo& GetVolumeInfo(const G4VPhysicalVolume* volume);
+    /// \brief True if the hits of the active volume `activeIndex` are stored in the current Geant4 event
+    /// (false if not active or if its `chance` draw failed at BeginOfEventAction; the same for all its
+    /// sub-events)
+    inline bool IsActiveVolumeStoredInEvent(int activeIndex) const {
+        return activeIndex >= 0 && fActiveVolumeNotStored[activeIndex] == 0;
     }
+    /// \brief True if the hits of the volume ID are stored in the current Geant4 event (active and stored)
+    bool IsVolumeIDStoredInEvent(int volumeID) const;
+    /// \brief True the first time a particle ID is seen by this thread (its name is then inserted in the
+    /// physics information of the metadata, shared by the threads)
+    inline bool IsNewParticleID(int id) { return fParticleIDsInserted.insert(id).second; }
+    /// \brief True the first time a process ID is seen by this thread
+    inline bool IsNewProcessID(int id) { return fProcessIDsInserted.insert(id).second; }
     /// \brief Updates the primaries of the event from the Geant4 event
     void UpdatePrimaryData(const G4Event* event);
 
@@ -317,6 +350,10 @@ class OutputManager {
 
    private:
     std::unique_ptr<TRestGeant4Event> fEvent{};
+    /// Fills fEvent from the tracks and steps of Geant4
+    EventBuilder fEventBuilder{*this};
+    /// The events (sub-events) of the current Geant4 event to be written (EndOfEventAction)
+    std::vector<std::unique_ptr<TRestGeant4Event>> fSubmittedEvents;
     SimulationManager* fSimulationManager = nullptr;
 
     std::atomic<int> fProcessedEventsCounter{0};
@@ -325,8 +362,18 @@ class OutputManager {
     double fEventTimeWallPrimaryGeneration = 0;
     std::chrono::high_resolution_clock::time_point fEventTimeStart;
 
-    /// The active volumes whose hits are not stored in the current Geant4 event (`chance` < 1)
-    std::set<std::string> fVolumesNotStored;
+    /// Per active volume (index), 1 if its hits are not stored in the current Geant4 event (`chance` < 1)
+    std::vector<char> fActiveVolumeNotStored;
+    /// The active volumes with `chance` < 1 (index, chance), in their order (the draws of each event)
+    std::vector<std::pair<int, double>> fActiveVolumeChances;
+    /// The index in the active volumes of the volume IDs of the active volumes
+    std::unordered_map<int, int> fActiveIndexOfVolumeID;
+    /// The tables of the active volumes are built (first event of the thread)
+    bool fActiveVolumeTablesBuilt = false;
+    /// The information of the physical volumes already stepped in (lookups only)
+    std::unordered_map<const G4VPhysicalVolume*, VolumeInfo> fVolumeInfo;
+    /// The particle and process IDs already inserted in the physics information by this thread
+    std::unordered_set<int> fParticleIDsInserted, fProcessIDsInserted;
 
     /// Secondaries of the steps entering a biasing volume, killed when stacked (cleared at each event)
     std::set<const G4Track*> fBiasingKilledSecondaries;
@@ -340,9 +387,8 @@ class OutputManager {
     /// \brief registerEmptyTracks false: removes the tracks without hits in the volumes stored, the ones
     /// with only their initial hit (always stored) outside them. The parent ID of the other tracks is kept
     void RemoveEmptyTracks();
-    /// \brief Removes from the event the tracks (and their hits) not in `trackIDsToKeep`, and rebuilds the
-    /// track ID index
-    void RemoveTracks(const std::set<int>& trackIDsToKeep);
+    /// \brief Builds the active volume tables of the thread from the metadata (chances, volume IDs)
+    void BuildActiveVolumeTables();
 
     friend class StackingAction;
 };

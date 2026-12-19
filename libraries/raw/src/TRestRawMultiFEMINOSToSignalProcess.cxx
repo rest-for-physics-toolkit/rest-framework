@@ -1,8 +1,30 @@
+/// \class TRestRawMultiFEMINOSToSignalProcess
+/// Decodes the binary files (.aqs) of the Feminos cards, a single card or several through a TCM,
+/// into TRestRawSignalEvent.
+///
+/// The input file is the `inputFileName` of the TRestRun. Its number of events is not known: the file is
+/// read until its end (InputFinished), single-thread. The DAQ id of a channel is
+/// channel + 72 · (4 · card + chip). The event ID is the event count of the Feminos and its time the start
+/// time of the file header plus the 48-bit Feminos timestamp (10 ns ticks). Each signal has 512 time bins:
+/// the samples are placed from the time bin given by the data (PFX_TIME_BIN_IX, one per pulse with zero
+/// suppression), 0 in the bins not sent; channels without samples are not added.
+///
+/// No parameters: an event inside a built event (Start/End of Built Event, written by the DAQ also for a
+/// single card) ends at its End of Built Event, so with several cards it holds the frames of all of them;
+/// an event outside a built event ends at the End of Event of the card. No observables.
+///
+/// Example (see libraries/raw/examples/MultiFEMINOSToRaw.yaml):
+/// \code
+/// multiFeminosToSignal:
+///   class: "TRestRawMultiFEMINOSToSignalProcess"
+/// \endcode
+
 #include "TRestRawMultiFEMINOSToSignalProcess.h"
 
 #include <algorithm>
 #include <filesystem>
 
+#include "TRestRawInputFile.h"
 #include "TRestRawSignalEvent.h"
 #include "TRestRun.h"
 
@@ -61,8 +83,9 @@ constexpr int kChipsPerCard = 4;
 // Time bins of a signal (SCA cells of AGET, 511 for AFTER): the samples are placed at their time bin, 0 in
 // the bins not sent (zero suppression), as FEMDAQ
 constexpr int kSignalBins = 512;
-// Period of the Feminos timestamp (s)
-constexpr double kTimestampTick = 2e-8;
+// Period of the Feminos timestamp (s): 10 ns, as restDAQ (checked on the LSC run 1094: the last event of
+// each file at the modification time of the file)
+constexpr double kTimestampTick = 1e-8;
 }  // namespace
 
 TRestRawMultiFEMINOSToSignalProcess::TRestRawMultiFEMINOSToSignalProcess() : TRestEventProcess() {
@@ -88,11 +111,6 @@ TRestRawMultiFEMINOSToSignalProcess::~TRestRawMultiFEMINOSToSignalProcess() {
 void TRestRawMultiFEMINOSToSignalProcess::LoadConfig() {
     TRestEventProcess::LoadConfig();
 
-    if (!fNode || fNode.IsNull()) {
-        RESTError << "TRestRawMultiFEMINOSToSignalProcess::LoadConfig YAML node is missing" << RESTendl;
-        return;
-    }
-
     UpdateParamsFromYAML<TRestRawMultiFEMINOSToSignalProcess>(fNode);
     UpdateYAMLFromParams<TRestRawMultiFEMINOSToSignalProcess>(fNode);
 }
@@ -104,14 +122,8 @@ bool TRestRawMultiFEMINOSToSignalProcess::ReadWords(unsigned short* words, size_
 }
 
 void TRestRawMultiFEMINOSToSignalProcess::InitProcess() {
-    const std::string inputFileName = fRunInfo ? fRunInfo->GetInputFileName() : "";
-    if (inputFileName.empty() || inputFileName == "Null") {
-        throw std::runtime_error("TRestRawMultiFEMINOSToSignalProcess: the TRestRun has no inputFileName");
-    }
-    if (std::filesystem::path(inputFileName).extension() != ".aqs") {
-        throw std::runtime_error("TRestRawMultiFEMINOSToSignalProcess: the input file is not a .aqs file: " +
-                                 inputFileName);
-    }
+    const std::string inputFileName =
+        TRestRawInputFile::Resolve("TRestRawMultiFEMINOSToSignalProcess", fRunInfo, ".aqs");
 
     fInputBinFile = fopen(inputFileName.c_str(), "rb");
     if (!fInputBinFile) {
@@ -179,6 +191,12 @@ bool TRestRawMultiFEMINOSToSignalProcess::ProcessEvent(const TRestEvent& input, 
             unsigned short* words = fFrame.data();
             if (!ReadWords(words, 1)) {
                 RESTDebug << "End of file reached" << RESTendl;
+                // An event started (signals read) without its End of Event frame: the file was cut
+                if (signalEvent.GetNumberOfSignals() > 0) {
+                    RESTWarning << "TRestRawMultiFEMINOSToSignalProcess: event " << signalEvent.GetID()
+                                << " incomplete at the end of the file (" << signalEvent.GetNumberOfSignals()
+                                << " signals, no End of Event), dropped" << RESTendl;
+                }
                 fFinished = true;
                 return false;
             }
@@ -284,6 +302,7 @@ bool TRestRawMultiFEMINOSToSignalProcess::ReadFrame(const unsigned short* data, 
             const unsigned int eventCount = (static_cast<unsigned int>(p[5]) << 16) | p[4];
             p += 6;
             // 48-bit timestamp, 16 LSBs first (Feminos manual, data frame); legacy REST used 2^31 and 2^15
+            // with 20 ns, the same times as 2^32 and 2^16 with 10 ns but for the 16 LSBs
             const unsigned long long timestamp = (static_cast<unsigned long long>(t2) << 32) |
                                                  (static_cast<unsigned long long>(t1) << 16) | t0;
             const double time = fStartTime + timestamp * kTimestampTick;

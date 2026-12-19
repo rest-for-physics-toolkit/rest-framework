@@ -26,9 +26,9 @@ class TTimer;
 ///
 /// It reads the tree TRestRawSignalEvent of a REST file (e.g. written by femclient, package restDAQ) and,
 /// in the live mode, follows the file while it is written (TTree::Refresh, it sees the events of the last
-/// AutoSave of femclient) and opens the next subrun or run
-/// (`Run<run>_..._<subrun>.root`, first subrun 000) when "Auto-load Next Run" is checked. Launched with the
-/// macro REST_DAQViewer(configFile, dataFile) of restRoot.
+/// AutoSave of femclient) and opens the next subrun or run (`Run<run>_..._<subrun>.root`, first subrun the
+/// lowest one: 001 for restDAQ) when "Auto-load Next Run" is checked. Launched with the macro
+/// REST_DAQViewer(configFile, dataFile) of restRoot.
 ///
 /// The histograms, and what the viewer takes from the configuration (readouts, pulse parameters, binning of
 /// the spectra, drawAllPulses), are those of TRestDAQMonitor; the window reads the files, follows the runs
@@ -68,6 +68,8 @@ class TRestDAQViewer : public TGMainFrame {
     int fCurrentSubrun = -1;
     int fCumulativeEntries = 0;
     TString fBaseFileName = "";
+    /// newRun of the last LoadDataFile that found no tree yet, for its retry
+    bool fPendingNewRun = true;
     TString fConfigFile = "";
 
     /// Histograms of the readouts and the rate
@@ -122,14 +124,15 @@ class TRestDAQViewer : public TGMainFrame {
     void OpenConfig();
     /// \brief Loads again the current configuration file, e.g. after editing it (button Reload Config).
     void ReloadConfig();
-    /// \brief Button Reload Run: CheckNewFile(0), i.e. reloads the current run from its first subrun (000),
-    /// with the histograms reset as for a new run.
+    /// \brief Button Reload Run: CheckNewFile(0), i.e. reloads the current run from its first subrun (the
+    /// lowest one), with the histograms reset as for a new run.
     void ReloadRun();
     /// \brief Starts or stops the live mode (button DAQ Live Mode): NextEvent every 100 ms and
     /// CheckForNewData every 5 s.
     void ToggleAuto();
-    /// \brief In the live mode with Auto-load Next Run checked, once all the events of the file are read,
-    /// looks for the next subrun or run (CheckNewFile).
+    /// \brief In the live mode: opens the current file again while it has no tree yet (a run or subrun
+    /// just started); with Auto-load Next Run checked, once all the events of the file are read, looks for
+    /// the next subrun or run (CheckNewFile).
     void CheckForNewData();
     /// \brief Opens, in the directory of the current file, the next file of the run
     /// (TRestDAQMonitor::FindNextFile): the next subrun, or the first subrun of the run `run + offset`

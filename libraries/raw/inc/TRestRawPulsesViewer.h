@@ -21,14 +21,7 @@ class TVirtualPad;
 /// event drawn by ASIC, a pad for each ASIC with signals in the event (signal ID = channel + 72 ASIC + 288
 /// card, as written by femclient and TRestRawMultiFEMINOSToSignalProcess), the color by channel.
 ///
-/// It reads the tree TRestRawSignalEvent of a REST file; a file being written is followed (TTree::Refresh
-/// at the last event). Buttons: open a file, previous and next event, jump to an entry, save the canvas
-/// (PDF), quit. Quit, or closing the window, terminates the ROOT application. Launched with the macro
-/// REST_Raw_PulsesViewer(fileName) of restRoot:
-/// \code
-/// restRoot
-/// [0] REST_Raw_PulsesViewer("RawSignals.root")
-/// \endcode
+/// The details are described in the class documentation (TRestRawPulsesViewer.cxx).
 ///
 /// \author JuanAn García <juanangp@unizar.es>
 class TRestRawPulsesViewer : public TGMainFrame {

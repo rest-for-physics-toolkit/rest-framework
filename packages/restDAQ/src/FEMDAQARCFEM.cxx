@@ -1,6 +1,8 @@
 
 #include "FEMDAQARCFEM.h"
 
+#include <algorithm>
+#include <cstdio>
 #include <filesystem>
 #include <future>
 
@@ -93,7 +95,7 @@ void FEMDAQARCFEM::SendCommand(const char* cmd) {
         for (auto& f : futures) {
             f.get();
         }
-    } catch (const std::runtime_error& e) {
+    } catch (const std::exception& e) {
         std::cout << "[CRITICAL] Command failed: " << e.what() << std::endl;
         throw;
     }
@@ -112,6 +114,17 @@ void FEMDAQARCFEM::SendCommand(const char* cmd, FEMProxy& FEM, bool wait) {
 
     FEM.cmd_sent++;
     waitForCmd(FEM, repliesBefore);
+    // An error of the FEM (e.g. an invalid command) is written and the commands go on; a timeout throws
+    if (const uint16_t error = FEM.lastReplyError) {
+        char code[8];
+        std::snprintf(code, sizeof(code), "0x%04X", error);
+        std::string command = cmd;
+        while (!command.empty() && (command.back() == '\n' || command.back() == '\r')) command.pop_back();
+        const std::string message = "[!] FEM " + std::to_string(FEM.femID) + " replied the error code " +
+                                    code + " to '" + command + "'";
+        std::cout << message << std::endl;
+        WriteLog(FEM, message);
+    }
 }
 
 void FEMDAQARCFEM::CreditsShow() {
@@ -133,7 +146,7 @@ void FEMDAQARCFEM::waitForCmd(FEMProxy& FEM, uint32_t repliesBefore) {
         auto now = std::chrono::steady_clock::now();
         // 10 seconds timeout
         if (std::chrono::duration_cast<std::chrono::seconds>(now - start).count() > 10) {
-            throw std::runtime_error("Timeout waiting for FEM " + std::to_string(FEM.femID) + " response");
+            throw CommandTimeout("Timeout waiting for FEM " + std::to_string(FEM.femID) + " response");
         }
         if (stopReceiver) break;
     }
@@ -215,6 +228,8 @@ void FEMDAQARCFEM::FEMReceiverThread(FEMProxy& FEM) {
             }
         } else {
             PrintMonitoring(&buf_rcv[1], size - 1, FEM);
+            const bool configFrame = !packetAPI.isMFrame(&buf_rcv[1]) && size > 2;
+            FEM.lastReplyError = configFrame ? buf_rcv[2] : 0;
             FEM.cmd_rcv++;
         }
     }
@@ -246,8 +261,16 @@ void FEMDAQARCFEM::startDAQ(const std::vector<std::string>& flags) {
 
     for (auto& FEM : FEMArray) {
         if (FEM.active) {
-            futures.push_back(
-                std::async(std::launch::async, [this, &FEM]() { this->SendDAQCmdThread(FEM); }));
+            // A failed request thread ends the run: the others stop (stopRun) instead of going on without
+            // that FEM, and their futures, waited for below or destroyed, do not block for ever
+            futures.push_back(std::async(std::launch::async, [this, &FEM]() {
+                try {
+                    this->SendDAQCmdThread(FEM);
+                } catch (...) {
+                    stopRun = true;
+                    throw;
+                }
+            }));
         }
     }
 
@@ -255,8 +278,11 @@ void FEMDAQARCFEM::startDAQ(const std::vector<std::string>& flags) {
         for (auto& f : futures) {
             f.get();
         }
-    } catch (const std::runtime_error& e) {
+    } catch (const std::exception& e) {
         std::cout << "[CRITICAL] DAQ command failed: " << e.what() << std::endl;
+        stopRun = true;
+        for (auto& f : futures)
+            if (f.valid()) f.wait();
         stopDAQ();
         throw;
     }
@@ -313,10 +339,31 @@ void FEMDAQARCFEM::PrintMonitoring(uint16_t* buff, const uint16_t& size, FEMProx
     }
 }
 
+FEMDAQARCFEM::SyncVote FEMDAQARCFEM::VoteSync(const std::vector<std::pair<uint32_t, uint64_t>>& events,
+                                              uint64_t tolerance) {
+    auto tsDiff = [](uint64_t a, uint64_t b) { return a > b ? a - b : b - a; };
+    SyncVote vote;
+    int bestVotes = 0;
+    const int nActive = static_cast<int>(events.size());
+    for (int i = 0; i < nActive; i++) {
+        if (events[i].first == FEMProxy::kNoEvCount) continue;  // Event without header
+        int votes = 0;
+        for (const auto& other : events)
+            if (other.first != FEMProxy::kNoEvCount && tsDiff(other.second, events[i].second) <= tolerance)
+                ++votes;
+        if (votes > bestVotes) {
+            bestVotes = votes;
+            vote.reference = i;
+        }
+    }
+    vote.inSync = (bestVotes == nActive);
+    vote.hasMajority = (bestVotes * 2 > nActive);
+    return vote;
+}
+
 void FEMDAQARCFEM::EventBuilder() {
     // Max timestamp difference allowed between FEMs, in ticks of 10 ns
     constexpr uint64_t kTsTolerance = 100;
-    auto tsDiff = [](uint64_t a, uint64_t b) { return a > b ? a - b : b - a; };
 
     double lastTimeSaved = runStartTime;
     uint32_t ev_count = 0;
@@ -328,7 +375,10 @@ void FEMDAQARCFEM::EventBuilder() {
 
     bool newEvent = true;
     bool emptyBuffer = true;
-    int tC = 0;
+    // Iterations without an event built: at the stop the events left are built until none is completed for
+    // kDrainIdle of them (frames still arriving after the last requests), instead of a fixed number
+    constexpr int kDrainIdle = 200;
+    int idle = 0;
     std::vector<uint16_t> eventBuffer;
     eventBuffer.reserve(72 * 4 * 600);
     std::vector<uint16_t> localBuffer;  // swapped with FEM.tmpBuffer
@@ -362,7 +412,9 @@ void FEMDAQARCFEM::EventBuilder() {
 
     while (!(emptyBuffer && stopEventBuilder)) {
         emptyBuffer = true;
-        newEvent = true;
+        // No event without an active FEM
+        newEvent = false;
+        for (const auto& FEM : FEMArray) newEvent |= FEM.active;
 
         for (auto& FEM : FEMArray) {
             if (!FEM.active)  // Inactive FEMs never send data
@@ -419,25 +471,17 @@ void FEMDAQARCFEM::EventBuilder() {
 
             // Check the sync of the FEMs: the events must have the same time.
             // The reference is the FEM whose time agrees with most of the FEMs
-            const FEMProxy* ref = nullptr;
-            int nActive = 0, bestVotes = 0;
+            std::vector<std::pair<uint32_t, uint64_t>> events;
+            std::vector<const FEMProxy*> activeFEMs;
             for (const auto& FEM : FEMArray) {
                 if (!FEM.active) continue;
-                ++nActive;
-                if (FEM.evCount == FEMProxy::kNoEvCount)  // Event without header
-                    continue;
-                int votes = 0;
-                for (const auto& other : FEMArray)
-                    if (other.active && other.evCount != FEMProxy::kNoEvCount &&
-                        tsDiff(other.evTs, FEM.evTs) <= kTsTolerance)
-                        ++votes;
-                if (votes > bestVotes) {
-                    bestVotes = votes;
-                    ref = &FEM;
-                }
+                events.emplace_back(FEM.evCount, FEM.evTs);
+                activeFEMs.push_back(&FEM);
             }
-            const bool inSync = (bestVotes == nActive);
-            const bool hasMajority = (bestVotes * 2 > nActive);
+            const SyncVote vote = VoteSync(events, kTsTolerance);
+            const FEMProxy* ref = vote.reference >= 0 ? activeFEMs[vote.reference] : nullptr;
+            const bool inSync = vote.inSync;
+            const bool hasMajority = vote.hasMajority;
 
             ++nChecked;
             if (!inSync) ++nOutOfSync;
@@ -492,16 +536,16 @@ void FEMDAQARCFEM::EventBuilder() {
             sEvent.Initialize();
         }
 
+        idle = newEvent ? 0 : std::min(idle + 1, kDrainIdle);  // bounded: a run of days would overflow it
         if (stopEventBuilder) {
-            for (auto& FEM : FEMArray)
-                if (tC % 100 == 0) {
-                    if (runConfig.verboseLevel >= RunConfig::Verbosity::REST_Debug)
-                        std::cout << "FEM " << FEM.femID << " Buffer size " << FEM.buffer.size() << std::endl;
-                }
-            tC++;
-            if (tC >= 500) break;
+            if (idle % 100 == 1 && runConfig.verboseLevel >= RunConfig::Verbosity::REST_Debug)
+                for (auto& FEM : FEMArray)
+                    std::cout << "FEM " << FEM.femID << " Buffer size " << FEM.buffer.size() << std::endl;
+            if (idle >= kDrainIdle) break;
         }
-        std::this_thread::sleep_for(std::chrono::microseconds(500));
+        // No pause while events are built (one event per FEM per iteration): the builder keeps up with the
+        // FEMs instead of about 2 kHz
+        if (!newEvent) std::this_thread::sleep_for(std::chrono::microseconds(500));
     }
 
     if (runConfig.verboseLevel >= RunConfig::Verbosity::REST_Info)

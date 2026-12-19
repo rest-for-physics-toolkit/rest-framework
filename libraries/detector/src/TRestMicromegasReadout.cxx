@@ -5,6 +5,7 @@
 #include <limits>
 #include <map>
 #include <stdexcept>
+#include <string>
 
 #include "TGeoBBox.h"
 #include "TGeoManager.h"
@@ -63,6 +64,14 @@ void TRestMicromegasReadoutParameters::LoadConfig() {
     }
     // A unit vector
     for (auto& component : fNormal) component = component > 0 ? 1 : component < 0 ? -1 : 0;
+    if (fNChannels <= 0 || fPitch <= 0 || fThickness <= 0 || fGasThickness < 0) {
+        throw std::runtime_error(
+            "TRestMicromegasReadoutParameters: nChannels, pitch and thickness must be positive and "
+            "gasThickness not negative (nChannels " +
+            std::to_string(fNChannels) + ", pitch " + std::to_string((double)fPitch) + " mm, thickness " +
+            std::to_string((double)fThickness) + " mm, gasThickness " +
+            std::to_string((double)fGasThickness) + " mm)");
+    }
     UpdateYAMLFromParams<TRestMicromegasReadoutParameters>(fNode);
 }
 
@@ -110,11 +119,30 @@ void TRestMicromegasReadout::BuildGeometry() {
             "TRestMicromegasReadout: 'readoutParameters' section is missing or fNode is not initialized!");
     }
 
-    InitializeReadout();
+    // A readout not configured (default constructor) keeps the default parameters (no strips); a configured
+    // one has been checked by TRestMicromegasReadoutParameters::LoadConfig
+    if (fReadoutParams.fNChannels <= 0) {
+        throw std::runtime_error("TRestMicromegasReadout '" + fName +
+                                 "': no readoutParameters (nChannels, pitch, thickness)");
+    }
+
+    // The decoding read and checked before creating the geometry: an error must not leave a geometry half
+    // built as gGeoManager (the TGeoManager of InitializeReadout), used by the overlap checks of other
+    // readouts
     if (!LoadDecoding(fDecodingFile)) {
         throw std::runtime_error("TRestMicromegasReadout::BuildGeometry - cannot load the decoding file '" +
                                  fDecodingFile + "' (not found or without channels)");
     }
+    // Physical IDs of the strips: 0 to 2 nChannels - 1 (2 nChannels is the unique ID of the gas)
+    for (const auto& [physicalID, daqID] : fPhysicalToDAQMap) {
+        if (physicalID < 0 || physicalID >= 2 * fReadoutParams.fNChannels) {
+            throw std::runtime_error("TRestMicromegasReadout '" + fName + "': physical ID " +
+                                     std::to_string(physicalID) + " (DAQ channel " + std::to_string(daqID) +
+                                     ") of " + fDecodingFile + " out of [0, " +
+                                     std::to_string(2 * fReadoutParams.fNChannels) + ")");
+        }
+    }
+    InitializeReadout();
 
     const auto pitch = fReadoutParams.fPitch;
     const auto nChannels = fReadoutParams.fNChannels;
@@ -129,10 +157,9 @@ void TRestMicromegasReadout::BuildGeometry() {
 
     double pixelSize = pitch / std::sqrt(2.0);
 
+    // The pixels are squares turned 45 degrees (a square is the same turned 180 degrees more)
     TGeoRotation* rot45 = new TGeoRotation("rot45");
     rot45->RotateZ(45.0);
-    TGeoRotation* rotMinus135 = new TGeoRotation("rotMinus135");
-    rotMinus135->RotateZ(-135.0);
 
     TGeoMedium* copperMedium = fGeoManager->GetMedium("copper_medium");
     if (!copperMedium) {
@@ -197,9 +224,8 @@ void TRestMicromegasReadout::BuildGeometry() {
     // The positions are the nominal ones of GetPositionFromChannel (those of the DAQ).
     // X channel nCh (physical ID nChannels + nCh): column of pixels at x = nCh * pitch - pitch / 4
     for (int nCh = 0; nCh < nChannels; ++nCh) {
-        TGeoRotation* rot = nCh == 0 ? rotMinus135 : rot45;
         for (int nPix = 0; nPix < nChannels; ++nPix) {
-            addPixel(nCh * pitch - pitch / 4.0, (0.5 + nPix) * pitch, rot, nChannels + nCh, true);
+            addPixel(nCh * pitch - pitch / 4.0, (0.5 + nPix) * pitch, rot45, nChannels + nCh, true);
         }
     }
 
@@ -315,12 +341,12 @@ ROOT::Math::XYZVector TRestMicromegasReadout::GetPositionFromChannel(int daqID) 
 
     if (isChannelX) {
         int nCh = targetPhysicalID - fReadoutParams.fNChannels;
-        double localY_fixed = nCh * fReadoutParams.fPitch - fReadoutParams.fPitch / 4.0;
-        posX = localY_fixed + offsetX + fReadoutParams.fPositionRelative[axisX];
+        const double localX = nCh * fReadoutParams.fPitch - fReadoutParams.fPitch / 4.0;
+        posX = localX + offsetX + fReadoutParams.fPositionRelative[axisX];
     } else {
         int nCh = targetPhysicalID;
-        double localX_fixed = (1.0 + nCh) * fReadoutParams.fPitch;
-        posY = localX_fixed + offsetY + fReadoutParams.fPositionRelative[axisY];
+        const double localY = (1.0 + nCh) * fReadoutParams.fPitch;
+        posY = localY + offsetY + fReadoutParams.fPositionRelative[axisY];
     }
 
     // Global axes: the strip coordinate on its axis, the others NaN

@@ -142,28 +142,20 @@ TRestDataSetSignalSelection::TRestDataSetSignalSelection(const std::string& inst
 
 void TRestDataSetSignalSelection::LoadConfig() {
     UpdateParamsFromYAML<TRestDataSetSignalSelection>(fNode);
+    CheckBaseConfig();
     const std::string context = "TRestDataSetSignalSelection '" + fName + "'";
     if (fObservable.empty()) throw std::runtime_error(context + ": no observable");
     if (!(fQuantiles.first >= 0 && fQuantiles.first < fQuantiles.second && fQuantiles.second <= 1))
         throw std::runtime_error(context + ": quantiles [lower, upper] with 0 <= lower < upper <= 1 needed");
-    if (fFolds < 1) throw std::runtime_error(context + ": folds " + std::to_string(fFolds) + " (at least 1)");
-    if (fFolds > 1 && fFoldColumn.empty()) throw std::runtime_error(context + ": folds without foldColumn");
+    CheckFolds(context, fFolds, fFoldColumn);
     UpdateYAMLFromParams<TRestDataSetSignalSelection>(fNode);
 }
 
-std::string TRestDataSetSignalSelection::GetFoldExpression() const {
-    if (fFolds == 1) return "0";
-    // Non-negative also for a negative value of the column (as TRestDataSetTMVA)
-    const std::string n = std::to_string(fFolds) + "LL";
-    return "static_cast<int>((static_cast<long long>(" + fFoldColumn + ") % " + n + " + " + n + ") % " + n +
-           ")";
-}
-
-void TRestDataSetSignalSelection::ComputeParameters(const TRestDataSet&, ROOT::RDF::RNode frame) {
+void TRestDataSetSignalSelection::ComputeParameters(const TRestDataSet& reference, ROOT::RDF::RNode frame) {
     const std::string context = "TRestDataSetSignalSelection '" + fName + "'";
     auto taken = frame.Take<double>(AsDouble(frame, fObservable));
     // Whether each entry passes the selection cuts, and its fold (booked in the same event loop)
-    const std::string selection = GetCutExpression(fSelectionCuts);
+    const std::string selection = GetCutExpression(reference, frame, fSelectionCuts);
     ROOT::RDF::RResultPtr<std::vector<bool>> passing;
     if (!selection.empty()) {
         const std::string column = fName + "_selectionCuts";
@@ -174,7 +166,8 @@ void TRestDataSetSignalSelection::ComputeParameters(const TRestDataSet&, ROOT::R
         const std::string column = fName + "_fold";
         foldsTaken = frame.Define(column, GetFoldExpression()).Take<int>(column);
     }
-    std::vector<double> values = *taken;
+    // Moved: the values are taken only once
+    std::vector<double> values = std::move(*taken);
     if (values.empty()) throw std::runtime_error(context + ": no entries in the reference");
     // The entries not passing the selection cuts as NaN: never selected, in the efficiency
     size_t nCut = 0;
@@ -190,28 +183,31 @@ void TRestDataSetSignalSelection::ComputeParameters(const TRestDataSet&, ROOT::R
     // the efficiency: placed at the side cut away, the low one when only the lower quantile limits
     // (e.g. a score), otherwise the high one (std::sort is undefined with NaN)
     const double nanValue = fQuantiles.second < 1 ? infinity : -infinity;
-    // The values and the NaN entries of each fold
+    // The values and the NaN entries of each fold (with one fold, the values themselves)
+    const size_t n = values.size();
     std::vector<std::vector<double>> foldValues(fFolds);
     std::vector<size_t> foldNaN(fFolds, 0);
     size_t nNaN = 0;
-    for (size_t i = 0; i < values.size(); i++) {
+    for (size_t i = 0; i < n; i++) {
         const int fold = foldsTaken ? (*foldsTaken)[i] : 0;
-        double value = values[i];
-        if (std::isnan(value)) {
-            value = nanValue;
+        if (std::isnan(values[i])) {
+            values[i] = nanValue;
             foldNaN[fold]++;
             nNaN++;
         }
-        foldValues[fold].push_back(value);
+        if (fFolds > 1) foldValues[fold].push_back(values[i]);
     }
-    const size_t n = values.size();
+    if (fFolds == 1) foldValues[0] = std::move(values);
 
     fRanges.clear();
     fEfficiencies.clear();
     size_t selected = 0;
     for (int fold = 0; fold < fFolds; fold++) {
-        const auto [range, kept] = QuantileRange(foldValues[fold], fQuantiles, nanValue, foldNaN[fold]);
-        if (fFolds > 1 && foldValues[fold].empty()) {
+        // Moved to QuantileRange, which sorts them
+        const size_t foldSize = foldValues[fold].size();
+        const auto [range, kept] =
+            QuantileRange(std::move(foldValues[fold]), fQuantiles, nanValue, foldNaN[fold]);
+        if (fFolds > 1 && foldSize == 0) {
             throw std::runtime_error(context + ": no reference entries in the fold " + std::to_string(fold) +
                                      " of " + fFoldColumn);
         }
@@ -221,13 +217,13 @@ void TRestDataSetSignalSelection::ComputeParameters(const TRestDataSet&, ROOT::R
             continue;
         }
         fRanges.push_back(range);
-        fEfficiencies.push_back(static_cast<double>(kept) / foldValues[fold].size());
+        fEfficiencies.push_back(static_cast<double>(kept) / foldSize);
         fRange = fold == 0 ? range
                            : std::pair<double, double>{std::min(fRange.first, range.first),
                                                        std::max(fRange.second, range.second)};
         RESTInfo << context << ": fold " << fold << ", " << fObservable << " in [" << range.first << ", "
-                 << range.second << "], efficiency " << fEfficiencies.back() << " of "
-                 << foldValues[fold].size() << " reference entries" << RESTendl;
+                 << range.second << "], efficiency " << fEfficiencies.back() << " of " << foldSize
+                 << " reference entries" << RESTendl;
     }
     fEfficiency = static_cast<double>(selected) / n;
 
@@ -252,9 +248,9 @@ void TRestDataSetSignalSelection::Apply(TRestDataSet& dataSet) const {
     const bool ownReference = fReferenceFileName.empty() ||
                               (!dataSet.fInputFileName.empty() &&
                                std::filesystem::equivalent(dataSet.fInputFileName, fReferenceUsed, error));
-    const std::string cuts = fApplyCuts || ownReference ? GetCutExpression(fCutNames) : "";
+    const std::string cuts = fApplyCuts || ownReference ? GetCutExpression(dataSet, frame, fCutNames) : "";
     if (!cuts.empty()) frame = frame.Filter(cuts, fName + "_cuts");
-    const std::string selection = GetCutExpression(fSelectionCuts);
+    const std::string selection = GetCutExpression(dataSet, frame, fSelectionCuts);
     if (!selection.empty()) frame = frame.Filter(selection, fName + "_selectionCuts");
     const std::string input = AsDouble(frame, fObservable);
     if (fFolds > 1) {

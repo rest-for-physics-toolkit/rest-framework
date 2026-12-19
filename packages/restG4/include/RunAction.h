@@ -30,11 +30,6 @@ class RunAction : public G4UserRunAction {
 
    private:
     SimulationManager* fSimulationManager;
-
-    std::map<G4String, G4int> fParticleCount;
-    std::map<G4String, G4double> fEmean;
-    std::map<G4String, G4double> fEmin;
-    std::map<G4String, G4double> fEmax;
 };
 
 #endif

@@ -39,9 +39,9 @@ struct ObservableRun {
 
     ObservableRun() : tree(std::make_unique<TTree>("AnalysisTree", "AnalysisTree")) {
         tree->SetDirectory(nullptr);
-        run.fOutputAnalysisTree = tree.get();
+        run.SetOutputAnalysisTree(tree.get());
     }
-    ~ObservableRun() { run.fOutputAnalysisTree = nullptr; }
+    ~ObservableRun() { run.SetOutputAnalysisTree(nullptr); }
 
     /// Binds the process to the run and initializes it (registers its observables)
     void Init(TRestEventProcess& process) {

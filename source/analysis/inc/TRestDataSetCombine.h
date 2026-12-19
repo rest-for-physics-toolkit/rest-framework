@@ -9,7 +9,8 @@
 /// \class TRestDataSetCombine
 /// \brief Adds to a dataset the columns of another dataset of the same events (e.g. the analysis of the
 /// vetoes, processed apart, to the dataset of the Micromegas), matching the entries by run (runNumber and
-/// subRunNumber), eventID and subEventID. See the class documentation in TRestDataSetCombine.cxx.
+/// subRunNumber; start and end times for runs without number), eventID and subEventID. See the class
+/// documentation in TRestDataSetCombine.cxx.
 ///
 /// \author JuanAn García <juanangp@unizar.es>
 class TRestDataSetCombine : public TRestDataSetProcess {

@@ -1,3 +1,6 @@
 # Build and install trees
 build*/
 install/
+
+# Editor backups
+*.bak

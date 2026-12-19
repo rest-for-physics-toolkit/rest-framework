@@ -122,8 +122,14 @@ struct Avalanche {
     XYZVector position;
     int particleID;
     Kind kind;
-    /// Earliest first (std::priority_queue keeps the largest on top)
-    bool operator<(const Avalanche& other) const { return time > other.time; }
+    /// Order of insertion in the queue of its channel: equal times leave in that order (a heap on the time
+    /// alone gives ties in an order that depends on the standard library, Linux vs macOS)
+    long sequence;
+    /// Earliest first, then the first inserted (std::priority_queue keeps the largest on top)
+    bool operator<(const Avalanche& other) const {
+        if (time != other.time) return time > other.time;
+        return sequence > other.sequence;
+    }
 };
 }  // namespace
 
@@ -180,10 +186,7 @@ void TRestDetectorPhotosensorProcess::LoadConfig() {
 void TRestDetectorPhotosensorProcess::InitProcess() {
     const std::string user = "TRestDetectorPhotosensorProcess";
     if (!fManager) throw std::runtime_error(user + ": no TRestManager");
-    auto* readouts =
-        dynamic_cast<TRestDetectorReadoutManager*>(fManager->GetMetadataClass("TRestDetectorReadoutManager"));
-    if (!readouts) throw std::runtime_error(user + ": no TRestDetectorReadoutManager found");
-    fReadout = readouts->SelectReadout(fReadoutName, user);
+    fReadout = TRestDetectorReadoutManager::FindReadout(fManager, fReadoutName, user);
     // The stored metadata keeps the readout used
     UpdateYAMLFromParams<TRestDetectorPhotosensorProcess>(fNode);
 
@@ -214,7 +217,7 @@ void TRestDetectorPhotosensorProcess::InitProcess() {
     }
 
     // Seed 0: random seed. Otherwise re-seeded at each event in ProcessEvent
-    fRandom.SetSeed(fSeed);
+    InitRandom();
 
     RegisterObservable("NAvalanches", fNAvalanches);
     RegisterObservable("NDarkCounts", fNDarkCounts);
@@ -238,7 +241,7 @@ bool TRestDetectorPhotosensorProcess::ProcessEvent(const TRestEvent& input, TRes
 
     outputEvent->Initialize();
     outputEvent->SetEventInfo(inputEvent);
-    if (fSeed != 0) fRandom.SetSeed(TRestEvent::EventSeed(fSeed, *inputEvent, GetName()));
+    SeedRandom(*inputEvent);
     fNAvalanches = 0;
     fNDarkCounts = 0;
     fNCrosstalk = 0;
@@ -247,6 +250,7 @@ bool TRestDetectorPhotosensorProcess::ProcessEvent(const TRestEvent& input, TRes
 
     // The avalanches of each channel, earliest first: the photoelectrons and the dark counts
     std::map<int, std::priority_queue<Avalanche>> channels;
+    long sequence = 0;  // insertion order of the avalanches (Avalanche::sequence)
     int lastChannel = -1;
     XYZVector lastPosition;
     for (size_t n = 0; n < inputEvent->GetNumberOfHits(); n++) {
@@ -260,7 +264,8 @@ bool TRestDetectorPhotosensorProcess::ProcessEvent(const TRestEvent& input, TRes
         const long photoelectrons = std::lround(inputEvent->GetEnergy(n));
         auto& queue = channels[lastChannel];
         for (long p = 0; p < photoelectrons; p++) {
-            queue.push({inputEvent->GetTime(n), position, inputEvent->GetParticleID(n), Kind::Photoelectron});
+            queue.push({inputEvent->GetTime(n), position, inputEvent->GetParticleID(n), Kind::Photoelectron,
+                        sequence++});
         }
     }
     if (fDarkCountRate > 0) {
@@ -270,7 +275,8 @@ bool TRestDetectorPhotosensorProcess::ProcessEvent(const TRestEvent& input, TRes
             if (darkCounts == 0) continue;
             auto& queue = channels[daqID];
             for (int d = 0; d < darkCounts; d++) {
-                queue.push({start + length * fRandom.Rndm(), position, 0, Kind::DarkCount});
+                const double time = start + length * fRandom.Rndm();
+                queue.push({time, position, 0, Kind::DarkCount, sequence++});
             }
         }
     }
@@ -304,11 +310,13 @@ bool TRestDetectorPhotosensorProcess::ProcessEvent(const TRestEvent& input, TRes
             if (avalanche.kind == Kind::Afterpulse) fNAfterpulses++;
 
             if (fCrosstalkProbability > 0 && fRandom.Rndm() < fCrosstalkProbability) {
-                queue.push({avalanche.time, avalanche.position, avalanche.particleID, Kind::Crosstalk});
+                queue.push(
+                    {avalanche.time, avalanche.position, avalanche.particleID, Kind::Crosstalk, sequence++});
             }
             if (fAfterpulseProbability > 0 && fRandom.Rndm() < fAfterpulseProbability) {
-                queue.push({avalanche.time + AfterpulseDelay(), avalanche.position, avalanche.particleID,
-                            Kind::Afterpulse});
+                const double delay = AfterpulseDelay();
+                queue.push({avalanche.time + delay, avalanche.position, avalanche.particleID,
+                            Kind::Afterpulse, sequence++});
             }
         }
     }

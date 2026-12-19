@@ -56,7 +56,9 @@ class TRestDataSetSignalSelection : public TRestDataSetProcess {
     void LoadConfig() override;
 
     /// \brief Expression of the fold of an entry, foldColumn modulo folds (non-negative); "0" with one fold
-    std::string GetFoldExpression() const;
+    std::string GetFoldExpression() const {
+        return TRestDataSetProcess::GetFoldExpression(fFolds, fFoldColumn);
+    }
 
     /// \brief Keeps the entries of the dataset with the observable in the range (of their fold) that pass the
     /// selection cuts and, with applyCuts or when the reference is the dataset itself, the cuts (filters)

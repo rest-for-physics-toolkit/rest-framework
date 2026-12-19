@@ -1,9 +1,12 @@
 /// Unit tests of the GDML parser (TRestGDMLParser.h): the entities of a GDML (files and texts) expanded,
 /// the configuration parameters applied to its constants and text entities (Resolve), and written back into
-/// the files (UpdateParameters, restG4 --update-gdml). Small GDML files are written in a work directory per
-/// test; no geometry is built.
+/// the files (UpdateParameters, restG4 --update-gdml), and imported as a TGeo geometry (Import). Small GDML
+/// files are written in a work directory per test.
 
+#include <TGeoManager.h>
+#include <TGeoVolume.h>
 #include <TRestGDMLParser.h>
+#include <TRestTools.h>
 #include <gtest/gtest.h>
 
 #include <filesystem>
@@ -88,6 +91,43 @@ TEST(GDML, UpdateParameters) {
     EXPECT_NE(resolved.find("<material name=\"Neon\"/>"), std::string::npos) << resolved;
 
     EXPECT_THROW(TRestGDMLParser::UpdateParameters("https://example.com/setup.gdml", {}), std::runtime_error);
+}
+
+TEST(GDML, ImportKeepsTheCurrentGeometry) {
+    const fs::path dir = WorkDir();
+    WriteFile(dir / "world.gdml",
+              "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n"
+              "<gdml>\n"
+              "  <define/>\n"
+              "  <materials>\n"
+              "    <material name=\"Vacuum\" Z=\"1\"><D value=\"1e-25\"/><atom value=\"1.008\"/></material>\n"
+              "  </materials>\n"
+              "  <solids><box name=\"worldBox\" x=\"100\" y=\"100\" z=\"100\" lunit=\"mm\"/></solids>\n"
+              "  <structure>\n"
+              "    <volume name=\"World\">\n"
+              "      <materialref ref=\"Vacuum\"/><solidref ref=\"worldBox\"/>\n"
+              "    </volume>\n"
+              "  </structure>\n"
+              "  <setup name=\"Default\" version=\"1.0\"><world ref=\"World\"/></setup>\n"
+              "</gdml>\n");
+    const std::string gdml = (dir / "world.gdml").string();
+
+    // Owned by the caller, deleted with DeleteGeometry
+    TRestTools::GeometryPtr first(TRestGDMLParser::Import(gdml));
+    ASSERT_NE(first, nullptr);
+    ASSERT_NE(first->GetTopVolume(), nullptr);
+    // The first one, unless the test program already had a geometry
+    TGeoManager* current = gGeoManager;
+    ASSERT_NE(current, nullptr);
+
+    // Another import neither deletes nor replaces the current geometry (TOOL-10)
+    TRestTools::GeometryPtr second(TRestGDMLParser::Import(gdml));
+    ASSERT_NE(second, nullptr);
+    EXPECT_NE(second.get(), first.get());
+    EXPECT_EQ(gGeoManager, current);
+    EXPECT_STREQ(first->GetTopVolume()->GetName(), "World");
+    second.reset();
+    EXPECT_EQ(gGeoManager, current);
 }
 
 TEST(GDML, MissingFile) {

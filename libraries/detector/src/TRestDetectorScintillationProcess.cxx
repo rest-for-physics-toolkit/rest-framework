@@ -100,7 +100,7 @@ void TRestDetectorScintillationProcess::InitProcess() {
     UpdateYAMLFromParams<TRestDetectorScintillationProcess>(fNode);
 
     // Seed 0: random seed. Otherwise re-seeded at each event in ProcessEvent
-    fRandom.SetSeed(fSeed);
+    InitRandom();
 
     RegisterObservable("NPhotons", fNPhotons);
 }
@@ -115,7 +115,7 @@ bool TRestDetectorScintillationProcess::ProcessEvent(const TRestEvent& input, TR
 
     outputEvent->Initialize();
     outputEvent->SetEventInfo(inputEvent);
-    if (fSeed != 0) fRandom.SetSeed(TRestEvent::EventSeed(fSeed, *inputEvent, GetName()));
+    SeedRandom(*inputEvent);
     fNPhotons = 0;
 
     const double lightYield = fLight->GetLightYield();

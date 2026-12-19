@@ -11,8 +11,9 @@
 /// \class TRestDetectorHitsEvent
 /// \brief Event container holding a flat list of 3D hits (position + energy + time + type + particle).
 ///
-/// The hits are stored in a TRestHitsData (one vector per quantity, stored as float) and accessed through a
-/// TRestHits view (GetHits), which provides the hit analysis methods (mean position, sigma, skewness...).
+/// The hits are stored in a TRestHitsData (one vector per quantity: float positions and energies, double
+/// times) and accessed through a TRestHits view (GetHits), which provides the hit analysis methods (mean
+/// position, sigma, skewness...).
 /// The type of each hit (TRestHitsData::REST_HitType: X, Y, XY, XZ, YZ, XYZ...) tells which coordinates it
 /// defines (e.g. XZ and YZ for the hits of strip readouts; the others are NaN).
 ///
@@ -60,6 +61,9 @@ class TRestDetectorHitsEvent : public TRestEvent {
     std::vector<float>* fPtrEnergy = nullptr;    //!
     std::vector<int>* fPtrType = nullptr;        //!
     std::vector<int>* fPtrParticleID = nullptr;  //!
+
+    /// \brief Copies the hits of a type into `data` and returns `view` over them (GetXZHits...).
+    TRestHits* CopyHitsOfType(REST_HitType type, TRestHitsData& data, TRestHits& view);
 
    public:
     /// \brief Returns the class name, "TRestDetectorHitsEvent".
@@ -111,7 +115,7 @@ class TRestDetectorHitsEvent : public TRestEvent {
 
     /// \brief Rebuilds the fHits view to span the current size of fHitsData.
     /// Called by TRestRun after reading an entry, and internally after any
-    /// mutation of fHitsData (AddHit, Sort, Shuffle, Initialize, CopyFrom).
+    /// mutation of fHitsData (AddHit, Sort, Initialize, CopyFrom).
     void RebuildHitsView() { fHits = TRestHits(&fHitsData, 0, (int)fHitsData.x.size()); }
     /// \brief Rebuilds the hits view after the storage is filled from a tree (RebuildHitsView).
     void RefreshViews() const override { const_cast<TRestDetectorHitsEvent*>(this)->RebuildHitsView(); }
@@ -128,7 +132,7 @@ class TRestDetectorHitsEvent : public TRestEvent {
         }
     }
 
-    /// \brief Appends a hit (stored as float).
+    /// \brief Appends a hit (position and energy stored as float, time as double).
     /// \param x, y, z Position (mm); the coordinates the type does not define are stored as NaN.
     /// \param en Energy (keV).
     /// \param t Time (us).
@@ -145,9 +149,6 @@ class TRestDetectorHitsEvent : public TRestEvent {
     /// `event.Sort([&event](int a, int b) { return event.GetEnergy(a) > event.GetEnergy(b); });`
     /// \param compareCondition Strict ordering of two hit indices; nullptr uses the TRestHits default.
     void Sort(std::function<bool(int, int)> compareCondition = nullptr);
-    /// \brief Randomly permutes the hits (and their particles) in place with NLoop random swaps
-    /// (TRestHits::Shuffle).
-    void Shuffle(int NLoop);
 
     /// \brief Number of hits of the event.
     inline size_t GetNumberOfHits() const { return fHits.GetNumberOfHits(); }
@@ -228,9 +229,6 @@ class TRestDetectorHitsEvent : public TRestEvent {
     inline double GetEnergyY() const { return fHits.GetEnergyY(); }
     /// \brief Sum of the energies of all the hits.
     inline double GetTotalEnergy() const { return fHits.GetTotalEnergy(); }
-
-    /// \brief Index of the hit closest to a position (TRestHits::GetClosestHit).
-    inline int GetClosestHit(const XYZVector& position) { return fHits.GetClosestHit(position); }
 
     // NOTE: geometry methods (cylinder/prism) pending confirmation/porting.
 

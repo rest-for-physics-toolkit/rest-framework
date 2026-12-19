@@ -21,7 +21,6 @@ class TRestDetectorChargeResponse;
 class TRestDetectorHitsSmearingProcess : public TRestEventProcess {
    private:
     const TRestDetectorChargeResponse* fCharge = nullptr;
-    TRandom3 fRandom;  //!
     /// Events whose resolution is below the Fano contribution (not smeared)
     long fNBelowFano = 0;  //!
 
@@ -36,9 +35,6 @@ class TRestDetectorHitsSmearingProcess : public TRestEventProcess {
     /// Name of the TRestDetectorMedium (only with subtractFano). Empty: the only medium with
     /// `charge`.
     std::string fMediumName = "";
-    /// Seed of the random generator (0: random seed). Otherwise the generator is re-seeded at each event
-    /// with TRestEvent::EventSeed (seed, process name, event and subevent IDs): independent of the threads.
-    unsigned long fSeed = 0;
 
     /// \brief Default constructor (no configuration).
     TRestDetectorHitsSmearingProcess();
