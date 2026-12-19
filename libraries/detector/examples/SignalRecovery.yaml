@@ -11,7 +11,7 @@ manager:
   readoutManager:
     class: "TRestDetectorReadoutManager"
     readouts:
-      - inputFileName: "https://github.com/rest-for-physics-toolkit/rest-common-data/releases/download/v1.3/IAXO.root"
+      - inputFileName: "https://github.com/rest-for-physics-toolkit/rest-common-data/releases/download/v1.4/IAXO.root"
         instanceName: "IAXO_D1_Readout"
         decodingName: "nominal_decoding"
 

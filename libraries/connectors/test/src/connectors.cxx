@@ -448,8 +448,8 @@ std::string WorkFile(const std::string& name) {
     return std::string(TESTS_WORK_DIR) + "/" + test->test_suite_name() + "_" + test->name() + "_" + name;
 }
 
-/// Micromegas readout with 4 X strips (physical IDs 4-7, x = -2.5, -1.5, -0.5, 0.5 mm) and 4 Y strips
-/// (physical IDs 0-3, y = -1.125, -0.125, 0.875, 1.875 mm) of pitch 1 mm, DAQ channel 100 + physical ID,
+/// Micromegas readout with 4 X strips (physical IDs 4-7, x = -1.5, -0.5, 0.5, 1.5 mm) and 4 Y strips
+/// (physical IDs 0-3, y = -1.5, -0.5, 0.5, 1.5 mm) of pitch 1 mm, DAQ channel 100 + physical ID,
 /// exported to a ROOT file with the decoding "dec"; a configuration file with the readout, the pulse
 /// parameters (pointsOverThreshold 4) and the parameters given, the files named with the tag. Returns the
 /// configuration file.
@@ -564,12 +564,12 @@ TEST(DAQMonitor, ReadoutHitMapAndSpectrum) {
     EXPECT_EQ(view.stripAxes[0], 0);
     EXPECT_EQ(view.stripAxes[1], 1);
     EXPECT_EQ(view.hitmap->GetNbinsX(), 4);
-    EXPECT_NEAR(view.hitmap->GetXaxis()->GetBinCenter(2), -1.5, 1e-6);
-    EXPECT_NEAR(view.hitmap->GetYaxis()->GetBinCenter(1), -1.125, 1e-6);
+    EXPECT_NEAR(view.hitmap->GetXaxis()->GetBinCenter(2), -0.5, 1e-6);
+    EXPECT_NEAR(view.hitmap->GetYaxis()->GetBinCenter(1), -1.5, 1e-6);
     EXPECT_EQ(monitor.GetViewOfSignal(105), 0);
     EXPECT_EQ(monitor.GetViewOfSignal(99), -1);  // not in the decoding
 
-    // The X strip at -1.5 mm and the Y strip at -1.125 mm, a flat channel (not drawn with drawAllPulses
+    // The X strip at -0.5 mm and the Y strip at -1.5 mm, a flat channel (not drawn with drawAllPulses
     // false) and a channel of no readout (ignored)
     std::vector<short> samples;
     std::vector<int> offsets;
@@ -579,7 +579,7 @@ TEST(DAQMonitor, ReadoutHitMapAndSpectrum) {
     AddPulse(TrianglePulse(), samples, offsets);
     monitor.AddEvent(1, {105, 100, 106, 99}, samples, offsets, true);
     EXPECT_EQ(view.hitmap->GetEntries(), 1);
-    EXPECT_DOUBLE_EQ(view.hitmap->GetBinContent(view.hitmap->FindBin(-1.5, -1.125)), 1);
+    EXPECT_DOUBLE_EQ(view.hitmap->GetBinContent(view.hitmap->FindBin(-0.5, -1.5)), 1);
     EXPECT_NEAR(view.spectrum->GetMean(), 2900. / 3 * 2, 1e-6);
     ASSERT_NE(view.pulses, nullptr);
     EXPECT_EQ(view.pulses->GetNhists(), 2);
@@ -595,7 +595,7 @@ TEST(DAQMonitor, ReadoutHitMapAndSpectrum) {
     EXPECT_THROW(monitor.LoadConfig(WorkFile("missing.yaml")), std::runtime_error);
     ASSERT_EQ(monitor.GetViews().size(), 1u);
     EXPECT_EQ(monitor.GetViews()[0].spectrum->GetEntries(), 2);
-    EXPECT_NEAR(monitor.GetViews()[0].readout->GetPositionFromChannel(105).X(), -1.5, 1e-9);
+    EXPECT_NEAR(monitor.GetViews()[0].readout->GetPositionFromChannel(105).X(), -0.5, 1e-9);
 }
 
 TEST(DAQMonitor, Rate) {

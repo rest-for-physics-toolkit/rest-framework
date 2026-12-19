@@ -95,22 +95,18 @@ constexpr int kNChannels = 4;
 constexpr double kPitch = 1;
 constexpr double kThickness = 0.1;
 constexpr double kGasThickness = 50;
-// Offsets of the module (TRestMicromegasReadout::BuildGeometry)
-constexpr double kOffsetX = -((kNChannels + 1) * kPitch - 0.5 * kPitch) / 2;
-constexpr double kOffsetY = -((kNChannels + 1) * kPitch - 0.75 * kPitch) / 2;
 
 int DaqID(int physicalID) { return 100 + physicalID; }
 /// DAQ channel of the X strip n (physical ID nChannels + n) and of the Y strip n (physical ID n)
 int XStrip(int n) { return DaqID(kNChannels + n); }
 int YStrip(int n) { return DaqID(n); }
-/// X of the X strip n and Y of the Y strip n (GetPositionFromChannel)
-double XStripPosition(int n) { return n * kPitch - kPitch / 4 + kOffsetX; }
-double YStripPosition(int n) { return (1 + n) * kPitch + kOffsetY; }
-/// Centre of the pixel nPix of the X strip n and of the Y strip n, on the plane (z = 0)
-XYZVector XStripPixel(int n, int nPix) { return {XStripPosition(n), (0.5 + nPix) * kPitch + kOffsetY, 0}; }
-XYZVector YStripPixel(int n, int nPix) {
-    return {kPitch / 4 + nPix * kPitch + kOffsetX, YStripPosition(n), 0};
-}
+/// X of the X strip n and Y of the Y strip n (GetPositionFromChannel): centred at positionRelative (0)
+double XStripPosition(int n) { return (n - (kNChannels - 1) / 2.) * kPitch; }
+double YStripPosition(int n) { return (n - (kNChannels - 1) / 2.) * kPitch; }
+/// Centre of the pixel nPix of the X strip n (half a pitch below the Y strip nPix) and of the Y strip n
+/// (half a pitch after the X strip nPix), on the plane (z = 0)
+XYZVector XStripPixel(int n, int nPix) { return {XStripPosition(n), YStripPosition(nPix) - kPitch / 2, 0}; }
+XYZVector YStripPixel(int n, int nPix) { return {XStripPosition(nPix) + kPitch / 2, YStripPosition(n), 0}; }
 
 /// Decoding file of the readout in the work directory, one per test (ctest runs them in parallel)
 std::string WriteDecoding() {
@@ -539,6 +535,57 @@ TEST(DetectorReadout, MicromegasChannelPositionsAndDecoding) {
     EXPECT_EQ(readout->GetAdjacentChannels(XStrip(0)).first, -1);
     EXPECT_EQ(readout->GetAdjacentChannels(XStrip(0)).second, XStrip(1));
     EXPECT_EQ(readout->GetAdjacentChannels(999), std::make_pair(-1, -1));
+}
+
+TEST(DetectorReadout, MicromegasCentredAtPositionRelative) {
+    // The strips centred at positionRelative and the plane rotated by globalRotation about its normal
+    // through it: the pixel (u, v) of the plane frame at positionRelative + R(30 deg) (u, v), for each
+    // normal. The channel positions are positionRelative plus the strip coordinate (without the rotation)
+    const double angle = 30 * std::acos(-1.) / 180;
+    const double centre[3] = {3, -2, 1.5};
+    const auto component = [](const XYZVector& v, int axis) {
+        return axis == 0 ? v.X() : axis == 1 ? v.Y() : v.Z();
+    };
+    for (const std::string normal : {"[0, 0, 1]", "[1, 0, 0]", "[0, -1, 0]"}) {
+        YAML::Node node = ReadoutNode(normal);
+        node["readoutParameters"]["globalRotation"] = "30 deg";
+        node["readoutParameters"]["positionRelative"] = YAML::Load("[3, -2, 1.5]");
+        TRestMicromegasReadout readout("mmTest", node);
+        readout.BuildGeometry();
+        const int axisX = readout.fReadoutParams.GetStripAxisX();
+        const int axisY = readout.fReadoutParams.GetStripAxisY();
+        const int axisNormal = readout.fReadoutParams.GetNormalAxis();
+        const auto global = [&](const XYZVector& local) {
+            double position[3];
+            position[axisX] = centre[axisX] + local.X() * std::cos(angle) - local.Y() * std::sin(angle);
+            position[axisY] = centre[axisY] + local.X() * std::sin(angle) + local.Y() * std::cos(angle);
+            position[axisNormal] = centre[axisNormal];
+            return XYZVector(position[0], position[1], position[2]);
+        };
+        for (int n = 0; n < kNChannels; n++) {
+            for (int nPix : {0, kNChannels - 1}) {
+                const auto x = global(XStripPixel(n, nPix));
+                EXPECT_EQ(readout.GetChannelFromPosition(x.X(), x.Y(), x.Z()), XStrip(n))
+                    << normal << ", X strip " << n << ", pixel " << nPix;
+                const auto y = global(YStripPixel(n, nPix));
+                EXPECT_EQ(readout.GetChannelFromPosition(y.X(), y.Y(), y.Z()), YStrip(n))
+                    << normal << ", Y strip " << n << ", pixel " << nPix;
+            }
+            EXPECT_NEAR(component(readout.GetPositionFromChannel(XStrip(n)), axisX),
+                        centre[axisX] + XStripPosition(n), 1e-9)
+                << normal;
+            EXPECT_NEAR(component(readout.GetPositionFromChannel(YStrip(n)), axisY),
+                        centre[axisY] + YStripPosition(n), 1e-9)
+                << normal;
+        }
+        // The bounding box of the channels (frame of the plane) centred at positionRelative
+        const auto [minimum, maximum] = readout.GetChannelsBoundingBox();
+        for (const int axis : {axisX, axisY}) {
+            const double low = component(minimum, axis), high = component(maximum, axis);
+            EXPECT_NEAR((low + high) / 2, centre[axis], 1e-9) << normal << ", axis " << axis;
+            EXPECT_NEAR(high - low, kNChannels * kPitch, 1e-9) << normal << ", axis " << axis;
+        }
+    }
 }
 
 TEST(DetectorReadout, MicromegasDriftGeometry) {

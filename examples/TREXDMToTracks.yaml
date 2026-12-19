@@ -39,10 +39,10 @@ manager:
     # (TRestDataSetTardis)
     readout: "TREXDM_Plane${PARAM:plane}_Readout"
     readouts:
-      - inputFileName: "https://github.com/rest-for-physics-toolkit/rest-common-data/releases/download/v1.3/TREXDM.root"
+      - inputFileName: "https://github.com/rest-for-physics-toolkit/rest-common-data/releases/download/v1.4/TREXDM.root"
         instanceName: "TREXDM_Plane0_Readout"
         decodingName: "nominal_decoding"
-      - inputFileName: "https://github.com/rest-for-physics-toolkit/rest-common-data/releases/download/v1.3/TREXDM.root"
+      - inputFileName: "https://github.com/rest-for-physics-toolkit/rest-common-data/releases/download/v1.4/TREXDM.root"
         instanceName: "TREXDM_Plane1_Readout"
         decodingName: "nominal_decoding"
 

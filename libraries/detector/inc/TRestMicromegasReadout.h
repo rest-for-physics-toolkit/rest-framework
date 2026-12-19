@@ -10,9 +10,8 @@
 /// nChannels, pitch, thickness, gasThickness, normal and checkOverlaps.
 class TRestMicromegasReadoutParameters : public TRestMetadata {
    public:
-    /// Translation of the readout plane (global coordinates; the strips are not exactly centred at it nor is
-    /// the in-plane part kept with globalRotation, see TRestMicromegasReadout); its component along the
-    /// normal axis is the position of the plane
+    /// Centre of the strips of the readout plane (global coordinates, applied after globalRotation); its
+    /// component along the normal axis is the position of the plane
     std::array<TRestWithUnits, 3> fPositionRelative = {0.0, 0.0, 0.0};
     /// Rotation of the plane about its normal axis, applied to the geometry (GetChannelFromPosition works
     /// with global positions). The positions of the channels (GetPositionFromChannel, strips: a single
@@ -55,6 +54,9 @@ class TRestMicromegasReadoutParameters : public TRestMetadata {
     int GetStripAxisX() const { return (GetNormalAxis() + 1) % 3; }
     /// \brief Global axis measured by the Y strips (the second axis of the plane).
     int GetStripAxisY() const { return (GetNormalAxis() + 2) % 3; }
+    /// \brief Coordinate of the strip n (0 to nChannels - 1) of an axis relative to the centre of the
+    /// strips (positionRelative), in the frame of the plane: (n - (nChannels - 1) / 2) * pitch.
+    double GetStripCoordinate(int n) const { return (n - (fNChannels - 1) / 2.0) * fPitch; }
 };
 
 /// \class TRestMicromegasReadout
@@ -68,14 +70,15 @@ class TRestMicromegasReadoutParameters : public TRestMetadata {
 /// 45 degrees): the Y strips have the physical IDs 0 to nChannels - 1 and the X strips nChannels to
 /// 2 nChannels - 1 (the UniqueID of the pixel nodes). The normal of the plane is along an axis (X, Y or Z,
 /// `normal`), the X and Y strips measure the two other axes in cyclic order (normal Z: X and Y; normal X:
-/// Y and Z; normal Y: Z and X). The plane is placed at positionRelative and rotated by globalRotation about
-/// its normal. Two details of the geometry (to be corrected): the strips are not centred at positionRelative,
-/// the X strips are centred 1 pitch below it along their axis and the Y strips 0.375 pitch above it; the
-/// in-plane components of positionRelative are rotated with the plane (the centre is at the rotated
-/// positionRelative, so give them only without rotation). With gasThickness > 0 a gas volume (the drift
-/// volume) is added on the side of the normal, which gives the cathode (GetMaxDistanceToReadout). The
-/// positions of the channels are those of the strips (only their axis defined, the others NaN), in the frame
-/// of the plane.
+/// Y and Z; normal Y: Z and X). The strips are centred at positionRelative: the strip n of each axis at
+/// (n - (nChannels - 1) / 2) * pitch from it (the pixels of an X strip half a pitch below the Y strips and
+/// those of a Y strip half a pitch after the X strips, so the pixels extend from -nChannels / 2 to
+/// (nChannels + 1) / 2 pitches along X and from -(nChannels + 1) / 2 to nChannels / 2 along Y). The plane
+/// is rotated by globalRotation about its normal through positionRelative. With gasThickness > 0 a gas
+/// volume (the drift volume) is added on the side of the normal, which gives the cathode
+/// (GetMaxDistanceToReadout). The positions of the channels are those of the strips (only their axis
+/// defined, the others NaN): positionRelative plus the strip coordinate, in the frame of the plane (without
+/// globalRotation).
 ///
 /// Parameters: decodingFile and, in `readoutParameters`, nChannels, pitch, thickness, gasThickness,
 /// positionRelative, globalRotation, normal (along an axis, e.g. [0, 0, 1], [0, -1, 0]) and
