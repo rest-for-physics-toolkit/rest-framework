@@ -36,7 +36,8 @@ the sections are free, their `class` identifies them):
   step of every charged particle in the volume, `chance`: probability to store the hits of the volume in an
   event), `activateAllVolumes` (all the volumes active), `killVolumes`, `energyRangeStored`, `saveAllEvents`,
   `storeTracks`, `registerEmptyTracks` (false: the tracks without hits in the stored volumes are not stored),
-  `subEventTimeDelay`, `fullChain`, `biasingVolumes` (see Volume biasing)...
+  `subEventTimeDelay`, `fullChain`, `biasingVolumes` (see Volume biasing), `magneticField` (uniform field
+  of the world in T, in every thread; none when it is zero)...
 - a `TRestGeant4PhysicsLists`: the Geant4 physics lists (`physicsList`, only the ones supported by restG4, an
   unknown name is an error) and the production cuts.
 - only with the generator `type: "cry"`, a `TRestGeant4CRY`: the options of CRY (see Cosmic-ray showers with

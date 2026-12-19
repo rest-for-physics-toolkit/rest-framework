@@ -7,6 +7,8 @@ requests.
 
 ## Unreleased
 
+- restG4: `magneticField` applied in every thread (it was ignored with `--threads`, the workers had no
+  field), and no field installed when it is zero (every charged step went through the field propagator).
 - Class documentation in the `.cxx` of every class of core, raw and track (and
   `TRestDetectorSignalRecoveryProcess`); the headers keep `\class`, a short `\brief`, a pointer to the
   `.cxx` and the authors (CONTRIBUTING.md).

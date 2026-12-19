@@ -7,15 +7,16 @@
 #include <TRestGeant4GeometryInfo.h>
 #include <TRestGeant4Metadata.h>
 
+#include <G4AutoDelete.hh>
 #include <G4Exception.hh>
 #include <G4FieldManager.hh>
 #include <G4GDMLParser.hh>
 #include <G4Isotope.hh>
 #include <G4LogicalVolumeStore.hh>
-#include <G4MagneticField.hh>
 #include <G4Material.hh>
 #include <G4SDManager.hh>
 #include <G4SystemOfUnits.hh>
+#include <G4TransportationManager.hh>
 #include <G4UniformMagField.hh>
 #include <G4UserLimits.hh>
 #include <cmath>
@@ -156,16 +157,6 @@ G4VPhysicalVolume* DetectorConstruction::Construct() {
             G4cout << "\t- Density: " << material->GetDensity() / (g / cm3) << " g/cm3" << G4endl;
         }
     }
-
-    double mx = restG4Metadata->GetMagneticField().X() * tesla;
-    double my = restG4Metadata->GetMagneticField().Y() * tesla;
-    double mz = restG4Metadata->GetMagneticField().Z() * tesla;
-
-    G4MagneticField* magField = new G4UniformMagField(G4ThreeVector(mx, my, mz));
-    // G4FieldManager* localFieldMgr = new G4FieldManager(magField);
-    G4FieldManager* fieldMgr = G4TransportationManager::GetTransportationManager()->GetFieldManager();
-    fieldMgr->SetDetectorField(magField);
-    fieldMgr->CreateChordFinder(magField);
 
     auto& primaryGeneratorInfo = restG4Metadata->GetGeant4PrimaryGeneratorInfo();
     primaryGeneratorInfo.Print();
@@ -356,6 +347,19 @@ void DetectorConstruction::ConstructSDandField() {
 
         auto region = new G4Region(name);
         logicalVolume->SetRegion(region);
+    }
+
+    // The uniform magnetic field of the world, in every thread (the field manager is thread local:
+    // ConstructSDandField runs in each worker, Construct only in the master), and only when it is not zero
+    // (a zero field would send every charged step through G4PropagatorInField)
+    const auto field = metadata.GetMagneticField();
+    if (field.R() > 0) {
+        auto* magneticField =
+            new G4UniformMagField(G4ThreeVector(field.X() * tesla, field.Y() * tesla, field.Z() * tesla));
+        G4AutoDelete::Register(magneticField);
+        G4FieldManager* fieldManager = G4TransportationManager::GetTransportationManager()->GetFieldManager();
+        fieldManager->SetDetectorField(magneticField);
+        fieldManager->CreateChordFinder(magneticField);
     }
 }
 

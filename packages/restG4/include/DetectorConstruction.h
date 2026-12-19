@@ -21,9 +21,9 @@ class TRestGeant4GeometryInfo;
 /// The GDML is read with its entities and the parameters of the configuration resolved
 /// (TRestGDMLParser::WriteResolved). Construct checks that the physical and logical volume names are
 /// unique and that the sensitive, active, kill and generator volumes exist, sets the maximum step of the
-/// active volumes, the magnetic field (uniform, from the metadata) and the placement of the generator
-/// volume (gdml generators). ConstructSDandField attaches a SensitiveDetector to the logical volumes of
-/// the sensitive volumes.
+/// active volumes and the placement of the generator volume (gdml generators). ConstructSDandField (every
+/// thread) attaches a SensitiveDetector to the logical volumes of the sensitive volumes and sets the
+/// magnetic field (uniform, from the metadata; none if it is zero).
 class DetectorConstruction : public G4VUserDetectorConstruction {
    private:
     SimulationManager* fSimulationManager;

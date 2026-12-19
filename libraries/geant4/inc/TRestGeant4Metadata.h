@@ -262,7 +262,8 @@ class TRestGeant4Metadata : public TRestMetadata {
     /// stored events (restG4), to save space
     bool fRegisterEmptyTracks = true;
 
-    /// The world magnetic field (`magneticField`) in Tesla
+    /// The world magnetic field (`magneticField`) in Tesla: uniform, set by restG4 in every thread, none when
+    /// it is zero
     std::array<TRestWithUnits, 3> fMagneticField = {0.0, 0.0, 0.0};
 
     /// Index of each active volume in fActiveVolumes, for the lookups by name (non-persisted)

@@ -244,6 +244,34 @@ TEST(restG4Examples, MuonsFromPoint) {
     EXPECT_LT(Relative(sensitiveEnergy, 14.6071), 0.2) << sensitiveEnergy;
 }
 
+TEST(restG4Examples, MuonsFromPointInMagneticField) {
+    // MuonsFromPoint with a field of 100 T along X, with two threads (the field is set in every thread):
+    // the 100 GeV mu- (radius 3.3 m) bends towards -Y, about 6 mm at the lower detector and 100 mm at the
+    // upper one; without field the hits stay within a few mm of the Z axis
+    const std::string example = "04.MuonScan";
+    std::ifstream input(Path(example, "MuonsFromPoint.yaml"));
+    std::stringstream text;
+    text << input.rdbuf();
+    std::string config = text.str();
+    const std::string anchor = "    saveAllEvents: false\n";
+    const auto position = config.find(anchor);
+    ASSERT_NE(position, std::string::npos);
+    config.insert(position + anchor.size(), "    magneticField: [100, 0, 0]\n");
+    std::ofstream(Path(example, "MuonsInField.yaml")) << config;
+
+    constexpr int events = 20;
+    ASSERT_TRUE(RestG4(example, "MuonsInField.yaml", "-n " + std::to_string(events) + " -o field.root -t 2"));
+    Simulation simulation(Path(example, "field.root"));
+    ASSERT_NE(simulation.metadata, nullptr);
+    EXPECT_DOUBLE_EQ(simulation.metadata->GetMagneticField().X(), 100);
+    EXPECT_EQ(simulation.run.GetEntries(), events);
+    double meanY = 0;
+    simulation.ForEachEvent([&](const TRestGeant4Event& event) {
+        meanY += event.GetEventHits().GetMeanPositionY() / simulation.run.GetEntries();
+    });
+    EXPECT_LT(meanY, -20) << meanY;
+}
+
 TEST(restG4Examples, CosmicMuonsFromWall) {
     ASSERT_TRUE(RestG4("04.MuonScan", "CosmicMuonsFromWall.yaml", "-o wall.root"));
     Simulation simulation(Path("04.MuonScan", "wall.root"));
@@ -416,14 +444,17 @@ TEST(restG4Examples, Alphas) {
 
         // maxStep (0.5 mm) of the gas applies to the alphas: each step of a primary alpha in the gas (a hit
         // per step, at its end; the volume of a hit is the one of the step) at most 0.5 mm long. Without the
-        // step limiter the first steps of a 5 MeV alpha are ~10% of its range in argon (~4 mm)
+        // step limiter the first steps of a 5 MeV alpha are ~10% of its range in argon (~4 mm). A gas hit
+        // ending at a boundary (Transportation) is not followed by the next step: the alpha crossed the
+        // source (not stored) before its next gas hit, e.g. an alpha grazing the foil
         double maxStep = 0;
         size_t steps = 0;
         simulation.ForEachEvent([&](const TRestGeant4Event& event) {
             for (const auto& track : event.GetTracks()) {
                 if (track.GetParentID() != 0 || track.GetParticleName() != "alpha") continue;
                 for (size_t hit = 1; hit < track.GetNumberOfHits(); hit++) {
-                    if (track.GetHitVolumeName(hit) != "gas" || track.GetHitVolumeName(hit - 1) != "gas") {
+                    if (track.GetHitVolumeName(hit) != "gas" || track.GetHitVolumeName(hit - 1) != "gas" ||
+                        track.GetProcessName(track.GetHitProcess(hit - 1)) == "Transportation") {
                         continue;
                     }
                     const double step = (track.GetHitPosition(hit) - track.GetHitPosition(hit - 1)).R();
