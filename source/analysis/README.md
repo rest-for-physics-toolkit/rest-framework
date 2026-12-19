@@ -11,7 +11,9 @@ use them, and the dataset processes built on them. It depends on `RestCore` and 
 - `TRestPulseShapeAnalysis` (TRestPulseShapeAnalysis.h): signal parameters of pulses: baseline and its
   sigma (mean/SD, median/IQR or without outliers), maxima (point, triple max, gaussian, Landau or AGET fits),
   integrals, points over threshold, rise time and slope, smoothing, peak finding (GetPeaks), shaping
-  responses and convolution, and generated noise.
+  responses and convolution, and generated noise. `PulseParameters`: the pulse detection keys of the signal
+  processes (`baselineRange`, `baselineOption`, `integralRange`, `pointsThreshold`, `signalThreshold`,
+  `pointsOverThreshold`, `nPointsFlat`), registered by each process in its section with its own defaults.
 - `TRestHitsAnalysis` (TRestHitsAnalysis.h): sets of hits or track nodes: clustering (FindClusters), shortest
   path through the points (GetShortestPath), reduction to nodes (KMeansClustering, MergePoints), line fit and
   residual (GetLine, GetLineNodes, GetLineResidual), track ends (GetTrackEnds), gaussian sigma and twist.

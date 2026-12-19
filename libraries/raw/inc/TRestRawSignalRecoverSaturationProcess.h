@@ -5,7 +5,7 @@
 #include <vector>
 
 #include "TRestEventProcess.h"
-#include "TRestRawPulseParameters.h"
+#include "TRestPulseShapeAnalysis.h"
 class TRestRawSignalEvent;
 
 /// \class TRestRawSignalRecoverSaturationProcess
@@ -49,10 +49,10 @@ class TRestRawSignalRecoverSaturationProcess : public TRestEventProcess {
     /// Minimum value to consider a signal as saturated (12-bit ADC maximum)
     int fMinSaturationValue = 4095;
 
-    /// Pulse detection parameters, the defaults of TRestRawPulseParameters (no `integralRange`: the
-    /// points over threshold are searched in the whole signal). The baseline is fixed in the fit, and the
-    /// fit range is deduced from the points over threshold
-    TRestRawPulseParameters fPulse;
+    /// Pulse detection parameters, the defaults of TRestPulseShapeAnalysis::PulseParameters (no
+    /// `integralRange`: the points over threshold are searched in the whole signal). The baseline is fixed in
+    /// the fit, and the fit range is deduced from the points over threshold
+    TRestPulseShapeAnalysis::PulseParameters fPulse;
 
     /// Bins added before the first and after the last point over threshold to define the fit range
     int fFitMargin = 10;

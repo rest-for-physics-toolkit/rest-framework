@@ -4,7 +4,7 @@
 #include <vector>
 
 #include "TRestEventProcess.h"
-#include "TRestRawPulseParameters.h"
+#include "TRestPulseShapeAnalysis.h"
 class TRestRawSignalEvent;
 
 /// \class TRestRawSignalAnalysisProcess
@@ -79,8 +79,8 @@ class TRestRawSignalAnalysisProcess : public TRestEventProcess {
 
    public:
     /// Pulse detection parameters (the observables are calculated in integralRange); the defaults of
-    /// TRestRawPulseParameters
-    TRestRawPulseParameters fPulse;
+    /// TRestPulseShapeAnalysis::PulseParameters
+    TRestPulseShapeAnalysis::PulseParameters fPulse;
 
     /// Method to find the peak amplitude and time (TRestPulseShapeAnalysis::kMaxOptions)
     std::string fMaxOption = "tripleMaxAverage";

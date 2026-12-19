@@ -73,7 +73,7 @@ static const bool TRestRawToDetectorSignalProcess_FieldsRegistered = []() {
     reg.RegisterField<P>("gain", &P::fGain);
     reg.RegisterField<P>("threshold", &P::fThreshold);
     reg.RegisterField<P>("zeroSuppression", &P::fZeroSuppression);
-    TRestRawPulseParameters::RegisterFields<P>(&P::fPulse);
+    TRestPulseShapeAnalysis::PulseParameters::RegisterFields<P>(&P::fPulse);
     reg.RegisterField<P>("readout", &P::fReadoutName);
     reg.RegisterField<P>("keepEmptyEvents", &P::fKeepEmptyEvents);
     return true;

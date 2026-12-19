@@ -366,7 +366,8 @@ class TRestMetadataFieldRegistry {
     }
 
     /// \brief A member of a plain struct member of the class, read and written with its own key in the
-    /// section of the class (parameters shared by several classes, e.g. TRestRawPulseParameters)
+    /// section of the class (parameters shared by several classes, e.g.
+    /// TRestPulseShapeAnalysis::PulseParameters)
     template <typename Class, typename Struct, typename T>
     void RegisterField(const std::string& yamlKey, Struct Class::* structPtr, T Struct::* memberPtr) {
         auto readFunc = [yamlKey, structPtr, memberPtr](TRestMetadata* base, const YAML::Node& n) {

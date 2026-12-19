@@ -40,7 +40,7 @@ requests.
   `TRestGeant4GeometryInfo` is deleted with the metadata. The methods filling a `TRestGeant4Event` from
   Geant4 are in restG4 (`EventBuilder`), no longer declared in the library.
 - Shared helpers instead of copies: `TRestStatistics` (median, quantile, linear interpolation),
-  `TRestRawPulseParameters` (the pulse detection keys of `TRestRawSignalAnalysisProcess`,
+  `TRestPulseShapeAnalysis::PulseParameters` (the pulse detection keys of `TRestRawSignalAnalysisProcess`,
   `TRestRawSignalTimeShiftProcess`, `TRestRawSignalRecoverSaturationProcess` and
   `TRestRawToDetectorSignalProcess`, the same keys and defaults; `TRestDAQMonitor::GetPulseParameters`
   returns it), `TRestHitsData::TypeFromName` and `TRestHits::GetType()` (the hit type of a track),

@@ -454,8 +454,8 @@ TEST(RawProcesses, UnknownKeyThrows) {
         "bl", YAML::Load("class: TRestRawBaseLineCorrectionProcess\nsmoothingWindw: 5")));
 }
 
-// The pulse parameters (TRestRawPulseParameters) share their keys, each process its defaults; the saturation
-// recovery searches the whole signal (no integralRange)
+// The pulse parameters (TRestPulseShapeAnalysis::PulseParameters) share their keys, each process its
+// defaults; the saturation recovery searches the whole signal (no integralRange)
 TEST(RawProcesses, PulseParameters) {
     const auto analysis = MakeProcess<TRestRawSignalAnalysisProcess>("rawAna", "baselineOption: Robust");
     EXPECT_EQ(analysis->fPulse.fIntegralRange, std::make_pair(10, 500));
