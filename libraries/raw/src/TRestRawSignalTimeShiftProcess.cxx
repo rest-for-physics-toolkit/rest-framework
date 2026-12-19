@@ -102,7 +102,7 @@ static const bool TRestRawSignalTimeShiftProcess_FieldsRegistered = []() {
     auto& reg = TRestMetadataFieldRegistry::Instance();
     using P = TRestRawSignalTimeShiftProcess;
     reg.RegisterField<P>("channels", &P::fBlocks);
-    TRestRawPulseParameters::RegisterFields<P>(&P::fPulse);
+    TRestPulseShapeAnalysis::PulseParameters::RegisterFields<P>(&P::fPulse);
     reg.RegisterField<P>("shiftsFile", &P::fShiftsFile);
     reg.RegisterField<P>("shiftsName", &P::fShiftsName);
     reg.RegisterField<P>("shiftsCut", &P::fShiftsCut);

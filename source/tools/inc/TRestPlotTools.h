@@ -1,5 +1,5 @@
-#ifndef TRESTANALYSISPLOTTOOLS_H
-#define TRESTANALYSISPLOTTOOLS_H
+#ifndef REST_TRestPlotTools
+#define REST_TRestPlotTools
 
 #include <yaml-cpp/yaml.h>
 
@@ -9,9 +9,12 @@
 #include <set>
 #include <string>
 
-/// \brief Helpers of TRestAnalysisPlot (internal header, not installed): the style and color names of the
-/// YAML and the Evaluator of the {expression|format} of the labels, output file names and scales.
-namespace TRestAnalysisPlotTools {
+/// \brief Plot helpers: line and fill styles and colors by name, and the Evaluator of the
+/// {expression|format} of texts (numbers, texts, statistics of observables and metadata references). Used
+/// by TRestAnalysisPlot (labels, output file names and scales); available to the macros.
+///
+/// \author JuanAn García <juanangp@unizar.es>
+namespace TRestPlotTools {
 
 /// Line styles by name (ELineStyle of TAttLine.h)
 extern const std::map<std::string, int> kLineStyles;
@@ -59,6 +62,6 @@ class Evaluator {
     std::string Value(const std::string& expression, const std::string& format) const;
 };
 
-}  // namespace TRestAnalysisPlotTools
+}  // namespace TRestPlotTools
 
 #endif

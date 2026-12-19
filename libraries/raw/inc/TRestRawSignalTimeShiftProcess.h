@@ -6,7 +6,7 @@
 
 #include "TRestEventProcess.h"
 #include "TRestMetadata.h"
-#include "TRestRawPulseParameters.h"
+#include "TRestPulseShapeAnalysis.h"
 
 /// \class TRestTimeShiftBlock
 /// \brief One group of signals delayed by the same number of samples (e.g. an AGET chip): an entry of the
@@ -66,7 +66,7 @@ class TRestRawSignalTimeShiftProcess : public TRestEventProcess {
     std::vector<TRestTimeShiftBlock> fBlocks;
 
     /// Pulse detection parameters of the measurement (defaults: integralRange {100, 500}, pointsThreshold 3).
-    TRestRawPulseParameters fPulse = {{5, 55}, "", {100, 500}, 3, 5, 5, 512};
+    TRestPulseShapeAnalysis::PulseParameters fPulse = {{5, 55}, "", {100, 500}, 3, 5, 5, 512};
 
     /// Run processed by this process (observable BlockTimes) where the shifts are measured; empty: the
     /// `shift` of the blocks.

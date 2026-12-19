@@ -302,10 +302,11 @@ class TRestRawSignalEvent : public TRestEvent {
 
     /// \brief Prints the header and the samples of every signal.
     void PrintEvent() const override;
-    /// \brief Draws the signals in a TMultiGraph (time bin vs ADC), the color by channel (ID % 72).
+    /// \brief Draws the signals in a TMultiGraph (time bin vs ADC), the color by channel (ID % 72); with
+    /// "group=N" a pad per block of N signal IDs (TRestEvent::DrawSignals).
     /// \param option Selection of the signals (case insensitive): empty for all, a signal ID ("4400"), a
     /// range of IDs ("4320-4391", "ids[4320-4391]" or "ids[4320,4391]"); "printids" also prints the IDs
-    /// drawn.
+    /// drawn; "group=N" can come with a selection ("group=72 0-287").
     /// \return The pad of the event, or nullptr for an event without signals.
     TPad* DrawEvent(const std::string& option = "") const override;
 

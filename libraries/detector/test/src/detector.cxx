@@ -402,6 +402,14 @@ TEST(DetectorSignalEvent, DrawEvent) {
     // Drawn again in the same pad, cleared
     EXPECT_EQ(event.DrawEvent(), pad);
     EXPECT_EQ(Drawn<TMultiGraph>(pad).size(), 1u);
+
+    // A pad per block of 72 IDs (TRestEvent::DrawSignals), the color by ID % 72
+    EXPECT_EQ(event.DrawEvent("group=72"), pad);
+    EXPECT_EQ(NumberOfPads(pad), 2u);
+    const auto blocks = Drawn<TMultiGraph>(pad);
+    ASSERT_EQ(blocks.size(), 2u);
+    EXPECT_STREQ(blocks[1]->GetTitle(), "Event ID 2, IDs 72-143;Time;Amplitude / Charge");
+    EXPECT_EQ(static_cast<TGraph*>(blocks[1]->GetListOfGraphs()->At(0))->GetLineColor(), 85 % 72 + 1);
 }
 
 // Drawing in a canvas in batch mode: one row of pads per option

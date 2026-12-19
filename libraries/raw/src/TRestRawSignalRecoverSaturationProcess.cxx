@@ -56,7 +56,7 @@ static const bool TRestRawSignalRecoverSaturationProcess_FieldsRegistered = []()
     reg.RegisterField<P>("processAllSignals", &P::fProcessAllSignals);
     reg.RegisterField<P>("nBinsIfNotSaturated", &P::fNBinsIfNotSaturated);
     reg.RegisterField<P>("minSaturationValue", &P::fMinSaturationValue);
-    TRestRawPulseParameters::RegisterFields<P>(&P::fPulse, false);
+    TRestPulseShapeAnalysis::PulseParameters::RegisterFields<P>(&P::fPulse, false);
     reg.RegisterField<P>("fitMargin", &P::fFitMargin);
     return true;
 }();

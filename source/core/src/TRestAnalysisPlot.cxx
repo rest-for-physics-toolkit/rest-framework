@@ -150,22 +150,22 @@
 #include <stdexcept>
 #include <thread>
 
-#include "TRestAnalysisPlotTools.h"
 #include "TRestCut.h"
 #include "TRestDataSet.h"
 #include "TRestManager.h"
+#include "TRestPlotTools.h"
 #include "TRestRun.h"
 #include "TRestSystemOfUnits.h"
 #include "TRestTools.h"
 #include "TRestYAMLUtils.h"
 
-using TRestAnalysisPlotTools::Evaluator;
-using TRestAnalysisPlotTools::kFillStyles;
-using TRestAnalysisPlotTools::kLineStyles;
-using TRestAnalysisPlotTools::kScalarTypes;
-using TRestAnalysisPlotTools::kStatistic;
-using TRestAnalysisPlotTools::ParseColor;
-using TRestAnalysisPlotTools::ParseStyle;
+using TRestPlotTools::Evaluator;
+using TRestPlotTools::kFillStyles;
+using TRestPlotTools::kLineStyles;
+using TRestPlotTools::kScalarTypes;
+using TRestPlotTools::kStatistic;
+using TRestPlotTools::ParseColor;
+using TRestPlotTools::ParseStyle;
 using TRestTools::Trim;
 using TRestYAMLUtils::CheckKeys;
 using TRestYAMLUtils::GetList;

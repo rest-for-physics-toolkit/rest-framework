@@ -2,7 +2,7 @@
 
 #include <iostream>
 
-#include "TMultiGraph.h"
+#include "TGraph.h"
 
 // ---------------------------------------------------------------------------
 // Self-registration in EventRegistry (no macro)
@@ -124,24 +124,16 @@ TPad* TRestDetectorSignalEvent::DrawEvent(const std::string& option) const {
     fPad->cd();
     fPad->Clear();
 
-    TMultiGraph* mg = new TMultiGraph();
-    const std::string title = "Event ID " + std::to_string(GetID()) + ";Time;Amplitude / Charge";
-    mg->SetTitle(title.c_str());
-
+    std::string optStr = option;
+    const int group = TakeGroupOption(optStr);
+    std::vector<std::pair<int, TGraph*>> graphs;
     for (int n = 0; n < nSignals; ++n) {
         const auto& signal = GetSignal(n);
-        int sID = signal.GetSignalID();
-
-        TGraph* g = (TGraph*)signal.GetGraph().Clone();
-
-        int color = (sID % 72) + 1;
-        g->SetLineColor(color);
-        g->SetLineWidth(1);
-
-        mg->Add(g, "L");
+        auto* graph = static_cast<TGraph*>(signal.GetGraph().Clone());
+        graph->SetLineWidth(1);
+        graphs.emplace_back(signal.GetSignalID(), graph);
     }
-
-    DrawOwned(mg, "A");
+    DrawSignals(graphs, group, "Event ID " + std::to_string(GetID()), ";Time;Amplitude / Charge");
 
     fPad->Modified();
 

@@ -439,7 +439,7 @@ Examples: `libraries/detector/examples/DataSetCalibration.yaml`, `examples/DataS
 | `run:` electronics, FEM, TCM, nEvents, time, maxFileSize, updateRate | TRestRawDAQMetadata (a new class: legacy `TRestRawDAQMetadata` is not migrated) |
 | Run number: largest RunNNNNN + 1, files from `_001` | `runNumber: incremental` (or `auto`, a counter in `$REST_HOME/.rest/runNumber`), one per `fopen`; subruns from 1 |
 | Tree `SignalEvent` and TObjString configuration | REST run file: tree `TRestRawSignalEvent` written as `TRestRawDAQSignalEvent` (FEM IDs, counters, timestamps) |
-| `EventDisplay.C`, `DrawPulses.C`, `AnalyzePulses.C` | `TRestDAQViewer` (`REST_DAQViewer`), `TRestRawPulsesViewer` (`REST_Raw_PulsesViewer`), `TRestRawSignalAnalysisProcess` |
+| `EventDisplay.C`, `DrawPulses.C`, `AnalyzePulses.C` | `TRestDAQViewer` (`REST_DAQViewer`), `REST_Raw_PulsesViewer` (TRestBrowser, `group=72`), `TRestRawSignalAnalysisProcess` |
 
 Old FEMDAQ files are still converted by `TRestRawFemDAQToSignalProcess`.
 
@@ -503,7 +503,7 @@ are not migrated.
 | TRestRawVetoAnalysisProcess | Not migrated: TRestRawSignalChannelSelectionProcess + TRestRawSignalAnalysisProcess (`examples/VetoAnalysis.yaml`) |
 | TRestRawSignalFittingProcess, TRestRawSignalConvolutionFittingProcess, TRestRawSignalGeneralFitProcess, TRestRawFindResponseSignalProcess, TRestRawSignalChannelActivityProcess, TRestRawSignalIdTaggingProcess, TRestRawSignalRangeReductionProcess, TRestRawBiPoAnalysisProcess, TRestRawReadoutMetadata, TRestRawDAQMetadata, TRestRawFFT | Not migrated (TRestRawDAQMetadata of restv2 is a new class of restDAQ; FFT in TRestFFTAnalysis) |
 | TRestRawSignalViewerProcess | Not migrated (DrawEvent, TRestBrowser) |
-| — | New: TRestRawDAQSignalEvent, TRestRawDAQMetadata, TRestRawPulsesViewer |
+| — | New: TRestRawDAQSignalEvent, TRestRawDAQMetadata |
 
 ### Detector (`libraries/detector`)
 

@@ -2,16 +2,20 @@
 /// CountString, Format, NormalizeOption, ReplaceDelimited, ReplaceIdentifiers...), numbers, times, files
 /// and paths (GetFilesMatchingPattern, GetFullPath, SearchFileInPath, isRootFile...), the automatic run
 /// number and the geometries stored in ROOT files (WriteGeometry, ReadGeometryHash), and the particle names
-/// and IDs of REST_Particles (TRestParticles.h), and the version of the code (REST_Version). The files are
-/// created in a work directory per test.
+/// and IDs of REST_Particles (TRestParticles.h), the plot helpers (TRestPlotTools.h) and the version of the
+/// code (REST_Version). The files are created in a work directory per test.
 
+#include <Rtypes.h>
+#include <TAttLine.h>
 #include <TFile.h>
 #include <TGeoManager.h>
 #include <TGeoMaterial.h>
 #include <TGeoMedium.h>
 #include <TGeoVolume.h>
 #include <TNamed.h>
+#include <TRandom3.h>
 #include <TRestParticles.h>
+#include <TRestPlotTools.h>
 #include <TRestStatistics.h>
 #include <TRestTools.h>
 #include <TRestVersion.h>
@@ -380,6 +384,48 @@ TEST(Tools, Statistics) {
     EXPECT_DOUBLE_EQ(TRestStatistics::InterpolateLinear(xs, ys, 2), 10);
     EXPECT_DOUBLE_EQ(TRestStatistics::InterpolateLinear(xs, ys, 4), 0);
     EXPECT_DOUBLE_EQ(TRestStatistics::InterpolateLinear({2}, {7}, 0), 7);
+
+    // Bins of a histogram of counts: the bin of a value (clamped), a value sampled in the bins with counts
+    EXPECT_EQ(TRestStatistics::Bin(0.5, 0, 1, 4), 2);
+    EXPECT_EQ(TRestStatistics::Bin(-1, 0, 1, 4), 0);
+    EXPECT_EQ(TRestStatistics::Bin(2, 0, 1, 4), 3);
+    EXPECT_EQ(TRestStatistics::Bin(0.5, 1, 1, 4), 0);  // empty range
+    TRandom3 random(7);
+    for (int i = 0; i < 100; i++) {
+        const double value = TRestStatistics::Sample({0, 5, 0}, 0, 3, random);
+        EXPECT_GE(value, 1);
+        EXPECT_LT(value, 2);
+    }
+    EXPECT_DOUBLE_EQ(TRestStatistics::Sample({0, 0}, 1, 3, random), 1);  // no counts
+}
+
+// Styles and colors by name, and the {expression|format} of the texts (TRestPlotTools)
+TEST(Tools, PlotTools) {
+    using namespace TRestPlotTools;
+    EXPECT_EQ(ParseStyle("dashed", kLineStyles, kSolid), kDashed);
+    EXPECT_EQ(ParseStyle("3", kLineStyles, kSolid), 3);
+    EXPECT_EQ(ParseStyle("", kLineStyles, kSolid), kSolid);
+    EXPECT_EQ(ParseStyle("unknown", kFillStyles, 1001), 1001);  // with a warning
+    EXPECT_EQ(ParseColor("kRed+2", kBlack), kRed + 2);
+    EXPECT_EQ(ParseColor("blue", kBlack), kBlue);
+    EXPECT_EQ(ParseColor("azure-3", kBlack), kAzure - 3);
+    EXPECT_EQ(ParseColor("7", kBlack), 7);
+    EXPECT_EQ(ParseColor("nocolor", kBlack), kBlack);  // with a warning
+
+    Evaluator evaluator;
+    evaluator.numbers = {{"entries", 1234}, {"time", 3.6}};
+    evaluator.texts = {{"tag", "Background"}};
+    evaluator.statistics = {{"mean(energy)", 5.9}};
+    evaluator.run = YAML::Load("runNumber: 344");
+    // Texts as they are, integers without exponent, a printf format, significant digits, a statistic
+    EXPECT_EQ(evaluator.Replace("{tag} run {run.runNumber}: {entries} events"),
+              "Background run 344: 1234 events");
+    EXPECT_EQ(evaluator.Replace("{entries / time|%.1f} Hz"), "342.8 Hz");
+    EXPECT_EQ(evaluator.Replace("{mean(energy)|2} keV"), "5.9 keV");
+    EXPECT_EQ(evaluator.Replace("{unknown.key}"), "?");  // not evaluated, with a warning
+    ASSERT_TRUE(evaluator.Evaluate("2 * mean(energy)").has_value());
+    EXPECT_DOUBLE_EQ(*evaluator.Evaluate("2 * mean(energy)"), 11.8);
+    EXPECT_FALSE(evaluator.Evaluate("mean(other)").has_value());
 }
 
 TEST(Version, VersionCommitAndSummary) {

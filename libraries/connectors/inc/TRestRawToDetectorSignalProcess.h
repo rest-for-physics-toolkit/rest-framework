@@ -6,7 +6,7 @@
 #include <vector>
 
 #include "TRestEventProcess.h"
-#include "TRestRawPulseParameters.h"
+#include "TRestPulseShapeAnalysis.h"
 
 class TRestDetectorReadout;
 
@@ -53,7 +53,7 @@ class TRestRawToDetectorSignalProcess : public TRestEventProcess {
 
     /// Pulse detection parameters of the zero suppression (defaults: integralRange {100, 500},
     /// pointsThreshold 3)
-    TRestRawPulseParameters fPulse = {{5, 55}, "", {100, 500}, 3, 5, 5, 512};
+    TRestPulseShapeAnalysis::PulseParameters fPulse = {{5, 55}, "", {100, 500}, 3, 5, 5, 512};
 
     /// Name of the readout (in TRestDetectorReadoutManager) for SignalsPhysicalID. It can be omitted if
     /// the manager contains a single readout (the data readout)

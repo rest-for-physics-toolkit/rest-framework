@@ -1,7 +1,7 @@
-/// Helpers of TRestAnalysisPlot (internal, not installed): the style and color names of the YAML and the
-/// Evaluator of the {expression|format} of the labels, output file names and scales.
+/// Plot helpers (TRestPlotTools.h): the style and color names and the Evaluator of the {expression|format}
+/// of texts, used by TRestAnalysisPlot.
 
-#include "TRestAnalysisPlotTools.h"
+#include "TRestPlotTools.h"
 
 #include <TAttFill.h>
 #include <TAttLine.h>
@@ -34,7 +34,7 @@ const std::regex kReference(kReferencePattern);
 const std::regex kDoubleFormat(R"((?:[^%]|%%)*%[-+ #0]*\d*(?:\.\d*)?[eEfFgGaA](?:[^%]|%%)*)");
 }  // namespace
 
-namespace TRestAnalysisPlotTools {
+namespace TRestPlotTools {
 
 /// ELineStyle of TAttLine.h
 const std::map<std::string, int> kLineStyles = {
@@ -67,7 +67,7 @@ int ParseStyle(const std::string& value, const std::map<std::string, int>& names
     if (TRestTools::isANumber(value)) return std::stoi(value);
     const auto it = names.find(value);
     if (it != names.end()) return it->second;
-    RESTWarning << "TRestAnalysisPlot: unknown style " << value << RESTendl;
+    RESTWarning << "TRestPlotTools: unknown style " << value << RESTendl;
     return defaultValue;
 }
 
@@ -81,7 +81,7 @@ int ParseColor(const std::string& value, int defaultValue) {
     if (name.size() > 1 && name[0] == 'k') name = name.substr(1);
     const auto it = kColors.find(name);
     if (it == kColors.end()) {
-        RESTWarning << "TRestAnalysisPlot: unknown color " << value << RESTendl;
+        RESTWarning << "TRestPlotTools: unknown color " << value << RESTendl;
         return defaultValue;
     }
     if (sign == std::string::npos) return it->second;
@@ -132,7 +132,7 @@ std::optional<double> Evaluator::Evaluate(const std::string& expression) const {
         });
     if (!valid) return std::nullopt;
 
-    TFormula function("TRestAnalysisPlot", formula.c_str(), false);
+    TFormula function("TRestPlotTools", formula.c_str(), false);
     if (!function.IsValid()) return std::nullopt;
     return function.Eval(0);
 }
@@ -173,7 +173,7 @@ std::string Evaluator::Format(double value, const std::string& format) const {
         std::snprintf(buffer, sizeof(buffer), format.c_str(), value);
     } else if (printfFormat) {
         // Taken from the YAML: only a conversion of a double is safe
-        RESTWarning << "TRestAnalysisPlot: format " << format
+        RESTWarning << "TRestPlotTools: format " << format
                     << " is not a single conversion of a number (%e, %f, %g or %a with flags, width "
                        "and precision), the default used"
                     << RESTendl;
@@ -188,7 +188,7 @@ std::string Evaluator::Format(double value, const std::string& format) const {
                 // Significant digits of a double: 1 to 17 (more than two characters: 17)
                 digits = format.size() > 2 ? 17 : std::clamp(std::stoi(format), 1, 17);
             } else {
-                RESTWarning << "TRestAnalysisPlot: unknown format " << format << RESTendl;
+                RESTWarning << "TRestPlotTools: unknown format " << format << RESTendl;
             }
         }
         std::snprintf(buffer, sizeof(buffer), "%.*g", digits, value);
@@ -205,8 +205,8 @@ std::string Evaluator::Value(const std::string& expression, const std::string& f
         }
     }
     if (const auto value = Evaluate(expression)) return Format(*value, format);
-    RESTWarning << "TRestAnalysisPlot: cannot evaluate {" << expression << "}" << RESTendl;
+    RESTWarning << "TRestPlotTools: cannot evaluate {" << expression << "}" << RESTendl;
     return "?";
 }
 
-}  // namespace TRestAnalysisPlotTools
+}  // namespace TRestPlotTools

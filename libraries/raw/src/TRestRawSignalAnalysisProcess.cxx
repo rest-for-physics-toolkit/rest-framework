@@ -73,7 +73,7 @@ using namespace TRestPulseShapeAnalysis;
 
 static const bool TRestRawSignalAnalysisProcess_FieldsRegistered = []() {
     auto& reg = TRestMetadataFieldRegistry::Instance();
-    TRestRawPulseParameters::RegisterFields<TRestRawSignalAnalysisProcess>(
+    TRestPulseShapeAnalysis::PulseParameters::RegisterFields<TRestRawSignalAnalysisProcess>(
         &TRestRawSignalAnalysisProcess::fPulse);
     reg.RegisterField<TRestRawSignalAnalysisProcess>("maxOption", &TRestRawSignalAnalysisProcess::fMaxOption);
 

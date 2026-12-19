@@ -7,6 +7,13 @@ requests.
 
 ## Unreleased
 
+- `TRestPlotTools` (tools, installed): the line and fill styles and colors by name and the `Evaluator` of
+  the `{expression|format}` of texts, used by `TRestAnalysisPlot` (before internal to core), available to
+  the macros.
+- `TRestRawPulsesViewer` removed: `REST_Raw_PulsesViewer(fileName, group = 72)` opens the file in
+  `TRestBrowser` with the new plot option `group=N` of `TRestRawSignalEvent` and `TRestDetectorSignalEvent`
+  (`DrawEvent`): a pad per block of N signal IDs, 72 an ASIC of the Feminos cards. A file being taken is
+  followed with `REST_DAQViewer`. `TRestBrowser::SetPlotOption` sets the plot option from code.
 - restG4: `magneticField` applied in every thread (it was ignored with `--threads`, the workers had no
   field), and no field installed when it is zero (every charged step went through the field propagator).
 - Class documentation in the `.cxx` of every class of core, raw and track (and
@@ -35,8 +42,9 @@ requests.
   current `gGeoManager`; `TRestTools::GeometryPtr` owns a geometry, the one imported by
   `TRestGeant4GeometryInfo` is deleted with the metadata. The methods filling a `TRestGeant4Event` from
   Geant4 are in restG4 (`EventBuilder`), no longer declared in the library.
-- Shared helpers instead of copies: `TRestStatistics` (median, quantile, linear interpolation),
-  `TRestRawPulseParameters` (the pulse detection keys of `TRestRawSignalAnalysisProcess`,
+- Shared helpers instead of copies: `TRestStatistics` (median, quantile, linear interpolation, bins of a
+  histogram of counts),
+  `TRestPulseShapeAnalysis::PulseParameters` (the pulse detection keys of `TRestRawSignalAnalysisProcess`,
   `TRestRawSignalTimeShiftProcess`, `TRestRawSignalRecoverSaturationProcess` and
   `TRestRawToDetectorSignalProcess`, the same keys and defaults; `TRestDAQMonitor::GetPulseParameters`
   returns it), `TRestHitsData::TypeFromName` and `TRestHits::GetType()` (the hit type of a track),

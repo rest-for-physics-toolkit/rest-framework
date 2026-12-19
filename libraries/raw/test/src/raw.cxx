@@ -23,7 +23,6 @@
 #include <TRestRawCommonNoiseReductionProcess.h>
 #include <TRestRawFeminosRootToSignalProcess.h>
 #include <TRestRawMultiFEMINOSToSignalProcess.h>
-#include <TRestRawPulsesViewer.h>
 #include <TRestRawSignalAddNoiseProcess.h>
 #include <TRestRawSignalAnalysisProcess.h>
 #include <TRestRawSignalChannelSelectionProcess.h>
@@ -370,6 +369,27 @@ TEST(RawSignalEvent, DrawEvent) {
     EXPECT_EQ(event.DrawEvent("5000-6000"), pad);
     EXPECT_TRUE(Drawn<TMultiGraph>(pad).empty());
     EXPECT_STREQ(pad->GetTitle(), "No Signals Found");
+
+    // A pad per block of 72 IDs (an ASIC of the Feminos cards: REST_Raw_PulsesViewer), in ascending order
+    // in a grid of ceil(sqrt(n)) columns, the color by ID % group; with a selection; "group=0" is one pad
+    event.AddSignal(80, {1, 2});
+    event.AddSignal(300, {3, 4});
+    EXPECT_EQ(event.DrawEvent("group=72"), pad);
+    EXPECT_EQ(NumberOfPads(pad), 4u);  // blocks 1, 4, 60 and 61 in 2 x 2
+    graphs = Drawn<TMultiGraph>(pad);
+    ASSERT_EQ(graphs.size(), 4u);
+    EXPECT_STREQ(graphs[0]->GetTitle(), "Event ID 5, IDs 72-143;Time Bin;ADC Channels");
+    EXPECT_STREQ(graphs[2]->GetTitle(), "Event ID 5, IDs 4320-4391;Time Bin;ADC Channels");
+    ASSERT_EQ(graphs[2]->GetListOfGraphs()->GetSize(), 2);
+    EXPECT_EQ(static_cast<TGraph*>(graphs[2]->GetListOfGraphs()->At(1))->GetLineColor(), 4330 % 72 + 1);
+    EXPECT_EQ(event.DrawEvent("GROUP=72 4320-4400"), pad);
+    EXPECT_EQ(NumberOfPads(pad), 2u);
+    EXPECT_EQ(Drawn<TMultiGraph>(pad).size(), 2u);
+    EXPECT_EQ(event.DrawEvent("group=0"), pad);
+    EXPECT_EQ(NumberOfPads(pad), 0u);
+    graphs = Drawn<TMultiGraph>(pad);
+    ASSERT_EQ(graphs.size(), 1u);
+    EXPECT_EQ(graphs[0]->GetListOfGraphs()->GetSize(), 5);
 }
 
 // The generic event viewer (TRestBrowser) in a standalone canvas in batch mode: the pad of the event drawn in
@@ -414,37 +434,6 @@ TEST(RawSignalEvent, EventViewer) {
     delete canvas;  // not owned by the viewer
 }
 
-// The drawing of TRestRawPulsesViewer (its window needs a display): a pad per ASIC with signals
-TEST(RawPulsesViewer, DrawASICs) {
-    BatchCanvas batch;
-    // ASIC 0 (ID 5), ASIC 1 (IDs 75 and 80), card 1 ASIC 0 (ID 300), and a signal without samples (its
-    // offset is the end of the samples)
-    const std::vector<int> signalIDs = {5, 75, 80, 300, 999};
-    const std::vector<short> samples = {1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12};
-    const std::vector<int> offsets = {0, 3, 6, 9, 12};
-
-    EXPECT_TRUE(TRestRawPulsesViewer::DrawASICs(batch.canvas, 9, {}, {}, {}).empty());
-    EXPECT_EQ(NumberOfPads(batch.canvas), 0u);
-
-    const auto graphs = TRestRawPulsesViewer::DrawASICs(batch.canvas, 9, signalIDs, samples, offsets);
-    ASSERT_EQ(graphs.size(), 3u);
-    EXPECT_EQ(NumberOfPads(batch.canvas), 4u);  // 2 x 2
-    EXPECT_STREQ(graphs[0]->GetTitle(), "Card 0 ASIC 0, event 9;Time bin;ADC");
-    EXPECT_STREQ(graphs[1]->GetTitle(), "Card 0 ASIC 1, event 9;Time bin;ADC");
-    EXPECT_STREQ(graphs[2]->GetTitle(), "Card 1 ASIC 0, event 9;Time bin;ADC");
-    ASSERT_EQ(graphs[1]->GetListOfGraphs()->GetSize(), 2);
-    const auto* graph = static_cast<TGraph*>(graphs[1]->GetListOfGraphs()->At(1));
-    EXPECT_EQ(graph->GetLineColor(), 80 % 72 + 1);  // colour by channel
-    EXPECT_EQ(graph->GetN(), 3);
-    EXPECT_DOUBLE_EQ(graph->GetPointX(0), 0);  // time bin from the start of the signal
-    EXPECT_DOUBLE_EQ(graph->GetPointY(0), 7);
-    EXPECT_EQ(Drawn<TMultiGraph>(batch.canvas).size(), 3u);
-
-    // Owned by the caller: removed from the canvas before deleting them
-    batch.canvas->Clear();
-    for (auto* multiGraph : graphs) delete multiGraph;
-}
-
 // ---------------------------------------------------------------------------------------------------------
 // Processes: creation from the registry
 // ---------------------------------------------------------------------------------------------------------
@@ -465,8 +454,8 @@ TEST(RawProcesses, UnknownKeyThrows) {
         "bl", YAML::Load("class: TRestRawBaseLineCorrectionProcess\nsmoothingWindw: 5")));
 }
 
-// The pulse parameters (TRestRawPulseParameters) share their keys, each process its defaults; the saturation
-// recovery searches the whole signal (no integralRange)
+// The pulse parameters (TRestPulseShapeAnalysis::PulseParameters) share their keys, each process its
+// defaults; the saturation recovery searches the whole signal (no integralRange)
 TEST(RawProcesses, PulseParameters) {
     const auto analysis = MakeProcess<TRestRawSignalAnalysisProcess>("rawAna", "baselineOption: Robust");
     EXPECT_EQ(analysis->fPulse.fIntegralRange, std::make_pair(10, 500));
