@@ -301,6 +301,31 @@ TEST(DataSetCalibration, PeakWindow) {
     EXPECT_NEAR(calibration.fSlope, 1e-3, 1e-5);
 }
 
+TEST(DataSetCalibration, PeakAtTheEdgeOfItsWindowNotUsed) {
+    const std::string path = WriteCalibrationDataSet(TestDirectory());
+    TRestDataSet dataSet(path);
+    // A third "peak" fitted on the falling side of the 5.9 keV one: its mean is bounded to the low edge of
+    // the window, it is not used for the linear fit (the two real peaks and the zero point)
+    YAML::Node config = YAML::Load(kCalibrationConfig);
+    config["peaks"].push_back(YAML::Load("{energy: \"6.5 keV\", range: [6300, 7100]}"));
+    TRestDataSetCalibration calibration("calib", config);
+    calibration.ObtainParameters(dataSet, nullptr);
+    ASSERT_EQ(calibration.fPeaks.size(), 3u);
+    const auto& edge = calibration.fPeaks[2];
+    EXPECT_TRUE(TRestPeakFit::IsAtWindowEdge(*calibration.GetSpectrum(), edge.fPosition, 6300, 7100))
+        << edge.fPosition;
+    ASSERT_NE(calibration.GetLinearFit(), nullptr);
+    EXPECT_EQ(calibration.GetLinearFit()->GetN(), 3);
+    EXPECT_NEAR(calibration.fSlope, 1e-3, 1e-5);
+
+    // The edge check: within a bin (20) of either edge, or not finite
+    const auto* spectrum = calibration.GetSpectrum();
+    EXPECT_TRUE(TRestPeakFit::IsAtWindowEdge(*spectrum, 6310, 6300, 7100));
+    EXPECT_TRUE(TRestPeakFit::IsAtWindowEdge(*spectrum, 7090, 6300, 7100));
+    EXPECT_TRUE(TRestPeakFit::IsAtWindowEdge(*spectrum, std::nan(""), 6300, 7100));
+    EXPECT_FALSE(TRestPeakFit::IsAtWindowEdge(*spectrum, 6700, 6300, 7100));
+}
+
 TEST(DataSetCalibration, MissingCutThrows) {
     const std::string path = WriteCalibrationDataSet(TestDirectory());
     TRestDataSet dataSet(path);

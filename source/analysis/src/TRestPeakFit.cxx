@@ -170,6 +170,11 @@ double GetPeakMean(const TH1& histogram, const std::string& name) {
     return parameter >= 0 ? fit->GetParameter(parameter) : std::numeric_limits<double>::quiet_NaN();
 }
 
+bool IsAtWindowEdge(const TH1& histogram, double mean, double start, double end) {
+    const double binWidth = histogram.GetXaxis()->GetBinWidth(1);
+    return !(mean > start + binWidth && mean < end - binWidth);
+}
+
 std::optional<double> FindPeak(const TH1& histogram, double start, double end, double smoothing,
                                double significance) {
     // The bins with their center in [start, end]

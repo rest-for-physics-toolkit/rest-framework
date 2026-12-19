@@ -72,6 +72,10 @@ Peak FitPeak(TH1& histogram, double start, double end, const std::string& name, 
 /// \brief Mean of the peak fit `name` kept in a histogram (FitPeak), NaN if there is none
 double GetPeakMean(const TH1& histogram, const std::string& name);
 
+/// \brief Whether the mean of a peak fitted in [start, end] is at the edge of that window (within a bin
+/// of the histogram) or not finite: the mean of the fit is bounded to the window, so it is not a peak
+bool IsAtWindowEdge(const TH1& histogram, double mean, double start, double end);
+
 /// \brief Fit window of a peak of known energy: its position estimated from the maximum of the spectrum,
 /// which is the peak of `maximumEnergy` (position = energy * maximum position / maximumEnergy), ± a
 /// fraction of it

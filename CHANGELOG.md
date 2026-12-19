@@ -17,6 +17,10 @@ requests.
   `TRestGeant4AnalysisProcess` no longer fails with "not in the physics information" when another name of
   the ID came first (with threads, depending on the run). The name of the ID is the first in alphabetical
   order, the same in every run.
+- TRestDataSetCalibration leaves out of the linear fit a peak fitted at the edge of its window (within a
+  bin: the mean of the fit is bounded to the window, so it is not a peak), as TRestDataSetGainMap
+  (`TRestPeakFit::IsAtWindowEdge`, shared). It biased the slope; a calibration changes only if one of its
+  peaks was at the edge.
 - restG4 no longer creates a `G4Region` for each sensitive volume in every thread (without production cuts of
   its own, they used the default ones; several threads wrote the region of the shared logical volume).
   Same results.
