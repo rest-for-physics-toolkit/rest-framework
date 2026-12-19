@@ -52,6 +52,7 @@ static const bool TRestGeant4Metadata_FieldsRegistered = []() {
     // Physics and simulation chains
     reg.RegisterField<TRestGeant4Metadata>("volumeNameMap", &TRestGeant4Metadata::fVolumeNameMap);
     reg.RegisterField<TRestGeant4Metadata>("processNamesMap", &TRestGeant4Metadata::fProcessNamesMap);
+    reg.RegisterField<TRestGeant4Metadata>("processIDsMap", &TRestGeant4Metadata::fProcessIDsMap);
     reg.RegisterField<TRestGeant4Metadata>("particleNamesMap", &TRestGeant4Metadata::fParticleNamesMap);
     reg.RegisterField<TRestGeant4Metadata>("processTypesMap", &TRestGeant4Metadata::fProcessTypesMap);
     reg.RegisterField<TRestGeant4Metadata>("subEventTimeDelay", &TRestGeant4Metadata::fSubEventTimeDelay);
@@ -138,6 +139,7 @@ TRestGeant4Metadata::~TRestGeant4Metadata() = default;
 void TRestGeant4Metadata::Clear() {
     fVolumeNameMap.clear();
     fProcessNamesMap.clear();
+    fProcessIDsMap.clear();
     fParticleNamesMap.clear();
     fProcessTypesMap.clear();
     fActiveVolumesMetadata.clear();
@@ -166,7 +168,8 @@ void TRestGeant4Metadata::SyncRuntimeMapsFromMetadata() {
     fGeant4PhysicsInfo.fProcessNamesMap = fProcessNamesMap;
     fGeant4PhysicsInfo.fParticleNamesMap = fParticleNamesMap;
     fGeant4PhysicsInfo.fProcessTypesMap = fProcessTypesMap;
-    fGeant4PhysicsInfo.fProcessNamesReverseMap.clear();
+    // Every name (processIDsMap; files written before it only have the name of each ID)
+    fGeant4PhysicsInfo.fProcessNamesReverseMap = fProcessIDsMap;
     for (const auto& [id, name] : fProcessNamesMap) fGeant4PhysicsInfo.fProcessNamesReverseMap[name] = id;
     fGeant4PhysicsInfo.fParticleNamesReverseMap.clear();
     for (const auto& [id, name] : fParticleNamesMap) fGeant4PhysicsInfo.fParticleNamesReverseMap[name] = id;
@@ -175,6 +178,7 @@ void TRestGeant4Metadata::SyncRuntimeMapsFromMetadata() {
 void TRestGeant4Metadata::SyncMetadataMapsFromRuntime() {
     fVolumeNameMap = fGeant4GeometryInfo.fVolumeNameMap;
     fProcessNamesMap = fGeant4PhysicsInfo.fProcessNamesMap;
+    fProcessIDsMap = fGeant4PhysicsInfo.fProcessNamesReverseMap;
     fParticleNamesMap = fGeant4PhysicsInfo.fParticleNamesMap;
     fProcessTypesMap = fGeant4PhysicsInfo.fProcessTypesMap;
 }

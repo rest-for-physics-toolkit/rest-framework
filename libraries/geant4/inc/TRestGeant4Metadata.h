@@ -156,8 +156,10 @@ class TRestGeant4Metadata : public TRestMetadata {
     /// The filename of the GDML geometry
     std::string fGdmlFilename;  //!
 
-    std::map<int, std::string> fVolumeNameMap;            ///< `volumeNameMap`: volume ID -> physical name
-    std::map<int, std::string> fProcessNamesMap;          ///< `processNamesMap`: process ID -> name
+    std::map<int, std::string> fVolumeNameMap;    ///< `volumeNameMap`: volume ID -> physical name
+    std::map<int, std::string> fProcessNamesMap;  ///< `processNamesMap`: process ID -> name
+    /// `processIDsMap`: process name -> ID, every name (several processes can share an ID)
+    std::map<std::string, int> fProcessIDsMap;
     std::map<int, std::string> fParticleNamesMap;         ///< `particleNamesMap`: PDG encoding -> name
     std::map<std::string, std::string> fProcessTypesMap;  ///< `processTypesMap`: process name -> type
 

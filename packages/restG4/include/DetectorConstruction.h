@@ -79,7 +79,7 @@ class DetectorConstruction : public G4VUserDetectorConstruction {
     /// configuration error ends the program
     /// \return the world volume
     G4VPhysicalVolume* Construct() override;
-    /// \brief A SensitiveDetector (and a G4Region) for each logical volume of the sensitive volumes:
+    /// \brief A SensitiveDetector for each logical volume of the sensitive volumes:
     /// physical volume names (Geant4 or REST), logical volume names or regular expressions of logical
     /// volume names
     void ConstructSDandField() override;

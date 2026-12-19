@@ -371,7 +371,8 @@ The hits of track `n` start at the sum of `fTrackNHits[0 ... n-1]`. In C++: `Get
 The event of restG4 (tree `TRestGeant4Event`): primaries, deposited energies and, with `storeTracks`, the
 tracks and their hits. Particles are stored as PDG encodings, processes and volumes as IDs whose names are in
 the `TRestGeant4Metadata` of the file (`TRestGeant4PhysicsInfo`, `TRestGeant4GeometryInfo`; process ID =
-Geant4 process type * 1000 + subtype). Energies in keV, positions in mm, times in us. Library:
+Geant4 process type * 1000 + subtype, shared by processes such as eIoni, hIoni and ionIoni: each of their
+names gives it). Energies in keV, positions in mm, times in us. Library:
 [geant4](../libraries/geant4/README.md).
 
 | Group | Branches (type) | Entries |

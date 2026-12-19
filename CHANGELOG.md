@@ -12,6 +12,14 @@ requests.
 - `TRestHitsAnalysis::MergePoints` (TRestTrackReductionProcess) leaves out the points with a non-finite
   coordinate or energy: with one of them the merge never ended. `TRestCut::GetObservables`: the branches read
   by its conditions.
+- Geant4 processes sharing type and subtype (e.g. eIoni, hIoni and ionIoni, or the `*Inelastic`): every name
+  is stored (`processIDsMap` of `TRestGeant4Metadata`) and gives the ID, so `processes: ["hIoni"]` of
+  `TRestGeant4AnalysisProcess` no longer fails with "not in the physics information" when another name of
+  the ID came first (with threads, depending on the run). The name of the ID is the first in alphabetical
+  order, the same in every run.
+- restG4 no longer creates a `G4Region` for each sensitive volume in every thread (without production cuts of
+  its own, they used the default ones; several threads wrote the region of the shared logical volume).
+  Same results.
 
 ## 3.3.0 (2026-12-19)
 

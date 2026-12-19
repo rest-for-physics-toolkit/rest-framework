@@ -344,9 +344,6 @@ void DetectorConstruction::ConstructSDandField() {
         G4VSensitiveDetector* sensitiveDetector = new SensitiveDetector(fSimulationManager, name);
         SDManager->AddNewDetector(sensitiveDetector);
         logicalVolume->SetSensitiveDetector(sensitiveDetector);
-
-        auto region = new G4Region(name);
-        logicalVolume->SetRegion(region);
     }
 
     // The uniform magnetic field of the world, in every thread (the field manager is thread local:
