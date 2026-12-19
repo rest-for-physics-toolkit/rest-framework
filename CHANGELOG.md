@@ -7,6 +7,12 @@ requests.
 
 ## Unreleased
 
+- The `cuts` of a process on an observable of a later process are an error (they were evaluated before that
+  process ran, on the value of the previous event).
+- `TRestHitsAnalysis::MergePoints` (TRestTrackReductionProcess) leaves out the points with a non-finite
+  coordinate or energy: with one of them the merge never ended. `TRestCut::GetObservables`: the branches read
+  by its conditions.
+
 ## 3.3.0 (2026-12-19)
 
 Code review of the framework (#26) and its follow-ups (#27, #28): bugs fixed with changes of results, faster

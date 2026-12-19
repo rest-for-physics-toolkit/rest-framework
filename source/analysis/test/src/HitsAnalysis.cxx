@@ -177,6 +177,21 @@ TEST(HitsAnalysis, MergePoints) {
     ExpectVectorNear(chain[1].position, {1.8, 0, 0}, 1e-12);
     ExpectVectorNear(chain[2].position, {5, 0, 0}, 1e-12);
 
+    // Points with a NaN coordinate or energy left out (they made the loop endless with maxNodes reached
+    // only by merging them)
+    const double nan = std::numeric_limits<double>::quiet_NaN();
+    auto withNaN = points;
+    withNaN.emplace_back(nan, 0, 0);
+    auto energiesNaN = energies;
+    energiesNaN.push_back(1);
+    withNaN.emplace_back(20, 0, 0);
+    energiesNaN.push_back(nan);
+    const auto finite = HA::MergePoints(withNaN, energiesNaN, 1, 2, 2, 1);
+    ASSERT_EQ(finite.size(), 1u);
+    ExpectVectorNear(finite[0].position, {5.25, 0, 0}, 1e-12);
+    EXPECT_DOUBLE_EQ(finite[0].energy, 4);
+    EXPECT_TRUE(HA::MergePoints({XYZVector(nan, 0, 0)}, {1}, 1, 2, 2, 1).empty());
+
     EXPECT_TRUE(HA::MergePoints({}, {}, 1, 2, 2, 10).empty());
     EXPECT_THROW(HA::MergePoints(points, energies, 0, 2, 2, 10), std::invalid_argument);
     EXPECT_THROW(HA::MergePoints(points, energies, 1, 2, 1, 10), std::invalid_argument);

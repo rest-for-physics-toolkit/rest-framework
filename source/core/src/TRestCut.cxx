@@ -6,7 +6,8 @@
 /// e.g. "trackLineAnalysis_OriginX > 20 && trackLineAnalysis_OriginX < 225". They are used:
 /// * by any process, with its `cuts` parameter (names of TRestCut defined in the manager): the event is
 ///   rejected after the process if it does not pass them (TRestEventProcess::PassCuts), so a process can
-///   cut on its own observables and on those of the previous processes and of the input file;
+///   cut on its own observables and on those of the previous processes and of the input file (an observable
+///   of a later process is an error: it would hold the value of the previous event);
 /// * by TRestSelectionProcess, which only applies them;
 /// * by TRestAnalysisPlot, as RDataFrame filters (GetExpression), for the whole data, a panel or a
 ///   histogram;
@@ -154,6 +155,12 @@ void TRestCut::Compile(TTree* tree) {
     }
     fValues.assign(fLeaves.size(), 0);
     fTree = tree;
+}
+
+std::vector<std::string> TRestCut::GetObservables() const {
+    std::vector<std::string> names;
+    for (const auto* leaf : fLeaves) names.emplace_back(leaf->GetBranch()->GetName());
+    return names;
 }
 
 bool TRestCut::Evaluate() const {

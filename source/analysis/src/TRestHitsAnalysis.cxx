@@ -408,7 +408,14 @@ std::vector<TRestHitsAnalysis::Node> TRestHitsAnalysis::MergePoints(
     };
     std::vector<Group> groups;
     groups.reserve(points.size());
-    for (size_t i = 0; i < points.size(); i++) groups.push_back({points[i], energies[i], {i}});
+    // A point with a non-finite coordinate or energy is left out: it would never be merged (NaN distances),
+    // the distance growing without end while there are more than maxNodes groups
+    for (size_t i = 0; i < points.size(); i++) {
+        const auto& p = points[i];
+        if (!std::isfinite(p.X()) || !std::isfinite(p.Y()) || !std::isfinite(p.Z())) continue;
+        if (!std::isfinite(energies[i])) continue;
+        groups.push_back({p, energies[i], {i}});
+    }
 
     // As legacy TRestHits::MergeHits: energy weighted position, the first one kept without energy
     auto merge = [](Group& a, Group& b) {

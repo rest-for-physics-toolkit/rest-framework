@@ -460,7 +460,7 @@ tree->Draw("fSigSamples", "rawAna_NGoodSignals > 0 && eventID == 12");
 | Key | Meaning |
 |---|---|
 | `observables` | Observables written to the analysis tree: names offered by the process, `["all"]` or `["none"]` (default: none). A name the process does not offer with its configuration is an error at initialization (the message lists the available ones). |
-| `cuts` | Names of `TRestCut` sections of the manager: after the process, the event is rejected if it does not pass them ([section 6](#6-cuts-selection-and-plots)). |
+| `cuts` | Names of `TRestCut` sections of the manager: after the process, the event is rejected if it does not pass them ([section 6](#6-cuts-selection-and-plots)). They can use the observables of the input file, of the previous processes and of the process itself; an observable of a later process is an error. |
 | `verbose` | Verbose of the process (default: the one of the pipeline). |
 
 The observables are written in the `AnalysisTree` as **`<processName>_<observable>`**, where `processName`
@@ -691,7 +691,9 @@ fiducial:
 
 Cuts are sections of the manager (or of the dataset YAML) and are used by name:
 
-- by any process, with `cuts: ["fiducial"]`: the event is rejected after the process if it does not pass them.
+- by any process, with `cuts: ["fiducial"]`: the event is rejected after the process if it does not pass them
+  (only the observables of the input file, of the previous processes and of the process itself: an observable
+  of a later process is an error, it would hold the value of the previous event).
   They can use the observables of the process, of the previous ones and of the input file; in the pipeline
   only scalar observables (numbers or booleans).
 - by `TRestSelectionProcess`, which only applies its cuts and copies the event; `event` is the event type

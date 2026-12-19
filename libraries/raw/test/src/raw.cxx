@@ -1284,8 +1284,9 @@ std::string WriteFeminosFile(const std::string& path) {
 }
 
 /// A manager running the pipeline: feminos-daq file to raw signals, their analysis and a selection of the
-/// events with a pulse (extra keys of the pipeline appended)
-std::unique_ptr<TRestManager> MakePipeline(const std::string& name, const std::string& pipelineKeys) {
+/// events with a pulse (extra keys of the pipeline and of the feminos process appended)
+std::unique_ptr<TRestManager> MakePipeline(const std::string& name, const std::string& pipelineKeys,
+                                           const std::string& feminosKeys = "") {
     const std::string work = std::string(TESTS_WORK_DIR) + "/pipeline_" + name;
     return std::make_unique<TRestManager>(
         "manager", YAML::Load("class: TRestManager\n"
@@ -1304,7 +1305,9 @@ std::unique_ptr<TRestManager> MakePipeline(const std::string& name, const std::s
                               "  class: TRestEventProcessManager\n" +
                               pipelineKeys +
                               "  feminos: {class: TRestRawFeminosRootToSignalProcess, useFeminosDaqRunInfo: "
-                              "false}\n"
+                              "false" +
+                              feminosKeys +
+                              "}\n"
                               "  rawAna: {class: TRestRawSignalAnalysisProcess, baselineRange: [5, 55], "
                               "integralRange: [10, 500], maxOption: onlyMax, "
                               "observables: [NGoodSignals, MaxPeakAmplitude]}\n"
@@ -1382,6 +1385,17 @@ TEST(EventProcessManager, PipelineFromAGeneratorWithASelection) {
     TRestRun firstOutput(RunPipeline(*first));
     EXPECT_EQ(firstOutput.GetEntries(), 1);
     firstOutput.CloseFiles();
+
+    // A cut of a process on an observable of a later one (it would read the previous event): an error
+    auto early = MakePipeline("early", "  eventsToProcess: 0\n", ", cuts: [withPulse]");
+    try {
+        RunPipeline(*early);
+        ADD_FAILURE() << "no error for a cut on an observable of a later process";
+    } catch (const std::runtime_error& error) {
+        EXPECT_NE(std::string(error.what()).find("rawAna_NGoodSignals, an observable of a later process"),
+                  std::string::npos)
+            << error.what();
+    }
 }
 
 TEST(EventProcessManager, Errors) {

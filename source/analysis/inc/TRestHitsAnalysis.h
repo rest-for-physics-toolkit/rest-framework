@@ -66,8 +66,9 @@ std::vector<Node> KMeansClustering(const std::vector<XYZVector>& points, const s
 /// there are none, starting with `startingDistance` and multiplying it by `distanceStepFactor` while it is
 /// below `minimumDistance` or there are more than `maxNodes` nodes (at least 1). The sigma of each node is
 /// the energy weighted spread of its points, including their own `sigmas` (if given, same order as the
-/// points), e.g. for points that are already nodes.
-/// \return The nodes, in the order of their first point. Empty without points. Throws if
+/// points), e.g. for points that are already nodes. The points with a non-finite coordinate or energy are
+/// left out (in no node).
+/// \return The nodes, in the order of their first point. Empty without (finite) points. Throws if
 /// startingDistance <= 0 or distanceStepFactor <= 1.
 std::vector<Node> MergePoints(const std::vector<XYZVector>& points, const std::vector<double>& energies,
                               double startingDistance, double minimumDistance, double distanceStepFactor,
