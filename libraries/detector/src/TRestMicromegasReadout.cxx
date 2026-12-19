@@ -144,16 +144,14 @@ void TRestMicromegasReadout::BuildGeometry() {
     }
     InitializeReadout();
 
-    const auto pitch = fReadoutParams.fPitch;
-    const auto nChannels = fReadoutParams.fNChannels;
+    const double pitch = fReadoutParams.fPitch;
+    const int nChannels = fReadoutParams.fNChannels;
     double visibleThickness = fReadoutParams.fThickness;
-    // The plane is built in its local frame (X and Y strips along local X and Y, normal along local Z) and
-    // placed with the rotation of its axes (globalMatrix): positionRelative in that frame
+    // The plane is built in its local frame (X and Y strips along local X and Y, normal along local Z), the
+    // strips centred at the origin, and placed with globalMatrix: rotated by globalRotation about the normal,
+    // its axes rotated to the global ones and translated to positionRelative
     const int axisX = fReadoutParams.GetStripAxisX(), axisY = fReadoutParams.GetStripAxisY();
     const int axisNormal = fReadoutParams.GetNormalAxis();
-    const double posRel[3] = {fReadoutParams.fPositionRelative[axisX],
-                              fReadoutParams.fPositionRelative[axisY],
-                              fReadoutParams.fPositionRelative[axisNormal]};
 
     double pixelSize = pitch / std::sqrt(2.0);
 
@@ -170,16 +168,9 @@ void TRestMicromegasReadout::BuildGeometry() {
     TGeoBBox* pixelShape =
         new TGeoBBox("pixel_shape", pixelSize / 2.0, pixelSize / 2.0, visibleThickness / 2.0);
 
-    double moduleSizeX = (fReadoutParams.fNChannels + 1) * pitch - 0.5 * pitch;
-    double moduleSizeY = (fReadoutParams.fNChannels + 1) * pitch - 0.75 * pitch;
-    double offsetX = -moduleSizeX / 2.0;
-    double offsetY = -moduleSizeY / 2.0;
-
     int nodeCounter = 0;
 
     TGeoVolumeAssembly* readoutGeom = new TGeoVolumeAssembly("readout_geom_rect");
-
-    double zGlobal = 0.0;
 
     // Pixels are grouped in one assembly per strip: a single volume holding all 2*N*N pixels overflows
     // the int buffer size computed in TGeoVoxelFinder::SortAll (heap corruption for N >~ 215)
@@ -187,13 +178,9 @@ void TRestMicromegasReadout::BuildGeometry() {
     std::map<int, int> stripPixelCounter;
     const unsigned int kNoPhysicalID = static_cast<unsigned int>(-1);
 
-    // Pixel centred at (x, y) in the module frame (before the offsets and positionRelative)
+    // Pixel centred at (x, y) in the local frame of the plane
     auto addPixel = [&](double x, double y, TGeoRotation* localRot, int channelID, bool isChannelX) {
-        double posX = x + offsetX + posRel[0];
-        double posY = y + offsetY + posRel[1];
-        double posZ = zGlobal + posRel[2];
-
-        TGeoCombiTrans* finalMatrix = new TGeoCombiTrans(posX, posY, posZ, localRot);
+        TGeoCombiTrans* finalMatrix = new TGeoCombiTrans(x, y, 0.0, localRot);
 
         std::string baseName = isChannelX ? "STRIP_X_" : "STRIP_Y_";
         std::string volName = baseName + std::to_string(channelID);
@@ -221,18 +208,21 @@ void TRestMicromegasReadout::BuildGeometry() {
         nodeCounter++;
     };
 
-    // The positions are the nominal ones of GetPositionFromChannel (those of the DAQ).
-    // X channel nCh (physical ID nChannels + nCh): column of pixels at x = nCh * pitch - pitch / 4
+    // The strip positions are those of GetPositionFromChannel (GetStripCoordinate, the nominal ones of the
+    // DAQ). X channel nCh (physical ID nChannels + nCh): column of pixels at its x, half a pitch below the
+    // Y strips
+    const auto coordinate = [this](int n) { return fReadoutParams.GetStripCoordinate(n); };
     for (int nCh = 0; nCh < nChannels; ++nCh) {
         for (int nPix = 0; nPix < nChannels; ++nPix) {
-            addPixel(nCh * pitch - pitch / 4.0, (0.5 + nPix) * pitch, rot45, nChannels + nCh, true);
+            addPixel(coordinate(nCh), coordinate(nPix) - pitch / 2, rot45, nChannels + nCh, true);
         }
     }
 
-    // Y channel nCh (physical ID nCh): row of pixels at y = (1 + nCh) * pitch, between the X pixels
+    // Y channel nCh (physical ID nCh): row of pixels at its y, half a pitch after the X strips (between the
+    // X pixels)
     for (int nCh = 0; nCh < nChannels; ++nCh) {
         for (int nPix = 0; nPix < nChannels; ++nPix) {
-            addPixel(pitch / 4.0 + nPix * pitch, (1.0 + nCh) * pitch, rot45, nCh, false);
+            addPixel(coordinate(nPix) + pitch / 2, coordinate(nCh), rot45, nCh, false);
         }
     }
 
@@ -246,16 +236,17 @@ void TRestMicromegasReadout::BuildGeometry() {
             gasMedium = new TGeoMedium("gas_medium", 2, matGas);
         }
 
-        const double gasRadius = 0.5 * std::sqrt(moduleSizeX * moduleSizeX + moduleSizeY * moduleSizeY);
+        // The pixels are within (nChannels + 1) / 2 pitches of the centre along each axis: the gas covers
+        // that square
+        const double gasRadius = (nChannels + 1) * pitch / std::sqrt(2.0);
 
         TGeoVolume* gasVol = fGeoManager->MakeTube("GAS", gasMedium, 0.0, gasRadius, gasH / 2.0);
         gasVol->SetLineColor(kAzure);
         gasVol->SetTransparency(65);
 
         // The gas (drift volume) is on the cathode side of the plane
-        const double gasZ =
-            posRel[2] + fReadoutParams.GetNormalSign() * (visibleThickness / 2.0 + gasH / 2.0);
-        auto* gasMatrix = new TGeoTranslation(posRel[0], posRel[1], gasZ);
+        const double gasZ = fReadoutParams.GetNormalSign() * (visibleThickness / 2.0 + gasH / 2.0);
+        auto* gasMatrix = new TGeoTranslation(0.0, 0.0, gasZ);
 
         TGeoNode* gasNode = readoutGeom->AddNode(gasVol, 0, gasMatrix);
         gasNode->SetUniqueID(gasID);
@@ -278,6 +269,10 @@ void TRestMicromegasReadout::BuildGeometry() {
         axesRotation->SetMatrix(axes);
         globalMatrix->MultiplyLeft(axesRotation);
     }
+    // The centre of the strips at positionRelative (after the rotations)
+    const TGeoTranslation position(fReadoutParams.fPositionRelative[0], fReadoutParams.fPositionRelative[1],
+                                   fReadoutParams.fPositionRelative[2]);
+    globalMatrix->MultiplyLeft(&position);
 
     TGeoVolume* top = fGeoManager->GetTopVolume();
     TGeoNode* readoutNode = top->AddNode(readoutGeom, 0, globalMatrix);
@@ -325,14 +320,8 @@ ROOT::Math::XYZVector TRestMicromegasReadout::GetPositionFromChannel(int daqID) 
         return ROOT::Math::XYZVector(REST_nan, REST_nan, REST_nan);
     }
 
-    double moduleSizeX =
-        (fReadoutParams.fNChannels + 1) * fReadoutParams.fPitch - 0.5 * fReadoutParams.fPitch;
-    double moduleSizeY =
-        (fReadoutParams.fNChannels + 1) * fReadoutParams.fPitch - 0.75 * fReadoutParams.fPitch;
-    double offsetX = -moduleSizeX / 2.0;
-    double offsetY = -moduleSizeY / 2.0;
-
-    // Coordinates along the X strips axis and the Y strips axis (in the frame of the plane)
+    // Coordinates along the X strips axis and the Y strips axis (in the frame of the plane): positionRelative
+    // plus the coordinate of the strip
     double posX = REST_nan;
     double posY = REST_nan;
     const int axisX = fReadoutParams.GetStripAxisX(), axisY = fReadoutParams.GetStripAxisY();
@@ -340,13 +329,10 @@ ROOT::Math::XYZVector TRestMicromegasReadout::GetPositionFromChannel(int daqID) 
     bool isChannelX = (targetPhysicalID >= fReadoutParams.fNChannels);
 
     if (isChannelX) {
-        int nCh = targetPhysicalID - fReadoutParams.fNChannels;
-        const double localX = nCh * fReadoutParams.fPitch - fReadoutParams.fPitch / 4.0;
-        posX = localX + offsetX + fReadoutParams.fPositionRelative[axisX];
+        posX = fReadoutParams.GetStripCoordinate(targetPhysicalID - fReadoutParams.fNChannels) +
+               fReadoutParams.fPositionRelative[axisX];
     } else {
-        int nCh = targetPhysicalID;
-        const double localY = (1.0 + nCh) * fReadoutParams.fPitch;
-        posY = localY + offsetY + fReadoutParams.fPositionRelative[axisY];
+        posY = fReadoutParams.GetStripCoordinate(targetPhysicalID) + fReadoutParams.fPositionRelative[axisY];
     }
 
     // Global axes: the strip coordinate on its axis, the others NaN
