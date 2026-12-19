@@ -13,6 +13,7 @@
 #include <TGeoMedium.h>
 #include <TGeoVolume.h>
 #include <TNamed.h>
+#include <TRandom3.h>
 #include <TRestParticles.h>
 #include <TRestPlotTools.h>
 #include <TRestStatistics.h>
@@ -383,6 +384,19 @@ TEST(Tools, Statistics) {
     EXPECT_DOUBLE_EQ(TRestStatistics::InterpolateLinear(xs, ys, 2), 10);
     EXPECT_DOUBLE_EQ(TRestStatistics::InterpolateLinear(xs, ys, 4), 0);
     EXPECT_DOUBLE_EQ(TRestStatistics::InterpolateLinear({2}, {7}, 0), 7);
+
+    // Bins of a histogram of counts: the bin of a value (clamped), a value sampled in the bins with counts
+    EXPECT_EQ(TRestStatistics::Bin(0.5, 0, 1, 4), 2);
+    EXPECT_EQ(TRestStatistics::Bin(-1, 0, 1, 4), 0);
+    EXPECT_EQ(TRestStatistics::Bin(2, 0, 1, 4), 3);
+    EXPECT_EQ(TRestStatistics::Bin(0.5, 1, 1, 4), 0);  // empty range
+    TRandom3 random(7);
+    for (int i = 0; i < 100; i++) {
+        const double value = TRestStatistics::Sample({0, 5, 0}, 0, 3, random);
+        EXPECT_GE(value, 1);
+        EXPECT_LT(value, 2);
+    }
+    EXPECT_DOUBLE_EQ(TRestStatistics::Sample({0, 0}, 1, 3, random), 1);  // no counts
 }
 
 // Styles and colors by name, and the {expression|format} of the texts (TRestPlotTools)

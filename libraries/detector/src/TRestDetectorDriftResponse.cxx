@@ -75,7 +75,7 @@
 #include "TFile.h"
 #include "TLeaf.h"
 #include "TRandom.h"
-#include "TRestDetectorResponseBins.h"
+#include "TRestStatistics.h"
 #include "TTree.h"
 
 using ROOT::Math::XYZVector;
@@ -104,8 +104,8 @@ static const bool TRestDetectorDriftResponse_FieldsRegistered = []() {
     return true;
 }();
 
-using TRestDetectorResponseBins::Bin;
-using TRestDetectorResponseBins::Sample;
+using TRestStatistics::Bin;
+using TRestStatistics::Sample;
 
 TRestDetectorDriftResponse::TRestDetectorDriftResponse() : TRestMetadata() {
     fName = "TRestDetectorDriftResponse";

@@ -42,7 +42,8 @@ requests.
   current `gGeoManager`; `TRestTools::GeometryPtr` owns a geometry, the one imported by
   `TRestGeant4GeometryInfo` is deleted with the metadata. The methods filling a `TRestGeant4Event` from
   Geant4 are in restG4 (`EventBuilder`), no longer declared in the library.
-- Shared helpers instead of copies: `TRestStatistics` (median, quantile, linear interpolation),
+- Shared helpers instead of copies: `TRestStatistics` (median, quantile, linear interpolation, bins of a
+  histogram of counts),
   `TRestPulseShapeAnalysis::PulseParameters` (the pulse detection keys of `TRestRawSignalAnalysisProcess`,
   `TRestRawSignalTimeShiftProcess`, `TRestRawSignalRecoverSaturationProcess` and
   `TRestRawToDetectorSignalProcess`, the same keys and defaults; `TRestDAQMonitor::GetPulseParameters`

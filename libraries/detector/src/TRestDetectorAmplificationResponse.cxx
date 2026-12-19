@@ -82,7 +82,7 @@
 #include "TH1D.h"
 #include "TH2D.h"
 #include "TRandom.h"
-#include "TRestDetectorResponseBins.h"
+#include "TRestStatistics.h"
 
 static const bool TRestDetectorAmplificationResponse_FieldsRegistered = []() {
     auto& reg = TRestMetadataFieldRegistry::Instance();
@@ -107,8 +107,8 @@ static const bool TRestDetectorAmplificationResponse_FieldsRegistered = []() {
 }();
 
 namespace {
-using TRestDetectorResponseBins::Bin;
-using TRestDetectorResponseBins::Sample;
+using TRestStatistics::Bin;
+using TRestStatistics::Sample;
 
 /// A histogram of counts over [min, max] to draw it
 void WriteHistogram(const std::string& name, const std::string& title, const std::vector<int>& counts,

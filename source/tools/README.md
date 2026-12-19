@@ -33,7 +33,8 @@ links it. Its contents are free functions grouped in namespaces, plus the loggin
   configuration (`ion`: any nucleus). Used by TRestGeant4PhysicsInfo for the particles not in a simulation
   and by the scintillation profiles of the detector media.
 - `TRestStatistics` (TRestStatistics.h): the median (the mean of the two middle values for an even number),
-  quantiles with linear interpolation and linear interpolation in a table, shared by the processes.
+  quantiles with linear interpolation, linear interpolation in a table, and the bins of a histogram of
+  counts (`Bin`, `Sample`: the tables of the drift and amplification responses), shared by the processes.
 - `TRestPlotTools` (TRestPlotTools.h): line and fill styles and colors by name (`ParseStyle`, `ParseColor`:
   a number, a name such as `dashed`, `red` or `kRed+2`, or `#rrggbb`) and the `Evaluator` of the
   `{expression|format}` of texts (numbers and texts by name, statistics such as `mean(observable)`, metadata
