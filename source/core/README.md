@@ -21,7 +21,7 @@ metadata from it.
 
 | Class | Role |
 |---|---|
-| `TRestMetadata` | Abstract base of every object configured from a YAML section (`class`, `name`, `verbose` and its registered keys); stored in the `RESTMetadataStore` directory of the output files. |
+| `TRestMetadata` | Abstract base of every object configured from a YAML section (`class`, `name`, `verbose` and its registered keys); stored in the `RESTMetadataStore` directory of the output files with its configuration version (`configVersion`: older configurations are upgraded when read, `UpgradeConfig`). |
 | `MetadataClassRegistry` | Factory of metadata classes by the `class` key of a section. |
 | `TRestMetadataFieldRegistry` | Registered fields (YAML key ↔ member) of each class; unknown keys in a configuration throw. |
 | `TRestMetadataStore` | The metadata of a REST file recreated as objects (e.g. readouts, geometry). |

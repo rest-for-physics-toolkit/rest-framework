@@ -18,10 +18,38 @@
 /// \endcode
 ///
 /// Only registered keys may appear in the configuration: besides them, every section accepts `class`,
-/// `name` and `verbose` (`silent`, `error`, `warning`, `info`, `debug`), and any other key throws
-/// (CheckConfig). The configuration (with the values actually used) is stored in the output ROOT file
-/// as a YAML string in the `RESTMetadataStore` directory (WriteMetadata), and read back with
+/// `name`, `verbose` (`silent`, `error`, `warning`, `info`, `debug`) and `configVersion`, and any other
+/// key throws (CheckConfig). The configuration (with the values actually used) is stored in the output ROOT
+/// file as a YAML string in the `RESTMetadataStore` directory (WriteMetadata), and read back with
 /// ReadMetadata / TRestMetadataStore.
+///
+/// ### Configuration versions
+///
+/// The keys of a class have a version, GetConfigVersion (1 by default), written as `configVersion` with
+/// the metadata; a configuration without it is of version 1. When a key is renamed or removed, the class
+/// increases its version and upgrades the older configurations in UpgradeConfig, so the YAML files and
+/// the ROOT files written before are still read, with a warning per old key:
+///
+/// \code
+/// int GetConfigVersion() const override { return 2; }
+/// void UpgradeConfig(YAML::Node& node, int version) const override {
+///     TRestEventProcess::UpgradeConfig(node, version);
+///     if (version < 2) RenameKey(node, "channelIds", "deadChannels");
+/// }
+/// \endcode
+///
+/// UpdateParamsFromYAML upgrades the node before reading the fields, so CheckConfig sees the new keys.
+/// The rules:
+/// - an upgrade acts only on the old keys present (it can be repeated without effect: a derived class
+///   calling the LoadConfig of its base upgrades once);
+/// - a key whose meaning or units change gets a new name (RenameKey would read the old value with the new
+///   meaning otherwise), and a removed key is not reused;
+/// - the changes of a base class are not versioned: the UpgradeConfig of a class calls the one of its base
+///   first, which applies them at any version;
+/// - classes reading the same node (GetSharedNodeKeys) share its version: they increase it together;
+/// - a configuration newer than the class (written by a newer rest-framework) gives a warning: its new keys
+///   are an error in a configuration (CheckConfig) and ignored in a file.
+/// A node whose `class` is another class (TRestRunInfo reads the fields of a TRestRun) is not upgraded.
 
 #include "TRestMetadata.h"
 
@@ -76,8 +104,67 @@ void TRestMetadata::ReadVerbose() {
     TRestYAMLUtils::SetParam(fNode, "verbose", TRestLogManager::GetStringFromVerbose(fVerboseLevel));
 }
 
+void TRestMetadata::UpgradeConfigNode(YAML::Node node) {
+    if (!node || !node.IsMap()) return;
+    if (node["class"] && node["class"].IsScalar() && node["class"].Scalar() != GetClassName()) return;
+    const int current = GetConfigVersion();
+    int version = 1;
+    if (node["configVersion"]) {
+        try {
+            version = node["configVersion"].as<int>();
+        } catch (const YAML::Exception&) {
+            version = 0;
+        }
+        if (version < 1) {
+            throw std::runtime_error(GetClassName() + " '" + fName +
+                                     "': configVersion must be a positive integer, not '" +
+                                     YAML::Dump(node["configVersion"]) + "'");
+        }
+    }
+    UpgradeConfig(node, version);
+    if (version > current) {
+        if (!fNewerConfigWarned) {
+            RESTWarning << GetClassName() << " '" << fName << "': configuration version " << version
+                        << ", newer than the version " << current << " of this rest-framework: keys added "
+                        << "since are unknown (an error in a configuration, ignored in a file)" << RESTendl;
+        }
+        fNewerConfigWarned = true;
+        return;
+    }
+    node["configVersion"] = current;
+}
+
+void TRestMetadata::RenameKey(YAML::Node& node, const std::string& oldKey, const std::string& newKey) const {
+    if (!node.IsMap() || !node[oldKey]) return;
+    if (node[newKey]) {
+        throw std::runtime_error(GetClassName() + " '" + fName + "': '" + oldKey + "' and '" + newKey +
+                                 "' given, '" + oldKey + "' is the old name of '" + newKey + "'");
+    }
+    const YAML::Node value = node[oldKey];
+    node.remove(oldKey);
+    node[newKey] = value;
+    RESTWarning << GetClassName() << " '" << fName << "': '" << oldKey << "' is now '" << newKey
+                << "' (configuration version " << GetConfigVersion() << ")" << RESTendl;
+}
+
+void TRestMetadata::RemoveKey(YAML::Node& node, const std::string& key, const std::string& reason) const {
+    if (!node.IsMap() || !node[key]) return;
+    node.remove(key);
+    RESTWarning << GetClassName() << " '" << fName << "': '" << key << "' removed, ignored: " << reason
+                << " (configuration version " << GetConfigVersion() << ")" << RESTendl;
+}
+
 void TRestMetadata::WriteMetadata(TFile* file) {
     TRestMetadataFieldRegistry::Instance().ApplyFieldsToYAML(this, fNode);
+    // Its version, unless the node is newer (read from a file of a newer rest-framework)
+    if (fNode && fNode.IsMap()) {
+        int version = 0;
+        try {
+            if (fNode["configVersion"]) version = fNode["configVersion"].as<int>();
+        } catch (const YAML::Exception&) {
+        }
+        if (version < GetConfigVersion()) fNode["configVersion"] = GetConfigVersion();
+    }
 
     TRestMetadata::WriteMetadata(file, fName, fNode);
 }
@@ -216,7 +303,8 @@ void TRestMetadataFieldRegistry::CheckFields(const TRestMetadata* instance, cons
     std::string unknown;
     for (const auto& element : node) {
         const auto key = element.first.as<std::string>();
-        if (keys.count(key) || key == "class" || key == "name" || key == "verbose") continue;
+        if (keys.count(key) || key == "class" || key == "name" || key == "verbose" || key == "configVersion")
+            continue;
         if (hasChildren && element.second.IsMap() && element.second["class"]) continue;
         unknown += " '" + key + "'";
     }
@@ -225,8 +313,9 @@ void TRestMetadataFieldRegistry::CheckFields(const TRestMetadata* instance, cons
     std::string valid;
     for (const auto& key : keys) valid += " " + key;
     throw std::runtime_error(instance->GetClassName() + " '" + instance->GetName() +
-                             "': unknown parameter(s)" + unknown + ". Valid parameters: class name verbose" +
-                             valid + (hasChildren ? " and metadata (maps with class)" : ""));
+                             "': unknown parameter(s)" + unknown +
+                             ". Valid parameters: class name verbose configVersion" + valid +
+                             (hasChildren ? " and metadata (maps with class)" : ""));
 }
 
 std::unique_ptr<TRestMetadata> MetadataClassRegistry::Create(const std::string& type,

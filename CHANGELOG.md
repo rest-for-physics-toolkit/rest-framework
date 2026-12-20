@@ -7,6 +7,15 @@ requests.
 
 ## Unreleased
 
+- Configuration versions: the keys of each metadata class have a version (`configVersion`, written with the
+  stored metadata; 1 when not given). A class renaming or removing a key increases it and upgrades the older
+  configurations when they are read, with a warning per old key, so the YAML files and the REST files of
+  earlier versions are still read (`TRestMetadata::GetConfigVersion`, `UpgradeConfig`, `RenameKey`,
+  `RemoveKey`). First uses, for the configurations of 3.2.0: `channelIds` of
+  TRestDetectorSignalRecoveryProcess read as `deadChannels`, and `ionLimitStepList` of
+  TRestGeant4PhysicsLists ignored with a warning (they were errors). A configuration of a newer version
+  gives a warning. The datasets and the history of the REST files compare the configurations without
+  `configVersion`.
 - The `cuts` of a process on an observable of a later process are an error (they were evaluated before that
   process ran, on the value of the previous event).
 - `TRestHitsAnalysis::MergePoints` (TRestTrackReductionProcess) leaves out the points with a non-finite

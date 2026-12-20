@@ -392,6 +392,11 @@ TEST(YAML, OverrideDetachCheckKeys) {
     EXPECT_EQ(detached["b"]["x"].as<int>(), 1);
     EXPECT_EQ(root["a"]["x"].as<int>(), 1);
     EXPECT_EQ(YAML::Dump(detached).find('&'), std::string::npos);  // no anchors
+    // Without some keys, at any depth
+    const YAML::Node stripped =
+        TRestYAMLUtils::Detach(YAML::Load("{v: 1, a: {v: 2, x: 3}, list: [{v: 4, y: 5}]}"), {"v"});
+    const YAML::Node expected = TRestYAMLUtils::Detach(YAML::Load("{a: {x: 3}, list: [{y: 5}]}"));
+    EXPECT_EQ(YAML::Dump(stripped), YAML::Dump(expected));
 
     const YAML::Node keys = YAML::Load("{a: 1, b: 2, typo: 3}");
     EXPECT_NO_THROW(TRestYAMLUtils::CheckKeys(keys, {"a", "b", "typo"}, "plot"));

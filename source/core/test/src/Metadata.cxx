@@ -1,8 +1,9 @@
 /// Unit tests of the metadata framework (TRestMetadata.h, TRestMetadataStore.h, TRestManager.h): the
 /// registered fields of a class (only registered keys are accepted, values with units, written back with
 /// UpdateYAMLFromParams), the creation of the metadata by `class` (MetadataClassRegistry), the verbose level,
-/// the configuration stored in a ROOT file (WriteMetadata/ReadMetadata, TRestMetadataStore), a metadata read
-/// from a section of a YAML file with its own parameters, and a TRestManager creating its metadata.
+/// the configuration versions (UpgradeConfig, RenameKey, RemoveKey), the configuration stored in a ROOT file
+/// (WriteMetadata/ReadMetadata, TRestMetadataStore), a metadata read from a section of a YAML file with its
+/// own parameters, and a TRestManager creating its metadata.
 /// A small metadata class defined here (TestMetadata) is registered as any REST class.
 
 #include <TFile.h>
@@ -91,6 +92,56 @@ const bool kOrderRegistered = [] {
     return true;
 }();
 
+/// A base class whose key `colour` was renamed `color` (not versioned: at any version), loaded from its
+/// constructor as TRestEventProcess
+class VersionedBase : public TRestMetadata {
+   public:
+    std::string fColor = "red";
+    VersionedBase(const std::string& instanceName, const YAML::Node& node)
+        : TRestMetadata(instanceName, node) {
+        LoadConfig();
+    }
+    std::string GetClassName() const override { return "VersionedBase"; }
+    void UpgradeConfig(YAML::Node& node, int version) const override {
+        TRestMetadata::UpgradeConfig(node, version);
+        RenameKey(node, "colour", "color");
+    }
+    void LoadConfig() override { UpdateParamsFromYAML<VersionedBase>(fNode); }
+    void Initialize() override {}
+};
+
+/// Configuration version 3: `size` renamed `length` in version 2, `old` removed in version 3
+class Versioned : public VersionedBase {
+   public:
+    int fLength = 0;
+    Versioned(const std::string& instanceName, const YAML::Node& node) : VersionedBase(instanceName, node) {
+        LoadConfig();
+    }
+    std::string GetClassName() const override { return "Versioned"; }
+    int GetConfigVersion() const override { return 3; }
+    void UpgradeConfig(YAML::Node& node, int version) const override {
+        VersionedBase::UpgradeConfig(node, version);
+        if (version < 2) RenameKey(node, "size", "length");
+        if (version < 3) RemoveKey(node, "old", "not used");
+    }
+    void LoadConfig() override {
+        VersionedBase::LoadConfig();
+        UpdateParamsFromYAML<Versioned>(fNode);
+        UpdateYAMLFromParams<Versioned>(fNode);
+    }
+};
+
+const bool kVersionedRegistered = [] {
+    auto& fields = TRestMetadataFieldRegistry::Instance();
+    fields.RegisterField<VersionedBase>("color", &VersionedBase::fColor);
+    fields.RegisterField<Versioned>("length", &Versioned::fLength);
+    MetadataClassRegistry::Instance().Register("Versioned",
+                                               [](const std::string& instanceName, const YAML::Node& params) {
+                                                   return std::make_unique<Versioned>(instanceName, params);
+                                               });
+    return true;
+}();
+
 /// The message of the exception thrown by f, empty if none
 template <typename Function>
 std::string ErrorOf(Function f) {
@@ -172,10 +223,66 @@ TEST(Metadata, UnknownKeysThrow) {
     EXPECT_EQ(test.fCount, 3);
     EXPECT_THROW(test.CheckConfig(), std::runtime_error);
 
-    // class, name and verbose are always accepted; not checked when created from a file (check false)
+    // class, name, verbose and configVersion are always accepted; not checked when created from a file
+    // (check false)
     EXPECT_NO_THROW(MetadataClassRegistry::Instance().Create(
-        "test", YAML::Load("class: TestMetadata\nname: other\nverbose: warning\n")));
+        "test", YAML::Load("class: TestMetadata\nname: other\nverbose: warning\nconfigVersion: 1\n")));
     EXPECT_NO_THROW(MetadataClassRegistry::Instance().Create("TestMetadata", "test", node, false));
+}
+
+TEST(Metadata, ConfigVersions) {
+    ASSERT_TRUE(kVersionedRegistered);
+    auto& registry = MetadataClassRegistry::Instance();
+    const auto create = [&registry](const std::string& yaml, bool check = true) {
+        return registry.Create("Versioned", "versioned", YAML::Load(yaml), check);
+    };
+    const auto count = [](const std::string& text, const std::string& word) {
+        size_t n = 0;
+        for (size_t at = text.find(word); at != std::string::npos; at = text.find(word, at + 1)) n++;
+        return n;
+    };
+
+    // Without configVersion: version 1, every old key upgraded with one warning each (the base class and
+    // the derived one both load the node) and the current version written
+    const YAML::Node old = YAML::Load("{class: Versioned, verbose: warning, size: 4, colour: blue, old: 1}");
+    ::testing::internal::CaptureStdout();
+    std::unique_ptr<TRestMetadata> metadata;
+    EXPECT_NO_THROW(metadata = registry.Create("Versioned", "versioned", old));
+    const std::string output = ::testing::internal::GetCapturedStdout();
+    EXPECT_EQ(count(output, "'size' is now 'length'"), 1u) << output;
+    EXPECT_EQ(count(output, "'colour' is now 'color'"), 1u) << output;
+    EXPECT_EQ(count(output, "'old' removed"), 1u) << output;
+    auto* versioned = dynamic_cast<Versioned*>(metadata.get());
+    ASSERT_NE(versioned, nullptr);
+    EXPECT_EQ(versioned->fLength, 4);
+    EXPECT_EQ(versioned->fColor, "blue");
+    EXPECT_FALSE(old["size"] || old["colour"] || old["old"]);
+    EXPECT_EQ(old["length"].as<int>(), 4);
+    EXPECT_EQ(old["configVersion"].as<int>(), 3);
+    // Created directly (no class: the constructor of the base upgrades too)
+    EXPECT_EQ(Versioned("v", YAML::Load("{size: 5, colour: blue}")).fLength, 5);
+
+    // Only the changes after its version: in version 2 `size` is unknown, `old` still removed
+    EXPECT_THROW(create("{class: Versioned, configVersion: 2, size: 4}"), std::runtime_error);
+    EXPECT_NO_THROW(create("{class: Versioned, configVersion: 2, length: 4, old: 1}"));
+    // At the current version a removed key is unknown; the changes of the base apply at any version
+    EXPECT_THROW(create("{class: Versioned, configVersion: 3, old: 1}"), std::runtime_error);
+    metadata = create("{class: Versioned, configVersion: 3, colour: green}");
+    EXPECT_EQ(dynamic_cast<Versioned*>(metadata.get())->fColor, "green");
+
+    // The old and the new name: an error
+    const std::string both = ErrorOf([&] { create("{class: Versioned, size: 1, length: 2}"); });
+    EXPECT_NE(both.find("'size' and 'length'"), std::string::npos) << both;
+    // A version that is not a positive integer
+    EXPECT_THROW(create("{class: Versioned, configVersion: 0}"), std::runtime_error);
+    EXPECT_THROW(create("{class: Versioned, configVersion: two}"), std::runtime_error);
+
+    // Newer than the class: a warning, its version kept; its new keys an error unless created from a file
+    const YAML::Node newer = YAML::Load("{class: Versioned, configVersion: 4, length: 2}");
+    EXPECT_NO_THROW(registry.Create("Versioned", "versioned", newer));
+    EXPECT_EQ(newer["configVersion"].as<int>(), 4);
+    EXPECT_THROW(create("{class: Versioned, configVersion: 4, width: 1}"), std::runtime_error);
+    EXPECT_NO_THROW(create("{class: Versioned, configVersion: 4, width: 1}", false));
 }
 
 TEST(Metadata, InvalidValuesThrow) {
@@ -274,6 +381,7 @@ TEST(Metadata, WriteAndReadFromFile) {
         EXPECT_EQ(node["class"].as<std::string>(), "TestMetadata");
         EXPECT_EQ(node["count"].as<int>(), 11);
         EXPECT_DOUBLE_EQ(node["energy"].as<double>(), 5900.);
+        EXPECT_EQ(node["configVersion"].as<int>(), 1);  // also the version 1
         EXPECT_TRUE(TRestMetadata::ReadMetadata(&file, "missing").IsNull());
         EXPECT_TRUE(TRestMetadata::ReadMetadata(&file, "empty").IsNull());
         // Read-only file

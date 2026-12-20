@@ -103,8 +103,9 @@ YAML::Node GetNodeAtPath(const YAML::Node& node, const std::string& path);
 /// \brief Sets `key` to `val` in every map of the node, at any depth, where it is given
 void OverrideParam(YAML::Node& node, const std::string& key, const std::string& val);
 /// \brief Deep copy where every node is new: unlike YAML::Clone, nodes shared between several places
-/// become independent copies (no anchors/aliases when dumped) and tags/styles are dropped.
-YAML::Node Detach(const YAML::Node& node);
+/// become independent copies (no anchors/aliases when dumped) and tags/styles are dropped. The keys
+/// `without` are left out of the maps at any depth (e.g. to compare configurations without `verbose`).
+YAML::Node Detach(const YAML::Node& node, const std::set<std::string>& without = {});
 /// \brief Throws if the map node has keys that are not in `allowed` (for the structures read by a class,
 /// e.g. the plots of TRestAnalysisPlot); `context` names the node in the message
 void CheckKeys(const YAML::Node& node, const std::set<std::string>& allowed, const std::string& context);

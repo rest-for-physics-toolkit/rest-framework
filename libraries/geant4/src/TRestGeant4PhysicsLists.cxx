@@ -102,6 +102,14 @@ TRestGeant4PhysicsLists::TRestGeant4PhysicsLists(const std::string& instanceName
     LoadConfig();
 }
 
+void TRestGeant4PhysicsLists::UpgradeConfig(YAML::Node& node, int version) const {
+    TRestMetadata::UpgradeConfig(node, version);
+    if (version < 2) {
+        RemoveKey(node, "ionLimitStepList",
+                  "maxStep of an active volume limits the steps of every charged particle (since 3.3.0)");
+    }
+}
+
 /// \brief Reads the cuts and the physics lists, and checks the lists: names of fValidPhysicsLists, each list
 /// once, at most one electromagnetic list, and only the options restG4 reads for each list, each once
 /// (std::runtime_error otherwise: restG4 would ignore a typo).
