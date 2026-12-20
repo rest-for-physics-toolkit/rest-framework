@@ -60,11 +60,12 @@ requests.
   every event tree of the output. It is taken from one event of the entry (the input AnalysisTree or the
   first event stored), the same as the last one because a process copies the info of its input and only a
   generator sets it (documented in TRestEventProcess and the migration guide).
-- restG4 with Geant4 11.5 (built and tested; CI stays on 11.0.3). A primary generated outside the world
-  (the `cosmic` generator, on the sphere around the world, or a generator larger than the world) starts
-  where its line enters the world, later by its time of flight, and one whose line does not cross the world
-  is not tracked: Geant4 11.5 aborts the run for a primary vertex outside the world, 11.0 did not detect it.
-  The event keeps the origin generated, and `saveAllEvents` stores also the events without tracks.
+- restG4 with Geant4 11.5 (tested with 11.0.3, 11.3.2 and 11.5.0; CI stays on 11.0.3). A primary
+  generated outside the world (the `cosmic` generator, on the sphere around the world, or a generator larger
+  than the world) starts where its line enters the world, later by its time of flight, and one whose line
+  does not cross the world is not tracked: Geant4 11.5 aborts the run for a primary vertex outside the
+  world, 11.0 did not detect it. The event keeps the origin generated, and `saveAllEvents` stores also the
+  events without tracks.
 - restG4 decays every nuclide whatever its lifetime: Geant4 11.2 and later keep stable those living more than
   1 year (238U, 232Th, 210Pb, 55Fe), and 11.0 dropped the decays sampled after 1e27 ns (21 % of the 232Th
   decays). New option `thresholdForVeryLongDecayTime` of `G4RadioactiveDecay` (a time) for a threshold.

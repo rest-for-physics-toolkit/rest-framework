@@ -85,7 +85,7 @@ says so):
 
 | Software | Version | Enables | CMake option |
 |---|---|---|---|
-| [Geant4](https://geant4.web.cern.ch) | ≥ 11.0 (tested with 11.0.3), with GDML (Xerces-C) and its data | `restG4` (packages/restG4) | `REST_G4` (ON if found, `Geant4_DIR`) |
+| [Geant4](https://geant4.web.cern.ch) | ≥ 11.0 (tested with 11.0.3, 11.3.2 and 11.5.0), with GDML (Xerces-C) and its data | `restG4` (packages/restG4) | `REST_G4` (ON if found, `Geant4_DIR`) |
 | [CRY](https://nuclear.llnl.gov/simulation/main.html) | 1.7 | `cry` generator of restG4, cosmic-ray showers | `REST_CRY` (ON if found, `CRY_PATH` or `$CRYHOME`) |
 | [Garfield++](https://garfieldpp.web.cern.ch) | ≥ 4.0 | `restGarfield`, transport and gain tables of the media | `REST_GARFIELD` (ON if found, `$GARFIELD_INSTALL`) |
 | readline and [prometheus-cpp](https://github.com/jupp0r/prometheus-cpp) | prometheus-cpp 1.2 (downloaded if not found) | `femclient` (packages/restDAQ) | `REST_DAQ` (OFF by default) |
