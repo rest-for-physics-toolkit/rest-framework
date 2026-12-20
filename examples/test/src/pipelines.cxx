@@ -4,11 +4,12 @@
 /// processes of the examples have fixed seeds), each test in its own work directory, and the analysis tree
 /// of each output is compared event by event with a reference of examples/test/reference: every numeric
 /// column (scalars and vectors; strings are not compared), with a relative tolerance (looser for the results
-/// of fits and of the classifiers trained by TMVA, which depend on the platform). With the environment
-/// variable REST_UPDATE_REFERENCE=1 the references are written instead (after an intended change, committed
-/// with it).
+/// of fits and of the classifiers trained by TMVA, which depend on the platform), and its event info with
+/// that of each event tree of the output (CheckEventInfo). With the environment variable
+/// REST_UPDATE_REFERENCE=1 the references are written instead (after an intended change, committed with it).
 
 #include <TFile.h>
+#include <TKey.h>
 #include <TLeaf.h>
 #include <TRestGDMLReadout.h>
 #include <TRestMetadata.h>
@@ -197,6 +198,50 @@ bool Equal(double value, double reference, double tolerance) {
     return std::abs(value - reference) <= tolerance * std::max(1., std::abs(reference));
 }
 
+/// Checks that the event info of the AnalysisTree of a REST file (eventID, subEventID, time, ok) is that of
+/// each event tree, entry by entry (its first `maxEntries`, 0: all): the processes copy the info of their
+/// input event and only a generator sets it, so every event of an entry has the same info, whichever event
+/// the AnalysisTree takes it from (TRestRun::RegisterEvent). Files without event trees (datasets) pass.
+void CheckEventInfo(const std::string& fileName, Long64_t maxEntries = 0) {
+    std::unique_ptr<TFile> file(TFile::Open(fileName.c_str(), "READ"));
+    if (!file || file->IsZombie()) return;  // Reported by ReadAnalysisTree
+    auto* analysis = file->Get<TTree>("AnalysisTree");
+    if (!analysis || !analysis->GetBranch("eventID")) return;
+    std::set<std::string> trees;
+    for (auto* object : *file->GetListOfKeys()) {
+        auto* key = static_cast<TKey*>(object);
+        if (std::string(key->GetClassName()) == "TTree" && std::string(key->GetName()) != "AnalysisTree") {
+            trees.insert(key->GetName());
+        }
+    }
+    for (const auto& treeName : trees) {
+        auto* tree = file->Get<TTree>(treeName.c_str());
+        if (!tree || !tree->GetBranch("eventID")) continue;
+        if (tree->GetEntries() != analysis->GetEntries()) {
+            ADD_FAILURE() << treeName << ": " << tree->GetEntries() << " entries, AnalysisTree "
+                          << analysis->GetEntries();
+            continue;
+        }
+        const Long64_t entries =
+            maxEntries > 0 ? std::min(maxEntries, tree->GetEntries()) : tree->GetEntries();
+        for (const std::string name : {"eventID", "subEventID", "timeSeconds", "timeNanoSecs", "ok"}) {
+            if (!tree->GetBranch(name.c_str()) || !analysis->GetBranch(name.c_str())) continue;
+            TTreeFormula inTree(name.c_str(), name.c_str(), tree);
+            TTreeFormula inAnalysis(name.c_str(), name.c_str(), analysis);
+            Long64_t differ = 0;
+            for (Long64_t entry = 0; entry < entries; entry++) {
+                tree->LoadTree(entry);
+                analysis->LoadTree(entry);
+                inTree.GetNdata();
+                inAnalysis.GetNdata();
+                if (inTree.EvalInstance(0) != inAnalysis.EvalInstance(0)) differ++;
+            }
+            EXPECT_EQ(differ, 0) << name << " of " << treeName << " differs from that of the AnalysisTree in "
+                                 << differ << " entries of " << fileName;
+        }
+    }
+}
+
 /// Compares the analysis tree of an output with the reference `name` (examples/test/reference/<name>.root),
 /// or writes it with REST_UPDATE_REFERENCE=1. With `maxEntries`, only its first entries and its number of
 /// entries (large outputs, e.g. datasets: the references are committed). An output selected by the score of a
@@ -205,6 +250,7 @@ bool Equal(double value, double reference, double tolerance) {
 void CompareWithReference(const std::string& fileName, const std::string& name, Long64_t maxEntries = 0,
                           bool trained = false) {
     ASSERT_FALSE(fileName.empty());
+    CheckEventInfo(fileName, maxEntries);
     const auto columns = ReadAnalysisTree(fileName, maxEntries);
     ASSERT_FALSE(columns.empty()) << "no numeric column in the AnalysisTree of " << fileName;
     const fs::path referenceFile = fs::path(TESTS_SOURCE_DIR) / "reference" / (name + ".root");

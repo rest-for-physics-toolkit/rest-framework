@@ -878,7 +878,9 @@ Rules:
   process (processes of any type, e.g. `TRestSelectionProcess`).
 - **Output event**: owned by the manager, distinct from the input even for the same type. Clear it
   (`Initialize`), copy the event info (`SetEventInfo`) and fill it; a process that keeps the event copies
-  it with `output.CopyFrom(&input)`. Return `false` to reject the event.
+  it with `output.CopyFrom(&input)`. Return `false` to reject the event. Only a generator sets the event
+  info (ID, time, `ok`, tag): the AnalysisTree stores the info of the input or of the first stored event,
+  the same as the last one only because the processes do not change it.
 - **Observables**: `RegisterObservable("Name", fMember)` in `InitProcess` binds a member (any type:
   numbers, bools, strings, vectors) to the branch `processName_Name`; set the member in each
   `ProcessEvent` (reset it for every event). Register only the observables that the configuration enables

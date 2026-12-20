@@ -47,6 +47,10 @@ requests.
   pair; `REST_Units::Quantity`), checked when the YAML is read; `REST_Units::ParseUnits` gives the dimension
   of a units expression and `REST_Units::CheckDimension` checks a value. Every configuration of the
   examples, tests and projects already used the right quantities.
+- The pipeline tests check that the event info of the AnalysisTree (eventID, subEventID, time, ok) is that of
+  every event tree of the output. It is taken from one event of the entry (the input AnalysisTree or the
+  first event stored), the same as the last one because a process copies the info of its input and only a
+  generator sets it (documented in TRestEventProcess and the migration guide).
 
 ## 3.3.0 (2026-12-19)
 
