@@ -84,7 +84,8 @@ class TRestGeant4ActiveVolumeMetadata : public TRestMetadata {
 ///       resetGlobalTime: true      # reset the global time after a long radioactive decay
 ///       resetTimePrecision: 1.0    # us
 ///       energyRangeStored: [0, 5 MeV]  # events stored with sensitive energy in this range
-///       saveAllEvents: false       # store also the events without energy in the sensitive volumes
+///       saveAllEvents: false       # store also the events without energy in the sensitive volumes (every
+///                                  # event generated, without tracks if no primary enters the world)
 ///       storeTracks: true          # false: only the event summary (energies, primaries)
 ///       storeHadronicTargetInfo: false  # target nucleus of the hadronic processes in the hits
 ///       removeUnwantedTracks: false     # keep only the tracks with energy in the active volumes

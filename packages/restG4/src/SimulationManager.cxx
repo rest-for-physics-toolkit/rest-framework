@@ -416,7 +416,12 @@ OutputManager::OutputManager(const SimulationManager* simulationManager)
 }
 
 void OutputManager::UpdatePrimaryData(const G4Event* event) {
-    if (fEvent) fEventBuilder.UpdatePrimaryData(*fEvent, event);
+    if (fEvent) fEventBuilder.UpdatePrimaryData(*fEvent, event, fGeneratedPrimaryPosition);
+}
+
+bool OutputManager::IsPrimaryNotTracked(const G4Track* track) const {
+    if (fPrimariesNotTracked.empty() || track->GetParentID() != 0) return false;
+    return fPrimariesNotTracked.count(track->GetDynamicParticle()->GetPrimaryParticle()) > 0;
 }
 
 void OutputManager::BuildActiveVolumeTables() {
@@ -520,7 +525,7 @@ void OutputManager::UpdateEvent() {
     }
 
     // The primaries of the current Geant4 event (also set by the primary generator, before)
-    fEventBuilder.UpdatePrimaryData(*fEvent, event);
+    fEventBuilder.UpdatePrimaryData(*fEvent, event, fGeneratedPrimaryPosition);
 
     const auto metadata = fSimulationManager->GetRestMetadata();
     if (metadata == nullptr) {
@@ -559,11 +564,14 @@ void OutputManager::UpdateEvent() {
 bool OutputManager::IsEmptyEvent() const { return !fEvent || fEvent->GetNumberOfTracks() == 0; }
 
 bool OutputManager::IsValidEvent() const {
+    if (!fEvent) return false;
+    if (fSimulationManager->GetRestMetadata()->GetSaveAllEvents()) {
+        // Every event generated, also that of primaries not tracked (their line does not cross the world,
+        // PrimaryGeneratorAction): no track, the primaries generated
+        return !IsEmptyEvent() || (fEvent->GetSubID() == 0 && !fPrimariesNotTracked.empty());
+    }
     if (IsEmptyEvent()) {
         return false;
-    }
-    if (fSimulationManager->GetRestMetadata()->GetSaveAllEvents()) {
-        return true;
     }
     const auto energy = fEvent->GetSensitiveVolumeEnergy();
     if (energy <= 0) {

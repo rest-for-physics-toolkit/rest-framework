@@ -181,7 +181,8 @@ class TRestGeant4SpatialGeneratorSurface : public TRestGeant4SpatialGeneratorSha
 /// \class TRestGeant4SpatialGeneratorCosmic
 /// \brief `type: "cosmic"`: the origin depends on the direction, a uniform point of the disk of radius
 /// `radius` through the world center normal to the direction, moved back to the sphere of that radius.
-/// The radius is, if not given, the one of the sphere circumscribing the world (written to the YAML).
+/// The radius is, if not given, the one of the sphere circumscribing the world (written to the YAML). restG4
+/// starts a primary outside the world where its line enters it (the event keeps the origin generated).
 /// `flux` (counts / s / cm2 through the disk) is written when the source is loaded, if it is a distribution
 /// of energy and angle (TRestGeant4ParticleSource::GetFlux), to normalize to a time
 /// (TRestGeant4Metadata::GetCosmicExposureTime).

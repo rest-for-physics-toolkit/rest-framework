@@ -4,7 +4,6 @@
 #include <TRestGeant4Metadata.h>
 
 #include <G4ParticleTable.hh>
-#include <G4ParticleTypes.hh>
 #include <G4Track.hh>
 #include <G4VProcess.hh>
 
@@ -15,10 +14,14 @@ using namespace std;
 StackingAction::StackingAction(SimulationManager* simulationManager) : fSimulationManager(simulationManager) {
     fMaxAllowedLifetime = fSimulationManager->GetRestMetadata()->GetSubEventTimeDelay() * CLHEP::microsecond;
 
-    fParticlesToIgnore = {
-        G4NeutrinoE::Definition(),      G4AntiNeutrinoE::Definition(), G4NeutrinoMu::Definition(),
-        G4AntiNeutrinoMu::Definition(), G4NeutrinoTau::Definition(),   G4AntiNeutrinoTau::Definition(),
-    };
+    // Neutrinos, looked up and not defined: built for each worker thread, defining them (physics lists
+    // without leptons, as for geantinos) would insert them in the shared particle table from several
+    // threads at once (fatal G4Exception PART122). Not defined, they are never produced
+    for (const char* name : {"nu_e", "anti_nu_e", "nu_mu", "anti_nu_mu", "nu_tau", "anti_nu_tau"}) {
+        if (const auto* particle = G4ParticleTable::GetParticleTable()->FindParticle(name)) {
+            fParticlesToIgnore.insert(particle);
+        }
+    }
 }
 
 G4ClassificationOfNewTrack StackingAction::ClassifyNewTrack(const G4Track* track) {
@@ -30,7 +33,8 @@ G4ClassificationOfNewTrack StackingAction::ClassifyNewTrack(const G4Track* track
         return fKill;
     }
     if (track->GetParentID() <= 0) {
-        // always process the first track regardless
+        // A primary whose line does not cross the world (PrimaryGeneratorAction) is not tracked
+        if (SimulationManager::GetOutputManager()->IsPrimaryNotTracked(track)) return fKill;
         return fUrgent;
     }
 

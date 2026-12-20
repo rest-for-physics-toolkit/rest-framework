@@ -30,7 +30,7 @@ const std::map<std::string, std::set<std::string>>& KnownOptions() {
         {"G4EmPenelopePhysics", em},
         {"G4EmStandardPhysics_option3", em},
         {"G4EmStandardPhysics_option4", em},
-        {"G4RadioactiveDecay", {"ICM", "ARM", "TritiumDecay"}},
+        {"G4RadioactiveDecay", {"ICM", "ARM", "TritiumDecay", "thresholdForVeryLongDecayTime"}},
         {"G4HadronPhysicsQGSP_BIC_HP", particleHP},
         {"G4HadronElasticPhysicsHP", particleHP}};
     return options;
@@ -140,7 +140,24 @@ void TRestGeant4PhysicsLists::LoadConfig() {
         throw std::runtime_error(context + "more than one electromagnetic physics list (" + Join(emLists) +
                                  ")");
     }
+    GetVeryLongDecayTimeThreshold();  // Throws if it is not a time
     UpdateYAMLFromParams<TRestGeant4PhysicsLists>(fNode);
+}
+
+double TRestGeant4PhysicsLists::GetVeryLongDecayTimeThreshold() const {
+    const std::string value =
+        GetPhysicsListOptionValue("G4RadioactiveDecay", "thresholdForVeryLongDecayTime", "");
+    if (value.empty()) return -1;
+    const std::string error = "TRestGeant4PhysicsLists '" + GetName() +
+                              "': option 'thresholdForVeryLongDecayTime' of G4RadioactiveDecay ";
+    try {
+        REST_Units::CheckDimension(value, REST_Units::ToQuantity(REST_Units::Time));
+    } catch (const std::invalid_argument& exception) {
+        throw std::runtime_error(error + exception.what());
+    }
+    const auto time = REST_Units::ParseValueWithUnits(value);
+    if (!time || *time < 0) throw std::runtime_error(error + "is not a time: '" + value + "'");
+    return *time;
 }
 
 int TRestGeant4PhysicsLists::FindPhysicsList(const std::string& physicsListName) const {

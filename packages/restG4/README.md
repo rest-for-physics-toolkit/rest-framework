@@ -25,6 +25,12 @@ Optional package, built by default when Geant4 is found (`cmake -DREST_G4=ON|OFF
 the geant4 library of REST. The `cry` generator needs CRY, linked to `restG4` if it is found (`-DCRY_PATH=<cry>`
 or the CRY setup script, `$CRYHOME`); `-DREST_CRY=OFF` skips it.
 
+Geant4 finds its datasets through `GEANT4_DATA_DIR` (set by its `geant4.sh` since 11.2) or one variable per
+dataset (`G4LEDATA`, `G4ENSDFSTATEDATA`..., set by the `geant4.sh` of 11.0 and 11.1), which take precedence.
+After changing the Geant4 version, unset the variables of the previous one
+(`unset $(env | grep -o '^G4[A-Z]*DATA')`) before sourcing the new `geant4.sh`: a dataset of another
+version aborts the run (e.g. a missing `G4EMLOW` file) or changes the physics.
+
 ## Configuration
 
 The configuration file is a YAML file with a section of class `TRestGeant4Manager` that contains (the names of
@@ -37,9 +43,15 @@ the sections are free, their `class` identifies them):
   event), `activateAllVolumes` (all the volumes active), `killVolumes`, `energyRangeStored`, `saveAllEvents`,
   `storeTracks`, `registerEmptyTracks` (false: the tracks without hits in the stored volumes are not stored),
   `subEventTimeDelay`, `fullChain`, `biasingVolumes` (see Volume biasing), `magneticField` (uniform field
-  of the world in T, in every thread; none when it is zero), `maxFileSize` (see Output file size)...
+  of the world in T, in every thread; none when it is zero), `maxFileSize` (see Output file size)... A
+  primary generated outside the world (the `cosmic` generator, on the sphere around the world, or a generator
+  larger than the world) starts where its line enters the world, later by its time of flight (the event
+  keeps the origin generated); one whose line does not cross the world is not tracked (with `saveAllEvents`
+  its event is stored without tracks).
 - a `TRestGeant4PhysicsLists`: the Geant4 physics lists (`physicsList`, only the ones supported by restG4, an
-  unknown name is an error) and the production cuts.
+  unknown name is an error) and the production cuts. Every nuclide decays, whatever its lifetime
+  (Geant4 11.2 and later keep stable those living more than 1 year, e.g. 238U or 210Pb), unless the option
+  `thresholdForVeryLongDecayTime` of `G4RadioactiveDecay` gives a threshold (e.g. `"1 yr"`).
 - only with the generator `type: "cry"`, a `TRestGeant4CRY`: the options of CRY (see Cosmic-ray showers with
   CRY).
 

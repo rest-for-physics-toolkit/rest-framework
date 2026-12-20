@@ -16,7 +16,8 @@ class SimulationManager;
 /// Neutrinos are killed. The products of the decay of an unstable nucleus whose lifetime is above the
 /// subEventTimeDelay of the metadata are delayed to a new sub-event (full chain) or killed (no full chain).
 /// The isotopes of the full chain stop list are killed, and the secondaries created after the crossing point
-/// of a step entering a biasing volume (OutputManager::ApplyBiasingVolume).
+/// of a step entering a biasing volume (OutputManager::ApplyBiasingVolume). A primary generated outside the
+/// world whose line does not cross it is killed (PrimaryGeneratorAction).
 class StackingAction : public G4UserStackingAction {
    public:
     /// \param simulationManager gives the subEventTimeDelay and the full chain options of the metadata

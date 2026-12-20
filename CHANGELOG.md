@@ -51,6 +51,19 @@ requests.
   every event tree of the output. It is taken from one event of the entry (the input AnalysisTree or the
   first event stored), the same as the last one because a process copies the info of its input and only a
   generator sets it (documented in TRestEventProcess and the migration guide).
+- restG4 with Geant4 11.5 (built and tested; CI stays on 11.0.3). A primary generated outside the world
+  (the `cosmic` generator, on the sphere around the world, or a generator larger than the world) starts
+  where its line enters the world, later by its time of flight, and one whose line does not cross the world
+  is not tracked: Geant4 11.5 aborts the run for a primary vertex outside the world, 11.0 did not detect it.
+  The event keeps the origin generated, and `saveAllEvents` stores also the events without tracks.
+- restG4 decays every nuclide whatever its lifetime: Geant4 11.2 and later keep stable those living more than
+  1 year (238U, 232Th, 210Pb, 55Fe), and 11.0 dropped the decays sampled after 1e27 ns (21 % of the 232Th
+  decays). New option `thresholdForVeryLongDecayTime` of `G4RadioactiveDecay` (a time) for a threshold.
+- restG4 README: unset the dataset variables of Geant4 (`G4LEDATA`...) of another version before sourcing a
+  new `geant4.sh` (since 11.2 it sets only `GEANT4_DATA_DIR`, and the old variables take precedence).
+- restG4 without leptons in the physics lists (geantinos) and several threads: the stacking action of each
+  thread defined the neutrinos it kills, inserting them in the shared particle table at the same time
+  (random fatal G4Exception PART122, seen in the CI of master on `MaxFileSize`). They are looked up instead.
 
 ## 3.3.0 (2026-12-19)
 

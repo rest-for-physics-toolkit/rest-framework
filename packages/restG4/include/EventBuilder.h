@@ -1,6 +1,7 @@
 #ifndef REST_EVENTBUILDER_H
 #define REST_EVENTBUILDER_H
 
+#include <G4ThreeVector.hh>
 #include <cstddef>
 
 class G4Event;
@@ -22,8 +23,10 @@ class EventBuilder {
     /// \brief Forgets an initial step without its track (a new or reset event)
     void Reset();
 
-    /// \brief The primaries of the event from the Geant4 event
-    void UpdatePrimaryData(TRestGeant4Event& event, const G4Event* g4Event) const;
+    /// \brief The primaries of the event from the Geant4 event; the primary position is the origin generated
+    /// of the first one
+    void UpdatePrimaryData(TRestGeant4Event& event, const G4Event* g4Event,
+                           const G4ThreeVector& primaryPosition) const;
     /// \brief Inserts a track, whose initial step must have been inserted with InsertStep
     bool InsertTrack(TRestGeant4Event& event, const G4Track* track);
     /// \brief Updates the last track of the event at its end (length, time, time offset of the decays)

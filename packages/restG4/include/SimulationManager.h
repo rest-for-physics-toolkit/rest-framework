@@ -24,6 +24,7 @@
 
 class G4Event;
 class G4ParticleDefinition;
+class G4PrimaryParticle;
 class G4VPhysicalVolume;
 class G4Step;
 class G4Track;
@@ -365,8 +366,18 @@ class OutputManager {
     inline bool IsNewParticleID(int id) { return fParticleIDsInserted.insert(id).second; }
     /// \brief True the first time a process ID is seen by this thread
     inline bool IsNewProcessID(int id) { return fProcessIDsInserted.insert(id).second; }
-    /// \brief Updates the primaries of the event from the Geant4 event
+    /// \brief The origin generated of the first primary of the event (its vertex is moved to the world if it
+    /// was outside), set by the primary generation before UpdatePrimaryData
+    void SetGeneratedPrimaryPosition(const G4ThreeVector& position) { fGeneratedPrimaryPosition = position; }
+    /// \brief Updates the primaries of the event from the Geant4 event, the primary position from
+    /// SetGeneratedPrimaryPosition
     void UpdatePrimaryData(const G4Event* event);
+    /// \brief Forgets the primaries not tracked of the previous event (PrimaryGeneratorAction)
+    void ClearPrimariesNotTracked() { fPrimariesNotTracked.clear(); }
+    /// \brief A primary whose line does not cross the world, killed when stacked
+    void SetPrimaryNotTracked(const G4PrimaryParticle* primary) { fPrimariesNotTracked.insert(primary); }
+    /// \brief True if the new track is a primary whose line does not cross the world (StackingAction)
+    bool IsPrimaryNotTracked(const G4Track* track) const;
 
     /// \brief ID of the event being simulated
     int GetCurrentEventID() const { return fEvent->GetID(); }
@@ -417,6 +428,10 @@ class OutputManager {
 
     /// Secondaries of the steps entering a biasing volume, killed when stacked (cleared at each event)
     std::set<const G4Track*> fBiasingKilledSecondaries;
+    /// Primaries of the current event whose line does not cross the world (set by the primary generation)
+    std::set<const G4PrimaryParticle*> fPrimariesNotTracked;
+    /// Origin generated of the first primary of the current event
+    G4ThreeVector fGeneratedPrimaryPosition;
     /// Particles stored by the biasing in the current Geant4 event
     int fBiasingSequence = 0;
 
