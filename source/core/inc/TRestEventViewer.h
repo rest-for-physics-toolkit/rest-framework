@@ -87,6 +87,8 @@ class TRestEventViewer {
     TGeoManager* GetGeometry() { return fGeometry; }
     /// \brief The current event, nullptr if none.
     TRestEvent* GetEvent() { return fEvent; }
+    /// \brief The canvas of the viewer (a name per viewer), nullptr before Initialize or Embed.
+    TCanvas* GetCanvas() const { return fCanvas; }
 
     /// \brief Sets the factor from hit positions to geometry units.
     void SetGeomScale(double scale) { fGeomScale = scale; }

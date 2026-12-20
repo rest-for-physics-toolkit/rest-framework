@@ -6,6 +6,7 @@
 
 #include <algorithm>
 #include <iostream>
+#include <limits>
 #include <map>
 #include <memory>
 #include <set>
@@ -139,10 +140,25 @@ void MergeSimulationTrees(const std::vector<RunFile>& runFiles, const std::vecto
             } else {
                 tree->CopyAddresses(merged);
             }
+            // eventID is an int (TRestEvent): the shifted IDs must fit in it
             TLeaf* eventID = tree->GetLeaf("eventID");
+            if (eventID && std::string(eventID->GetTypeName()) != "Int_t") {
+                throw std::runtime_error(runFiles[i].fileName + ": eventID of " + treeName + " is " +
+                                         eventID->GetTypeName() + ", not Int_t");
+            }
             for (Long64_t entry = 0; entry < tree->GetEntries(); entry++) {
                 tree->GetEntry(entry);
-                if (eventID) *static_cast<int*>(eventID->GetValuePointer()) += eventOffsets[i];
+                if (eventID) {
+                    auto* id = static_cast<int*>(eventID->GetValuePointer());
+                    const long long shifted = *id + eventOffsets[i];
+                    if (shifted > std::numeric_limits<int>::max()) {
+                        throw std::runtime_error("the eventID " + std::to_string(shifted) + " of " +
+                                                 runFiles[i].fileName +
+                                                 " does not fit in an int: merge "
+                                                 "fewer simulations");
+                    }
+                    *id = static_cast<int>(shifted);
+                }
                 merged->Fill();
             }
             previous = std::move(file);

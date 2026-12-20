@@ -272,6 +272,11 @@ void TRestRun::OpenInputFile(const std::string& filename) {
     }
 
     fInputFile->GetObject("AnalysisTree", fAnalysisTree);
+    // isValidTRestRun checks the key, not that it is a TTree
+    if (!fAnalysisTree) {
+        ResetInput();
+        throw std::runtime_error("TRestRun: the AnalysisTree of " + filename + " is not a TTree");
+    }
 
     fInputEntries = fAnalysisTree->GetEntries();
 
@@ -594,29 +599,18 @@ const void* TRestRun::GetObservableAddress(const std::string& name, const std::t
             "in the observables of that process?)");
     }
 
-    TClass* branchClass = nullptr;
-    EDataType branchType = kNoType_t;
-    if (branch->GetExpectedType(branchClass, branchType) != 0) {
-        throw std::runtime_error(prefix + "has an unknown type");
-    }
-    TClass* requestedClass = TClass::GetClass(type);
-    const std::string requestedName =
-        requestedClass ? requestedClass->GetName() : TDataType::GetTypeName(TDataType::GetType(type));
+    CheckObservableType(branch, name, type);
 
     const void* address = nullptr;
+    TClass* branchClass = nullptr;
+    EDataType branchType = kNoType_t;
+    branch->GetExpectedType(branchClass, branchType);
     if (branchClass) {
         // Object (std::string, std::vector...): the object bound to the branch
-        if (branchClass != requestedClass) {
-            throw std::runtime_error(prefix + "is " + branchClass->GetName() + ", not " + requestedName);
-        }
         auto* element = dynamic_cast<TBranchElement*>(branch);
         address = element ? element->GetObject() : nullptr;
     } else {
         // Number or boolean: the buffer of its single leaf (the variable of the process or the input buffer)
-        if (requestedClass || branchType != TDataType::GetType(type)) {
-            throw std::runtime_error(prefix + "is " + TDataType::GetTypeName(branchType) + ", not " +
-                                     requestedName);
-        }
         auto* leaf = static_cast<TLeaf*>(branch->GetListOfLeaves()->At(0));
         if (branch->GetListOfLeaves()->GetEntries() != 1 || !leaf || leaf->GetLenStatic() != 1) {
             throw std::runtime_error(prefix + "is not a single value");
@@ -625,6 +619,29 @@ const void* TRestRun::GetObservableAddress(const std::string& name, const std::t
     }
     if (!address) throw std::runtime_error(prefix + "has no data bound to its branch");
     return address;
+}
+
+void TRestRun::CheckObservableType(TBranch* branch, const std::string& name,
+                                   const std::type_info& type) const {
+    const std::string prefix = "TRestRun: observable '" + name + "' ";
+    TClass* branchClass = nullptr;
+    EDataType branchType = kNoType_t;
+    if (branch->GetExpectedType(branchClass, branchType) != 0) {
+        throw std::runtime_error(prefix + "has an unknown type");
+    }
+    TClass* requestedClass = TClass::GetClass(type);
+    const std::string requestedName =
+        requestedClass ? requestedClass->GetName() : TDataType::GetTypeName(TDataType::GetType(type));
+    if (branchClass) {
+        // Object (std::string, std::vector...)
+        if (branchClass != requestedClass) {
+            throw std::runtime_error(prefix + "is " + branchClass->GetName() + ", not " + requestedName);
+        }
+    } else if (requestedClass || branchType != TDataType::GetType(type)) {
+        // Number or boolean
+        throw std::runtime_error(prefix + "is " + TDataType::GetTypeName(branchType) + ", not " +
+                                 requestedName);
+    }
 }
 
 void TRestRun::SyncAnalysisTreeBranches() {
@@ -717,7 +734,7 @@ void TRestRun::ResetInput() {
     fInputEvents.clear();
     fEvent = nullptr;
     fInputEntries = 0;
-    fEntry = 0;
+    fEntry = -1;
     fInputFileNode = YAML::Node();
     fMetadataStore.Clear();
     fReadAllInputEvents = true;

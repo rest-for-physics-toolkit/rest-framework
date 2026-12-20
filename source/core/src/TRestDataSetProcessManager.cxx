@@ -44,7 +44,8 @@
 ///   [key]: a tag of inputFormat, otherwise a key of the runs of the input dataset (TRestDataSet::
 ///   ResolveFilePattern: [runStart], [runEnd], [runRange], or a parameter of the runs, [runTag],
 ///   [runInfo.key]..., if it is the same in all of them, or [key|default]), e.g.
-///   "D_[runStart]_[runEnd]_[runTag|Mixed]_Calibrated.root".
+///   "D_[runStart]_[runEnd]_[runTag|Mixed]_Calibrated.root". The name resolved is stored with the dataset
+///   and is fWrittenFileName; outputFileName keeps the pattern for another Run.
 /// * inputFormat: pattern of the name of the input dataset with [tag] (e.g. "Dataset_[runTag].root",
 ///   each tag a part without "_"), as the inputFormat of TRestRun; the values of the tags are those of
 ///   outputFileName, so the same configuration processes several datasets with only --i. An input name
@@ -159,17 +160,24 @@ void TRestDataSetProcessManager::Run(TRestDataSet& dataSet) {
     const std::string context = "TRestDataSetProcessManager '" + fName + "'";
     if (fOutputFileName.empty()) throw std::runtime_error(context + ": no outputFileName (or --o)");
     if (fProcesses.empty()) throw std::runtime_error(context + ": no dataset processes");
-    fInputFileName = "";
     Process(dataSet, "");
 }
 
 void TRestDataSetProcessManager::Process(TRestDataSet& dataSet, const std::string& inputFile) {
     const std::string context = "TRestDataSetProcessManager '" + fName + "'";
-    fOutputFileName = ResolveOutputFileName(dataSet);
+    const std::string outputFile = ResolveOutputFileName(dataSet, inputFile);
+    // The configuration stored with the dataset gives the files of this processing; the configured names
+    // (outputFileName a pattern) are kept for another Run of this object (e.g. a loop over datasets)
+    const std::string configuredInput = fInputFileName;
+    const std::string configuredOutput = fOutputFileName;
+    fInputFileName = inputFile;
+    fOutputFileName = outputFile;
     UpdateYAMLFromParams<TRestDataSetProcessManager>(fNode);
+    fInputFileName = configuredInput;
+    fOutputFileName = configuredOutput;
     std::error_code error;
-    if (!inputFile.empty() && std::filesystem::equivalent(fOutputFileName, inputFile, error)) {
-        throw std::runtime_error(context + ": the outputFileName " + fOutputFileName +
+    if (!inputFile.empty() && std::filesystem::equivalent(outputFile, inputFile, error)) {
+        throw std::runtime_error(context + ": the outputFileName " + outputFile +
                                  " is the input dataset, give another name");
     }
     // A process already in the input (same name) is replaced if it has the same class; another class would
@@ -190,7 +198,7 @@ void TRestDataSetProcessManager::Process(TRestDataSet& dataSet, const std::strin
     }
 
     // The file the dataset is written to: the reference of the processes computed on a dataset in memory
-    if (inputFile.empty()) dataSet.fOutputFileName = fOutputFileName;
+    if (inputFile.empty()) dataSet.fOutputFileName = outputFile;
     for (const auto& process : fProcesses) {
         RESTInfo << context << ": " << process->GetClassName() << " '" << process->GetName() << "'"
                  << RESTendl;
@@ -222,10 +230,11 @@ void TRestDataSetProcessManager::Process(TRestDataSet& dataSet, const std::strin
         }
     }
     dataSet.AddToProcessings(applied);
-    dataSet.Write(fOutputFileName);
+    dataSet.Write(outputFile);
+    fWrittenFileName = outputFile;
 
-    std::unique_ptr<TFile> file(TFile::Open(fOutputFileName.c_str(), "UPDATE"));
-    if (!file || file->IsZombie()) throw std::runtime_error(context + ": cannot open " + fOutputFileName);
+    std::unique_ptr<TFile> file(TFile::Open(outputFile.c_str(), "UPDATE"));
+    if (!file || file->IsZombie()) throw std::runtime_error(context + ": cannot open " + outputFile);
 
     // The objects of the processes of the input dataset (RESTDataSetStore/<class>/<name>), unless processed
     // again (replaced by Save)
@@ -258,13 +267,14 @@ void TRestDataSetProcessManager::Process(TRestDataSet& dataSet, const std::strin
     }
     file->Close();
 
-    RESTInfo << context << ": " << fOutputFileName << " written" << RESTendl;
+    RESTInfo << context << ": " << outputFile << " written" << RESTendl;
 }
 
-std::map<std::string, std::string> TRestDataSetProcessManager::ParseInputFormat() const {
+std::map<std::string, std::string> TRestDataSetProcessManager::ParseInputFormat(
+    const std::string& inputFile) const {
     std::map<std::string, std::string> tags;
     // A dataset generated in memory has no file name: only the keys of its runs
-    if (fInputFormat.empty() || fInputFileName.empty()) return tags;
+    if (fInputFormat.empty() || inputFile.empty()) return tags;
 
     // The pattern as a regex: each [tag] a part without "_", the rest literal
     std::string pattern = std::filesystem::path(fInputFormat).filename().string();
@@ -283,18 +293,19 @@ std::map<std::string, std::string> TRestDataSetProcessManager::ParseInputFormat(
     }
     regex += std::regex_replace(rest, special, R"(\$&)");
 
-    const std::string name = std::filesystem::path(fInputFileName).stem().string();
+    const std::string name = std::filesystem::path(inputFile).stem().string();
     std::smatch values;
     if (!std::regex_match(name, values, std::regex(regex))) {
-        throw std::runtime_error("TRestDataSetProcessManager '" + fName + "': the input " + fInputFileName +
+        throw std::runtime_error("TRestDataSetProcessManager '" + fName + "': the input " + inputFile +
                                  " does not match the inputFormat \"" + fInputFormat + "\"");
     }
     for (size_t i = 0; i < names.size(); i++) tags[names[i]] = values[i + 1].str();
     return tags;
 }
 
-std::string TRestDataSetProcessManager::ResolveOutputFileName(const TRestDataSet& dataSet) const {
-    const auto tags = ParseInputFormat();
+std::string TRestDataSetProcessManager::ResolveOutputFileName(const TRestDataSet& dataSet,
+                                                              const std::string& inputFile) const {
+    const auto tags = ParseInputFormat(inputFile);
     return TRestTools::ReplaceDelimited(fOutputFileName, '[', ']',
                                         [&](const std::string& key) -> std::optional<std::string> {
                                             // [key|default]: the default is for the keys of the runs

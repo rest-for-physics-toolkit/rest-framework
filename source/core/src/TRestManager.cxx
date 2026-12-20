@@ -473,7 +473,7 @@ void TRestManager::RunPlots() {
         fRunInfo->CloseFiles();
     }
     if (fDataSet) pipelineOutput = fDataSet->fOutputFileName;
-    if (fDataSetProcessManager) pipelineOutput = fDataSetProcessManager->fOutputFileName;
+    if (fDataSetProcessManager) pipelineOutput = fDataSetProcessManager->fWrittenFileName;
     for (auto* plot : plots) {
         const std::string fileName = plot->fInputFileName.empty() ? pipelineOutput : plot->fInputFileName;
         if (fileName.empty()) {

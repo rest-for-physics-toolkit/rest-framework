@@ -60,8 +60,9 @@ void WriteGeometry(TDirectory* folder, TGeoManager* geometry, const std::string&
 /// \brief Geometry `key` of a folder, read once per process: the same file and key give the same TGeoManager
 /// (cached, never deleted), so the metadata of several TRestRun of the same file (e.g. one per thread of
 /// restManager) share it, and reading it does not delete another geometry (TGeoManager::Init deletes
-/// gGeoManager). Thread safe. gGeoManager becomes this geometry only if there was none. nullptr if the folder
-/// has no geometry.
+/// gGeoManager). A file or a geometry written again (another UUID of the file or position of the key) is
+/// read again; the geometry read before stays valid. Thread safe. gGeoManager becomes this geometry only if
+/// there was none. nullptr if the folder has no geometry.
 TGeoManager* ReadGeometry(TDirectory* folder, const std::string& key = "Geometry");
 /// \brief A new copy of the geometry `key` of a folder, owned by the caller, for a geometry navigated
 /// (FindNode, cd) by each thread, e.g. the readouts (one per thread of restManager): a TGeoManager cannot
@@ -123,9 +124,9 @@ std::vector<std::string> Split(const std::string& s, char delim);
 int CountString(const std::string& in, const std::string& substring);
 /// \brief Whether the whole string (trimmed) is a floating point number (std::strtod), e.g. "1.5e3"
 bool isANumber(const std::string& str);
-/// \brief Integer value of a string: hexadecimal if it contains "0x", otherwise a number truncated to an
-/// integer (e.g. "12.7" gives 12); 0 for an empty string or (with an error message) one that is not a
-/// number
+/// \brief Integer value of a string: hexadecimal if it starts with "0x", otherwise a number truncated
+/// toward zero (e.g. "12.7" gives 12); 0 for an empty string or (with an error message) one that is not a
+/// whole number (e.g. "10x5") or is out of the range of int
 int StringToInteger(const std::string& in);
 /// \brief Next automatic run number: the one stored in <GetRESTUserDirectory()>/runNumber ($REST_HOME/.rest,
 /// or $HOME/.rest without REST_HOME; 0 the first time), which is incremented for the next call. The file is

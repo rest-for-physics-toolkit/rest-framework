@@ -124,7 +124,7 @@ class TRestAnalysisPlot : public TRestMetadata {
     /// (WriteOutput), drawn in batch mode at canvasSize
     void Save(const Results& results, const YAML::Node& run, const TRestManager* manager);
     /// \brief Writes the canvas and the histograms in the output file: a data file or a file written by a
-    /// plot of this execution is updated, otherwise created with the metadata of the manager
+    /// plot of the same manager is updated, otherwise created with the metadata of the manager
     void WriteOutput(TCanvas& canvas, const std::string& outputFileName, const TRestManager* manager);
 
    public:

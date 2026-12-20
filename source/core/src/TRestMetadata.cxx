@@ -221,15 +221,16 @@ YAML::Node TRestMetadata::ReadMetadata(TFile* file, const std::string& instanceN
         return YAML::Node();
     }
 
-    TObjString* yamlObj = nullptr;
-    metadataDir->GetObject(instanceName.c_str(), yamlObj);
+    // Owned by the caller
+    std::unique_ptr<TObjString> yamlObj(metadataDir->Get<TObjString>(instanceName.c_str()));
 
     YAML::Node node;
     if (yamlObj) {
         try {
             node = YAML::Load(yamlObj->GetString().Data());
-        } catch (const std::exception&) {
-            throw std::runtime_error("TRestMetadata::ReadMetadata: Cannot read RESTMetadataStore");
+        } catch (const std::exception& error) {
+            throw std::runtime_error("TRestMetadata::ReadMetadata: cannot read '" + instanceName +
+                                     "' of RESTMetadataStore: " + error.what());
         }
     }
 

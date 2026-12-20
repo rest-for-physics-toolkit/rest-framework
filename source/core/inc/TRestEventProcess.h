@@ -79,7 +79,8 @@ class TRestEventProcess : public TRestMetadata {
     virtual void EndProcess() {}
 
     /// \brief Returns expected input event count when known.
-    /// \return Number of input events (entries of the run by default) or `-1` if unknown.
+    /// \return Number of input events (entries of the input file of the run by default) or `-1` if unknown
+    /// (by default without input file).
     virtual long long GetInputEventCount() const;
 
     /// \brief For a process that reads its events from an external file (e.g. a DAQ binary file) whose

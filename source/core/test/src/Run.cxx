@@ -6,9 +6,11 @@
 /// ReadMetadataHistory). The files are written in a work directory per test.
 
 #include <TFile.h>
+#include <TNamed.h>
 #include <TRestCut.h>
 #include <TRestManager.h>
 #include <TRestRun.h>
+#include <TRestSelectionProcess.h>
 #include <TRestTools.h>
 #include <TRestVersion.h>
 #include <TRestYAMLUtils.h>
@@ -144,7 +146,11 @@ TEST(Run, WriteAndReadRunFile) {
     EXPECT_EQ(run.GetEntriesSaved(), 5);
     EXPECT_EQ(run.GetEntries(), 5);
 
-    // Observables of the input analysis tree, entry by entry
+    // Observables of the input analysis tree, entry by entry: GetNextEntry starts at the first one
+    EXPECT_EQ(run.GetCurrentEntry(), -1);
+    ASSERT_TRUE(run.GetNextEntry());
+    EXPECT_EQ(run.GetCurrentEntry(), 0);
+    EXPECT_DOUBLE_EQ(run.GetObservable<double>("ana_energy"), 10.);
     ASSERT_TRUE(run.GetEntry(2));
     EXPECT_EQ(run.GetCurrentEntry(), 2);
     EXPECT_DOUBLE_EQ(run.GetObservable<double>("ana_energy"), 30.);
@@ -177,13 +183,29 @@ TEST(Run, WriteAndReadRunFile) {
     EXPECT_FALSE(run.HasEvent("TRestRawSignalEvent"));
     EXPECT_EQ(run.GetEvent(), nullptr);
 
+    // The input events of a process: the entries of the input file; unknown (-1) without one, so that a
+    // generator without its own count does not run zero events (CORE-9)
+    TRestSelectionProcess select("select",
+                                 YAML::Load("class: TRestSelectionProcess\nevent: TRestHitsEvent\n"));
+    select.SetRunInfo(&run);
+    EXPECT_EQ(select.GetInputEventCount(), 5);
+
     run.CloseFiles();
     EXPECT_FALSE(run.IsOpen());
+    EXPECT_EQ(select.GetInputEventCount(), -1);
     // Nothing of the closed file is left (CORE-7)
     EXPECT_EQ(run.GetEntries(), 0);
     EXPECT_EQ(run.GetAnalysisTree(), nullptr);
     EXPECT_EQ(run.GetMetadataClass("TRestCut"), nullptr);
     EXPECT_TRUE(run.GetMetadata("fiducial").IsNull());
+
+    // An AnalysisTree that is not a TTree: an error, not a crash (CORE-10)
+    {
+        TFile file(fileName.c_str(), "UPDATE");
+        TNamed("AnalysisTree", "not a tree").Write("AnalysisTree", TObject::kOverwrite);
+        file.Close();
+    }
+    EXPECT_THROW({ TRestRun broken(fileName); }, std::runtime_error);
 }
 
 TEST(Run, ObservablesWhileProcessing) {
@@ -233,6 +255,9 @@ TEST(Run, InputObservablesCopied) {
     node["outputFileName"] = (dir / "R[runNumber]_Copy.root").string();
     TRestRun run("run", node);
     run.OpenOutputFile();
+    // An observable of the input bound with another type: an error, not wrong values (CORE-12)
+    int wrongType = 0;
+    EXPECT_THROW(run.SetObservable("ana_energy", wrongType), std::runtime_error);
     std::vector<double> energies;
     for (long long entry = 0; run.GetEntry(entry); entry++) {
         energies.push_back(run.GetObservable<double>("ana_energy"));

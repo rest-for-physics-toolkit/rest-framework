@@ -403,8 +403,17 @@ TEST(RawSignalEvent, EventViewer) {
 
     TRestEventViewer viewer;
     viewer.Embed(nullptr);  // standalone canvas
-    auto* canvas = static_cast<TCanvas*>(gROOT->GetListOfCanvases()->FindObject("Event Viewer"));
+    auto* canvas = viewer.GetCanvas();
     ASSERT_NE(canvas, nullptr);
+    // Another viewer has its own canvas: the first one is not deleted (VIEW-1)
+    {
+        TRestEventViewer other;
+        other.Embed(nullptr);
+        ASSERT_NE(other.GetCanvas(), nullptr);
+        EXPECT_STRNE(other.GetCanvas()->GetName(), canvas->GetName());
+        EXPECT_NE(gROOT->GetListOfCanvases()->FindObject(canvas), nullptr);
+        delete other.GetCanvas();  // not owned by the viewer
+    }
     viewer.AddEvent(event.get());
     EXPECT_EQ(viewer.GetEvent(), event.get());
 

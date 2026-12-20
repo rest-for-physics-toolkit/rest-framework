@@ -1,9 +1,9 @@
 /// Unit tests of the generic functions of TRestTools (TRestTools.h): strings (Split, Trim, ReplaceAll,
 /// CountString, Format, NormalizeOption, ReplaceDelimited, ReplaceIdentifiers...), numbers, times, files
 /// and paths (GetFilesMatchingPattern, GetFullPath, SearchFileInPath, isRootFile...), the automatic run
-/// number and the geometries stored in ROOT files (WriteGeometry, ReadGeometryHash), and the particle names
-/// and IDs of REST_Particles (TRestParticles.h), the plot helpers (TRestPlotTools.h) and the version of the
-/// code (REST_Version). The files are created in a work directory per test.
+/// number and the geometries stored in ROOT files (WriteGeometry, ReadGeometry, ReadGeometryHash), and the
+/// particle names and IDs of REST_Particles (TRestParticles.h), the plot helpers (TRestPlotTools.h) and the
+/// version of the code (REST_Version). The files are created in a work directory per test.
 
 #include <Rtypes.h>
 #include <TAttLine.h>
@@ -77,7 +77,15 @@ TEST(Tools, Numbers) {
     EXPECT_EQ(TRestTools::StringToInteger("12.7"), 12);
     EXPECT_EQ(TRestTools::StringToInteger("0x1F"), 31);
     EXPECT_EQ(TRestTools::StringToInteger(""), 0);
-    EXPECT_EQ(TRestTools::StringToInteger("abc"), 0);  // with an error message
+    EXPECT_EQ(TRestTools::StringToInteger(" -12.7 "), -12);
+    // Not a whole number, or out of the range of int: 0 with an error message
+    EXPECT_EQ(TRestTools::StringToInteger("abc"), 0);
+    EXPECT_EQ(TRestTools::StringToInteger("10x5"), 0);
+    EXPECT_EQ(TRestTools::StringToInteger("12abc"), 0);
+    EXPECT_EQ(TRestTools::StringToInteger("0x"), 0);
+    EXPECT_EQ(TRestTools::StringToInteger("3e9"), 0);
+    EXPECT_EQ(TRestTools::StringToInteger("0x1FFFFFFFF"), 0);
+    EXPECT_EQ(TRestTools::StringToInteger("2147483647.9"), 2147483647);
 
     EXPECT_TRUE(TRestTools::StringToBool("TRUE"));
     EXPECT_TRUE(TRestTools::StringToBool("on"));
@@ -340,6 +348,31 @@ TEST(Tools, GeometryHash) {
         EXPECT_EQ(TRestTools::ReadGeometryHash(&file, "Other"), "");
         file.Close();
     }
+
+    // ReadGeometry: read once per file, read again when the file is written again
+    TGeoManager* first = nullptr;
+    {
+        TFile file(fileName.c_str(), "READ");
+        first = TRestTools::ReadGeometry(&file);
+        ASSERT_NE(first, nullptr);
+        EXPECT_NE(first->GetVolume("Box"), nullptr);
+        EXPECT_EQ(TRestTools::ReadGeometry(&file), first);
+        EXPECT_EQ(TRestTools::ReadGeometry(&file, "Other"), nullptr);
+        file.Close();
+    }
+    {
+        TFile file(fileName.c_str(), "RECREATE");
+        TRestTools::WriteGeometry(&file, geometry, "Geometry");
+        file.Close();
+    }
+    {
+        TFile file(fileName.c_str(), "READ");
+        TGeoManager* second = TRestTools::ReadGeometry(&file);
+        ASSERT_NE(second, nullptr);
+        EXPECT_NE(second, first);
+        EXPECT_NE(first->GetVolume("Box"), nullptr);  // the geometry read before stays valid
+        file.Close();
+    }
     TRestTools::DeleteGeometry(geometry);
 }
 
@@ -436,6 +469,10 @@ TEST(Tools, PlotTools) {
     ASSERT_TRUE(evaluator.Evaluate("2 * mean(energy)").has_value());
     EXPECT_DOUBLE_EQ(*evaluator.Evaluate("2 * mean(energy)"), 11.8);
     EXPECT_FALSE(evaluator.Evaluate("mean(other)").has_value());
+    // A statistic is a whole word: not the end of another function name (PLOT-4)
+    EXPECT_TRUE(std::regex_search("2*max(energy)", kStatistic));
+    EXPECT_FALSE(std::regex_search("fmax(energy)", kStatistic));
+    EXPECT_FALSE(std::regex_search("xmin(energy)", kStatistic));
 }
 
 TEST(Version, VersionCommitAndSummary) {

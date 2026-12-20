@@ -49,7 +49,10 @@ void TRestEventViewer::Initialize() {
     fPad = nullptr;
 
     if (fCanvas != nullptr) delete fCanvas;
-    fCanvas = new TCanvas("Event Viewer", "Event Viewer");
+    // A name per viewer: ROOT deletes a canvas with the same name, which would leave the fCanvas of another
+    // viewer dangling
+    static int viewers = 0;
+    fCanvas = new TCanvas(("EventViewer_" + std::to_string(viewers++)).c_str(), "Event Viewer");
 
     fCanvas->SetWindowPosition(350, 10);
 }

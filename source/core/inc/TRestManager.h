@@ -3,6 +3,7 @@
 
 #include <atomic>
 #include <memory>
+#include <set>
 #include <stdexcept>
 #include <string>
 #include <vector>
@@ -34,6 +35,8 @@ class TRestManager : public TRestMetadata {
     /// GetMetadataOfType and FindMetadata: the threads of restManager use those of the main manager, read
     /// only (RunMultithreaded), instead of creating them again
     std::vector<TRestMetadata*> fSharedMetadata;
+    /// Files written by its TRestAnalysisPlot (WriteOutput): a later plot to the same file adds to it
+    mutable std::set<std::string> fPlotOutputFiles;
     static std::atomic<bool> fStopRequested;
 
    public:
@@ -117,6 +120,9 @@ class TRestManager : public TRestMetadata {
 
     /// \brief Whether a stop was requested.
     static bool StopRequested() { return fStopRequested.load(std::memory_order_relaxed); }
+
+    /// \brief The files written by the plots of this manager (TRestAnalysisPlot::WriteOutput).
+    std::set<std::string>& GetPlotOutputFiles() const { return fPlotOutputFiles; }
 
     /// \brief Clears the stop request.
     static void ResetStopRequest() { fStopRequested.store(false, std::memory_order_relaxed); }

@@ -357,8 +357,12 @@ void TRestTools::WriteGeometry(TDirectory* folder, TGeoManager* geometry, const 
 TGeoManager* TRestTools::ReadGeometry(TDirectory* folder, const std::string& key) {
     if (!folder || !folder->GetKey(key.c_str())) return nullptr;
     static std::map<std::string, TGeoManager*> geometries;
-    // The path includes the file name (file.root:/folder)
-    const std::string id = std::string(folder->GetPath()) + "/" + key;
+    // The path includes the file name (file.root:/folder); the UUID of the file and the position of the
+    // key tell a file or a geometry written again (e.g. by a test regenerating an output) from the one read
+    const TFile* file = folder->GetFile();
+    const std::string id = std::string(folder->GetPath()) + "/" + key + ";" +
+                           (file ? file->GetUUID().AsString() : "") + ";" +
+                           std::to_string(folder->GetKey(key.c_str())->GetSeekKey());
     std::lock_guard<std::recursive_mutex> lock(gGeometryMutex);
     const auto it = geometries.find(id);
     if (it != geometries.end()) return it->second;
@@ -503,14 +507,21 @@ bool TRestTools::isANumber(const std::string& str) {
 }
 
 int TRestTools::StringToInteger(const std::string& in) {
-    if (in.empty()) return 0;
+    const std::string text = Trim(in);
+    if (text.empty()) return 0;
 
     try {
-        if (in.find("0x") != std::string::npos) {
-            return static_cast<int>(std::stoul(in, nullptr, 16));
-        }
-
-        return static_cast<int>(std::stod(in));
+        // The whole text is the number: "10x5" or "12abc" are not numbers
+        size_t used = 0;
+        const bool hexadecimal = text.rfind("0x", 0) == 0 || text.rfind("0X", 0) == 0;
+        const double value =
+            hexadecimal ? static_cast<double>(std::stoll(text, &used, 16)) : std::stod(text, &used);
+        if (used != text.size()) throw std::invalid_argument("not a number");
+        // Truncated toward zero: the value must be in the range of int (NaN is not)
+        constexpr double lowest = static_cast<double>(std::numeric_limits<int>::min()) - 1;
+        constexpr double highest = static_cast<double>(std::numeric_limits<int>::max()) + 1;
+        if (!(value > lowest && value < highest)) throw std::out_of_range("out of the range of int");
+        return static_cast<int>(value);
     } catch (const std::exception& e) {
         RESTError << "StringToInteger - Error '" << in << "': " << e.what() << RESTendl;
         return 0;

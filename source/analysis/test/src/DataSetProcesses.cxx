@@ -346,27 +346,36 @@ TEST(DataSetCalibration, StoredInTheProcessingOfTheRuns) {
     const fs::path directory = TestDirectory();
     const std::string cut = "positive: {class: TRestCut, conditions: {c: \"charge > 0\"}}";
     TRestManager manager("manager", YAML::Load("{class: TRestManager, " + cut + "}"));
+    // One pipeline for both datasets, as a loop over datasets: [number] from the name of each input
+    // (inputFormat); the pattern of outputFileName is kept from a Run to the next (DSPM-1)
+    const std::string pattern = (directory / "Calibrated_[number].root").string();
+    YAML::Node pipeline = YAML::Load("{class: TRestDataSetProcessManager, verbose: warning}");
+    pipeline["inputFormat"] = "Dataset_[number].root";
+    pipeline["outputFileName"] = pattern;
+    pipeline["calib"] = YAML::Load(kCalibrationConfig);
+    pipeline["calib"]["cuts"] = YAML::Load("[positive]");
+    TRestDataSetProcessManager processing("dataSetProcessing", pipeline);
+    processing.SetManager(&manager);
     std::map<int, double> slopes;
     for (const int run : {1, 2}) {
         const double gain = run == 1 ? 1 : 1.1;
         auto charges = CalibrationCharges();
         for (auto& charge : charges) charge *= gain;
         const std::string number = std::to_string(run);
-        YAML::Node config = YAML::Load("{class: TRestDataSetProcessManager, verbose: warning}");
-        config["inputFileName"] =
+        processing.fInputFileName =
             WriteDataSet(directory / ("Dataset_" + number + ".root"), {{"charge", charges}}, run);
-        config["outputFileName"] = (directory / ("Calibrated_" + number + ".root")).string();
-        config["calib"] = YAML::Load(kCalibrationConfig);
-        config["calib"]["cuts"] = YAML::Load("[positive]");
-        TRestDataSetProcessManager processing("dataSetProcessing", config);
-        processing.SetManager(&manager);
         processing.Run();
+        const std::string output = (directory / ("Calibrated_" + number + ".root")).string();
+        EXPECT_EQ(processing.fWrittenFileName, output);
+        EXPECT_EQ(processing.fOutputFileName, pattern);
 
-        TRestDataSet calibrated(config["outputFileName"].as<std::string>());
+        TRestDataSet calibrated(output);
         ASSERT_EQ(calibrated.GetProcessings().size(), 1u);
         const YAML::Node stored = calibrated.GetProcessing(0);
         ASSERT_TRUE(stored["calib"] && stored["positive"] && stored["dataSetProcessing"])
             << YAML::Dump(stored);
+        // Stored with the name resolved
+        EXPECT_EQ(stored["dataSetProcessing"]["outputFileName"].as<std::string>(), output);
         EXPECT_EQ(stored["calib"]["class"].as<std::string>(), "TRestDataSetCalibration");
         slopes[run] = stored["calib"]["slope"].as<double>();
         EXPECT_NEAR(slopes[run], 1e-3 / gain, 1e-5);

@@ -21,7 +21,7 @@
 ///   TRestRun); [parameter] of the run (the first run of the input) (e.g. "R[runNumber]_[runTag]_plots.root")
 ///   and {expressions} are replaced. A data file (with analysis tree, e.g. the output of the pipeline) is
 ///   updated, keeping its data; otherwise the file is created with the metadata of the manager (the following
-///   plots of the same execution update it). Empty (default): not written.
+///   plots of the same manager update it). Empty (default): not written.
 /// * save: image of the combined canvas (pdf, png...; {expressions} are replaced, e.g.
 ///   "Plots_{run.runTag}.pdf"). Empty: not saved.
 /// * previewPlot: if true the canvas is shown, scaled to fit in the screen, and the files are saved
@@ -54,7 +54,8 @@
 /// `plots`: list of plots, with name, title, xLabel, yLabel, logX/logY/logZ, gridX/gridY, legend,
 /// timeDisplay (X axis as dates, e.g. timeSeconds), marginLeft/Right/Top/Bottom, stackOption ("nostack"),
 /// normalize (integral of each histogram), scale (each histogram divided by this expression of binSize,
-/// entries, integral, runLength and exposureTime, e.g. "binSize*runLength*3600" for a rate), save (file of
+/// the bin width or its area for a 2D histogram, entries, integral, runLength and exposureTime, e.g.
+/// "binSize*runLength*3600" for a rate), save (file of
 /// the pad alone), enabled (true) and `histos`: list of histograms with
 /// * name (legend and name in outputFileName; default the plot name for a plot of a single histogram, and
 ///   plotName_index in `histos`), option (draw option), cuts (TRestCut names), stats (only for plots of a
@@ -548,7 +549,14 @@ void TRestAnalysisPlot::BookResults(const TRestDataSet& dataSet, const TRestMana
         cuts.insert(cuts.end(), panel.cuts.begin(), panel.cuts.end());
         panelResults.cuts = cutExpression(cuts);
         for (const auto& label : panel.labels) {
-            for (auto it = std::sregex_iterator(label.text.begin(), label.text.end(), kStatistic);
+            // Only the expressions between braces are evaluated: the statistics of the rest of the text
+            // are not computed
+            std::string expressions;
+            TRestTools::ReplaceDelimited(label.text, '{', '}', [&](const std::string& content) {
+                expressions += content + "\n";
+                return std::optional<std::string>();
+            });
+            for (auto it = std::sregex_iterator(expressions.begin(), expressions.end(), kStatistic);
                  it != std::sregex_iterator(); ++it) {
                 const std::string function = (*it)[1].str();
                 const std::string column = (*it)[2].str();
@@ -675,7 +683,10 @@ void TRestAnalysisPlot::BuildPlots(Results& results) {
             }
             if (!plot.scale.empty() && !empty) {
                 Evaluator evaluator = results.global;
-                evaluator.numbers["binSize"] = histo.histo->GetXaxis()->GetBinWidth(1);
+                // The bin width, its area for a 2D histogram (a density per unit of X and Y)
+                double binSize = histo.histo->GetXaxis()->GetBinWidth(1);
+                if (histo.histo->GetDimension() == 2) binSize *= histo.histo->GetYaxis()->GetBinWidth(1);
+                evaluator.numbers["binSize"] = binSize;
                 evaluator.numbers["entries"] = histo.histo->GetEntries();
                 evaluator.numbers["integral"] = histo.histo->Integral("width");
                 const auto scale = evaluator.Evaluate(plot.scale);
@@ -783,8 +794,9 @@ void TRestAnalysisPlot::Save(const Results& results, const YAML::Node& run, cons
 void TRestAnalysisPlot::WriteOutput(TCanvas& canvas, const std::string& outputFileName,
                                     const TRestManager* manager) {
     // A data file (e.g. the output of the pipeline or the input file) or a file already written by a plot of
-    // this execution is updated; otherwise a new file with the metadata of the manager
-    static std::set<std::string> createdFiles;
+    // the same manager is updated; otherwise a new file with the metadata of the manager
+    std::set<std::string> withoutManager;
+    std::set<std::string>& createdFiles = manager ? manager->GetPlotOutputFiles() : withoutManager;
     bool update = createdFiles.count(outputFileName) > 0;
     if (!update && !gSystem->AccessPathName(outputFileName.c_str())) {
         std::unique_ptr<TFile> existing(TFile::Open(outputFileName.c_str()));

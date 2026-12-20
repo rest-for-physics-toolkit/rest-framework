@@ -382,7 +382,9 @@ bool TRestBrowser::OpenFile(const std::string& filename) {
         fInputFileName = filename;
         fRestRun->GetInputFile()->cd();
 
-        TGeoManager* geometry = gGeoManager;
+        // The geometry of this file (nullptr if it has none), not gGeoManager: it may be the one of a
+        // previous file
+        TGeoManager* geometry = TRestTools::ReadGeometry(fRestRun->GetInputFile());
 
         auto eventMap = fRestRun->GetEventMap();
         if (!eventMap.empty()) {
@@ -397,7 +399,7 @@ bool TRestBrowser::OpenFile(const std::string& filename) {
             // init viewer
             pureAnalysis = kFALSE;
             if (fEventViewer == nullptr) SetViewer("TRestEventViewer");
-            if (geometry != nullptr && fEventViewer != nullptr) fEventViewer->SetGeometry(geometry);
+            if (fEventViewer != nullptr) fEventViewer->SetGeometry(geometry);
             RowValueChangedAction(0);
         } else {
             pureAnalysis = kTRUE;
@@ -534,8 +536,8 @@ long long FindSelectedEntry(TTree* tree, TTreeFormula& formula, long long start,
 void TRestBrowser::SelectEvent(int step) {
     const std::string sel = fSelectionTextBox->GetText();
     if (sel.empty()) {
-        fEventRow += step;
-        LoadEventEntry(fEventRow);
+        // The row changes only if the entry is loaded (LoadEventEntry sets it): at the ends it stays
+        LoadEventEntry(fEventRow + step);
         return;
     }
     TTree* tree = fRestRun->GetAnalysisTree();
@@ -554,8 +556,7 @@ void TRestBrowser::SelectEvent(int step) {
                     << "\"" << RESTendl;
         return;
     }
-    fEventRow = row;
-    LoadEventEntry(fEventRow);
+    LoadEventEntry(row);
 }
 
 void TRestBrowser::NextEventAction() { SelectEvent(1); }
