@@ -371,7 +371,8 @@ Examples: `libraries/detector/examples/DataSetCalibration.yaml`, `examples/DataS
     the time, with the plane and sense of the readout and the drift velocity of the medium (or
     `driftVelocity`);
   - `TRestDetectorSignalRecoveryProcess` takes the neighbours from the readout
-    (`GetAdjacentChannels`), recovers any number of consecutive dead channels and preserves the energy;
+    (`GetAdjacentChannels`), recovers any number of consecutive dead channels and preserves the energy
+    (a live channel between two dead groups keeps a third of its charge; legacy emptied it);
     legacy `channelIds` is `deadChannels` (as in `TRestDetectorHitsToSignalProcess`), a channel not in the
     readout is an error;
   - seeded processes (`seed`) re-seed at each event from (seed, eventID, subEventID): the result does not

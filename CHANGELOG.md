@@ -33,6 +33,9 @@ requests.
   metadata of its part (events, computing time, entries, exposure), so they add up to the simulation.
   `restSubmit g4` moves and processes the subruns of each job. `TRestTools::ParseSizeToBytes` (was
   `TRestRawDAQMetadata::ParseSizeToBytes`).
+- TRestDetectorSignalRecoveryProcess: a live channel between two groups of dead channels keeps a third of its
+  charge and gives a third to each group (a neighbour of n groups: 1 / (n + 1) each); it gave a half to each
+  and was emptied. Same results with one group per neighbour.
 
 ## 3.3.0 (2026-12-19)
 
