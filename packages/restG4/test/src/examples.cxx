@@ -24,6 +24,7 @@
 #include <sstream>
 #include <string>
 #include <tuple>
+#include <utility>
 #include <vector>
 
 namespace fs = std::filesystem;
@@ -612,6 +613,60 @@ TEST(restG4Examples, CosmicGenerator) {
     EXPECT_LT(Relative(primaries.thetaMean, 37.8595), 0.05);
     EXPECT_GE(primaries.energyMin, 2e5 - 1);
     EXPECT_LE(primaries.energyMax, 5e9);
+}
+
+TEST(restG4Examples, MaxFileSize) {
+    // The cosmic generator (with an exposure) with maxFileSize: the subruns split.root, split_1.root...,
+    // whose events, entries and exposure add up to those of the same simulation in a single file. Small
+    // baskets: the bytes written grow by baskets
+    const std::string example = "12.Generators";
+    std::ifstream input(Path(example, "CosmicGenerator.yaml"));
+    std::stringstream text;
+    text << input.rdbuf();
+    std::string config = text.str();
+    for (const auto& [key, added] : std::vector<std::pair<std::string, std::string>>{
+             {"    saveAllEvents: true\n", "    maxFileSize: \"100kB\"\n"},
+             {"    outputFileName: \"CosmicGenerator.root\"\n", "    outputBasketSize: 16000\n"}}) {
+        const auto position = config.find(key);
+        ASSERT_NE(position, std::string::npos) << key;
+        config.insert(position + key.size(), added);
+    }
+    std::ofstream(Path(example, "MaxFileSize.yaml")) << config;
+    const std::string options = "-n 5000 --seed 7 -t 2 -o ";
+    ASSERT_TRUE(RestG4(example, "CosmicGenerator.yaml", options + "whole.root"));
+    ASSERT_TRUE(RestG4(example, "MaxFileSize.yaml", options + "split.root"));
+
+    Simulation whole(Path(example, "whole.root"));
+    ASSERT_NE(whole.metadata, nullptr);
+    std::vector<std::string> files = {Path(example, "split.root")};
+    while (fs::exists(Path(example, "split_" + std::to_string(files.size()) + ".root"))) {
+        files.push_back(Path(example, "split_" + std::to_string(files.size()) + ".root"));
+    }
+    ASSERT_GE(files.size(), 2u);
+    long long entries = 0;
+    int64_t events = 0;
+    double exposure = 0;
+    int nextID = 0;
+    for (size_t i = 0; i < files.size(); i++) {
+        Simulation subRun(files[i]);
+        ASSERT_NE(subRun.metadata, nullptr) << files[i];
+        EXPECT_EQ(subRun.run.GetSubRunNumber(), static_cast<int>(i));
+        EXPECT_EQ(subRun.run.GetEntriesSaved(), subRun.run.GetEntries());
+        // saveAllEvents: every event stored, the events of a subrun are its entries, with consecutive IDs
+        EXPECT_EQ(subRun.metadata->GetNumberOfEvents(), subRun.run.GetEntries()) << files[i];
+        subRun.ForEachEvent([&](const TRestGeant4Event& event) {
+            EXPECT_EQ(event.GetID(), nextID++);
+            EXPECT_EQ(event.GetSubRunOrigin(), static_cast<int>(i));
+        });
+        EXPECT_LT(Relative(subRun.run.GetExposureTime(), subRun.metadata->GetEquivalentExposureTime() / 1e6),
+                  1e-9);
+        entries += subRun.run.GetEntries();
+        events += subRun.metadata->GetNumberOfEvents();
+        exposure += subRun.run.GetExposureTime();
+    }
+    EXPECT_EQ(entries, whole.run.GetEntries());
+    EXPECT_EQ(events, whole.metadata->GetNumberOfEvents());
+    EXPECT_LT(Relative(exposure, whole.run.GetExposureTime()), 1e-9);
 }
 
 TEST(restG4Examples, CosmicMuonsEnergyAngularCorrelated) {

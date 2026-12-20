@@ -1,6 +1,7 @@
 #ifndef TRESTTOOLS_H
 #define TRESTTOOLS_H
 
+#include <cstdint>
 #include <functional>
 #include <memory>
 #include <mutex>
@@ -112,6 +113,10 @@ std::pair<std::string, std::string> SeparatePathAndName(const std::string& fulln
 bool StringToBool(std::string booleanString);
 /// \brief Duration with its unit, e.g. "2.50 hours" (seconds, minutes, hours, days or weeks)
 std::string ToTimeStringLong(double seconds);
+/// \brief Bytes of a size with units B, kB, MB or GB (case insensitive, powers of 1024), e.g. "500kB" or
+/// "1 GB": the number can have decimals (rounded to bytes, e.g. "1.5GB"), spaces are ignored and k, m, g are
+/// accepted without the B. Throws std::runtime_error without a number or with an unknown unit.
+uint64_t ParseSizeToBytes(const std::string& size);
 /// \brief Tokens of a string separated by `delim` (empty tokens kept, no trailing empty token)
 std::vector<std::string> Split(const std::string& s, char delim);
 /// \brief Number of non-overlapping occurrences of `substring` in `in` (0 if either is empty)

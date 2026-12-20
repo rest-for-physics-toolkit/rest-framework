@@ -570,6 +570,26 @@ TEST(Geant4Metadata, FromYAML) {
     EXPECT_EQ(physics.GetProcessID("unknown"), -1);
     EXPECT_EQ(physics.GetAllParticles(), (std::set<std::string>{"e-", "neutron"}));
 
+    // Processes sharing type and subtype: every name gives the ID, whatever the order in which they are
+    // found, and the ID the first name in alphabetical order; stored with the metadata and read back
+    TRestGeant4PhysicsInfo shared;
+    for (const std::string name : {"hIoni", "muIoni", "eIoni"}) shared.InsertProcessName(2002, name, "EM");
+    shared.InsertProcessName(2002, "hIoni", "other");  // already there: nothing changes
+    for (const std::string name : {"eIoni", "hIoni", "muIoni"}) {
+        EXPECT_EQ(shared.GetProcessID(name), 2002) << name;
+        EXPECT_EQ(shared.GetProcessType(name), "EM") << name;
+    }
+    EXPECT_EQ(shared.GetProcessName(2002), "eIoni");
+    EXPECT_EQ(shared.GetAllProcesses(), (std::set<std::string>{"eIoni", "hIoni", "muIoni"}));
+    TRestGeant4Metadata stored("stored", YAML::Load("seed: 1\n"));
+    stored.fGeant4PhysicsInfo = shared;
+    stored.SyncMetadataMapsFromRuntime();
+    EXPECT_EQ(stored.fProcessIDsMap.size(), 3u);
+    TRestGeant4Metadata read("read", YAML::Load("seed: 1\nprocessNamesMap: {2002: eIoni}\n"
+                                                "processIDsMap: {eIoni: 2002, hIoni: 2002, muIoni: 2002}\n"));
+    EXPECT_EQ(read.GetGeant4PhysicsInfo().GetProcessID("muIoni"), 2002);
+    EXPECT_EQ(read.GetGeant4PhysicsInfo().GetProcessName(2002), "eIoni");
+
     // An active volume updated in place, a new one added after the others
     metadata.SetActiveVolume("vessel", 0.25, 2);
     metadata.SetActiveVolume("window", 1);

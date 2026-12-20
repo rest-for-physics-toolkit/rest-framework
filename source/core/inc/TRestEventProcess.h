@@ -3,6 +3,9 @@
 
 #include <TRandom3.h>
 
+#include <set>
+#include <string>
+
 #include "TRestEvent.h"
 #include "TRestMetadata.h"
 // RegisterObservable uses TRestRun (TRestRun.h does not include this header): every process gets it
@@ -100,8 +103,10 @@ class TRestEventProcess : public TRestMetadata {
     }
 
     /// \brief Resolves the TRestCut of `cuts` in the manager and compiles them on the output analysis
-    /// tree. Called after the initialization of all the processes (all the observables registered).
-    void InitCuts();
+    /// tree. Called after the initialization of all the processes (all the observables registered), with
+    /// the branches of the tree once this process was initialized: a cut reading another branch (an
+    /// observable of a later process, of the previous event when the cut is evaluated) throws.
+    void InitCuts(const std::set<std::string>& available);
 
     /// \brief True if the current observables pass all the cuts of the process (true without cuts).
     bool PassCuts() const;

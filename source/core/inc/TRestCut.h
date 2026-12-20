@@ -70,6 +70,9 @@ class TRestCut : public TRestMetadata {
     /// this tree. Throws if an observable is not a scalar or the expression is not valid.
     void Compile(TTree* tree);
 
+    /// \brief The branches of the analysis tree read by the conditions (empty before Compile).
+    std::vector<std::string> GetObservables() const;
+
     /// \brief True if the current values of the branches fulfill all the conditions (true without
     /// conditions). Compile first, otherwise it throws.
     bool Evaluate() const;

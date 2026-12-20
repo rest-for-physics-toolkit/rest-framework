@@ -16,6 +16,7 @@
 #include <TRestVersion.h>
 #include <TRestYAMLUtils.h>
 
+#include <algorithm>
 #include <regex>
 #include <set>
 #include <stdexcept>
@@ -499,12 +500,18 @@ void Application::OpenOutputFile() {
 
     run->SetRunType("restG4");
 
+    // The pattern of the name, for the next subruns
+    const string outputPattern = run->GetOutputFileName();
     run->FormOutputFile();
     if (!run->GetOutputFile() || !run->GetOutputFile()->IsWritable()) {
         throw runtime_error("Problem writing output file '" + run->GetOutputFileName() +
                             "'. Perhaps location does not exist or is not writable?");
     }
     run->RegisterEvent<TRestGeant4Event>("TRestGeant4Event", fSimulationManager.fEvent);
+    if (!run->HasNullOutput()) {
+        fSimulationManager.SetMaxFileSize(fSimulationManager.GetRestMetadata()->GetMaxFileSizeBytes(),
+                                          outputPattern);
+    }
 }
 
 G4RunManager* Application::CreateRunManager(int nThreads) {
@@ -619,21 +626,107 @@ long long Application::Simulate(G4RunManager* runManager) {
     if (firstEventTime > 0) run->SetStartTimeStamp(firstEventTime);
     run->SetEndTimeStamp(lastEventTime > 0 ? lastEventTime : static_cast<double>(time(nullptr)));
 
-    const auto nEntries = run->GetSavedEntries();
+    long long nEntries = run->GetSavedEntries();
+    for (const auto& subRun : fSimulationManager.GetClosedSubRuns()) nEntries += subRun.entries;
 
     metadata->SetComputingTime(fSimulationManager.GetElapsedTime());
+    if (!fSimulationManager.GetClosedSubRuns().empty()) {
+        WriteSubRuns(geometry);
+        return nEntries;
+    }
     // The time the simulation represents (cosmic and cry generators), kept by the runs processed from it
     run->SetExposureTime(metadata->GetEquivalentExposureTime() / 1e6);
 
     fG4Manager->SaveMetadata();
     run->CloseFiles();
+    fOutputFileNames = {run->GetOutputFileName()};
     return nEntries;
+}
+
+void Application::WriteSubRuns(TGeoManager* geometry) {
+    auto* metadata = fSimulationManager.GetRestMetadata();
+    auto* run = fSimulationManager.GetRestRun();
+    auto& generatorInfo = metadata->GetGeant4PrimaryGeneratorInfo();
+    const bool cry = generatorInfo.IsCRY();
+
+    // The subruns: the closed ones and the last one, open
+    vector<SimulationManager::SubRun> subRuns = fSimulationManager.GetClosedSubRuns();
+    subRuns.front().startTime = run->GetStartTime();
+    SimulationManager::SubRun last;
+    last.fileName = run->GetOutputFileName();
+    last.subRunNumber = run->GetSubRunNumber();
+    last.entries = run->GetSavedEntries();
+    last.startTime = subRuns.back().endTime;
+    last.endTime = run->GetEndTime();
+    // The totals of the simulation, the last subrun has what the closed ones do not
+    const int64_t totalEvents = metadata->GetNumberOfEvents();
+    const double totalComputingTime = metadata->GetComputingTime();
+    const int64_t totalShowers = generatorInfo.GetCRYShowersUsed();
+    const double totalCRYExposure = generatorInfo.GetCRYExposureTime();
+    last.nEvents = totalEvents;
+    last.computingTime = totalComputingTime;
+    for (const auto& subRun : subRuns) {
+        last.nEvents -= subRun.nEvents;
+        last.computingTime -= subRun.computingTime;
+    }
+    last.nEvents = max<int64_t>(last.nEvents, 0);
+    subRuns.push_back(last);
+
+    // The share of the CRY showers and exposure of each subrun, proportional to its events (the first one,
+    // computed last, the rest)
+    int64_t showersLeft = totalShowers;
+    double exposureLeft = totalCRYExposure;
+    fOutputFileNames.clear();
+    // The last subrun first: its file is the one open
+    for (size_t n = subRuns.size(); n-- > 0;) {
+        const auto& subRun = subRuns[n];
+        const bool isLast = n + 1 == subRuns.size();
+        run->SetSubRunNumber(subRun.subRunNumber);
+        run->SetStartTimeStamp(subRun.startTime);
+        run->SetEndTimeStamp(subRun.endTime);
+        run->SetEntriesSaved(subRun.entries);
+        metadata->SetNumberOfEvents(subRun.nEvents);
+        metadata->SetComputingTime(subRun.computingTime);
+        if (cry) {
+            int64_t showers = 0;
+            double exposure = 0;
+            if (n == 0) {
+                // The first one computed last: the rest
+                showers = showersLeft;
+                exposure = exposureLeft;
+            } else {
+                const double fraction = totalEvents > 0 ? double(subRun.nEvents) / double(totalEvents) : 0;
+                showers = llround(double(totalShowers) * fraction);
+                exposure = totalCRYExposure * fraction;
+            }
+            showersLeft -= showers;
+            exposureLeft -= exposure;
+            generatorInfo.SetCRYExposure(showers, exposure);
+        }
+        run->SetExposureTime(metadata->GetEquivalentExposureTime() / 1e6);
+
+        if (!isLast) run->OpenOutputFile(subRun.fileName, "UPDATE");
+        // The geometry of the first subrun was written before the simulation
+        if (n > 0) TRestTools::WriteGeometry(run->GetOutputFile(), geometry, geometryName);
+        fG4Manager->SaveMetadata();
+        run->CloseFiles();
+        fOutputFileNames.insert(fOutputFileNames.begin(), subRun.fileName);
+    }
+
+    // The totals of the simulation (the report); the run as its last subrun
+    metadata->SetNumberOfEvents(totalEvents);
+    metadata->SetComputingTime(totalComputingTime);
+    if (cry) generatorInfo.SetCRYExposure(totalShowers, totalCRYExposure);
+    run->SetSubRunNumber(last.subRunNumber);
+    run->SetOutputFileName(last.fileName);
+    run->SetStartTimeStamp(subRuns.front().startTime);
+    run->SetEndTimeStamp(last.endTime);
+    run->SetEntriesSaved(last.entries);
 }
 
 void Application::Report(long long nEntries) {
     auto* metadata = fSimulationManager.GetRestMetadata();
     auto* run = fSimulationManager.GetRestRun();
-    const string filename = TRestTools::GetFullPath(run->GetOutputFileName());
 
     fG4Manager->PrintMetadata();
 
@@ -641,7 +734,11 @@ void Application::Report(long long nEntries) {
         metadata->GetNumberOfEvents();  // This could be different from original if exit early
 
     // Do some checks (not without output: /dev/null)
-    if (!run->HasNullOutput()) ValidateOutputFile(filename);
+    vector<string> fileNames;
+    for (const auto& fileName : fOutputFileNames) fileNames.push_back(TRestTools::GetFullPath(fileName));
+    if (!run->HasNullOutput()) {
+        for (const auto& fileName : fileNames) ValidateOutputFile(fileName);
+    }
 
     if (metadata->GetNumberOfBiasingVolumes() > 0) {
         cout << "\n\t- Biasing: total factor " << metadata->GetBiasingTotalFactor()
@@ -667,7 +764,13 @@ void Application::Report(long long nEntries) {
          << " processed events (" << double(nEventsAtEnd) / fSimulationManager.GetElapsedTime()
          << " per second) and " << nEntries << " events saved to output file ("
          << double(nEntries) / fSimulationManager.GetElapsedTime() << " per second)" << endl;
-    cout << "\t- Output file: " << filename << endl << endl;
+    if (fileNames.size() == 1) {
+        cout << "\t- Output file: " << fileNames.front() << endl << endl;
+    } else {
+        cout << "\t- Output files (subruns, maxFileSize):" << endl;
+        for (const auto& fileName : fileNames) cout << "\t  " << fileName << endl;
+        cout << endl;
+    }
     if (run->HasNullOutput()) {
         RESTError << "restG4: no outputFileName in the TRestRun (nor --output), nothing has been saved"
                   << RESTendl;

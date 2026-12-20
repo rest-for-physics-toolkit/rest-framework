@@ -371,7 +371,8 @@ The hits of track `n` start at the sum of `fTrackNHits[0 ... n-1]`. In C++: `Get
 The event of restG4 (tree `TRestGeant4Event`): primaries, deposited energies and, with `storeTracks`, the
 tracks and their hits. Particles are stored as PDG encodings, processes and volumes as IDs whose names are in
 the `TRestGeant4Metadata` of the file (`TRestGeant4PhysicsInfo`, `TRestGeant4GeometryInfo`; process ID =
-Geant4 process type * 1000 + subtype). Energies in keV, positions in mm, times in us. Library:
+Geant4 process type * 1000 + subtype, shared by processes such as eIoni, hIoni and ionIoni: each of their
+names gives it). Energies in keV, positions in mm, times in us. Library:
 [geant4](../libraries/geant4/README.md).
 
 | Group | Branches (type) | Entries |
@@ -460,7 +461,7 @@ tree->Draw("fSigSamples", "rawAna_NGoodSignals > 0 && eventID == 12");
 | Key | Meaning |
 |---|---|
 | `observables` | Observables written to the analysis tree: names offered by the process, `["all"]` or `["none"]` (default: none). A name the process does not offer with its configuration is an error at initialization (the message lists the available ones). |
-| `cuts` | Names of `TRestCut` sections of the manager: after the process, the event is rejected if it does not pass them ([section 6](#6-cuts-selection-and-plots)). |
+| `cuts` | Names of `TRestCut` sections of the manager: after the process, the event is rejected if it does not pass them ([section 6](#6-cuts-selection-and-plots)). They can use the observables of the input file, of the previous processes and of the process itself; an observable of a later process is an error. |
 | `verbose` | Verbose of the process (default: the one of the pipeline). |
 
 The observables are written in the `AnalysisTree` as **`<processName>_<observable>`**, where `processName`
@@ -691,7 +692,9 @@ fiducial:
 
 Cuts are sections of the manager (or of the dataset YAML) and are used by name:
 
-- by any process, with `cuts: ["fiducial"]`: the event is rejected after the process if it does not pass them.
+- by any process, with `cuts: ["fiducial"]`: the event is rejected after the process if it does not pass them
+  (only the observables of the input file, of the previous processes and of the process itself: an observable
+  of a later process is an error, it would hold the value of the previous event).
   They can use the observables of the process, of the previous ones and of the input file; in the pipeline
   only scalar observables (numbers or booleans).
 - by `TRestSelectionProcess`, which only applies its cuts and copies the event; `event` is the event type
@@ -844,7 +847,7 @@ E.g. `D_[runStart]_[runEnd]_[runTag|Mixed].root` → `D_00010_00012_Calibration.
 |---|---|---|
 | `AnalysisTree` | `TTree` | The selected entries and columns, with `runIndex` (`int`). The columns added by dataset processes are also here. |
 | `RESTDataSetInfo` | `TObjString` | The runs, a YAML list in the order of `runIndex`; each element has `run` (its `TRestRunInfo`: numbers, tags, `runInfo`, times, `entriesSaved`), `fileName`, `entries` (of the run file), `selectedEntries` (in the dataset) and `processing` (index in `RESTDataSetProcessing`). |
-| `RESTDataSetProcessing` | `TObjString` | The different processings of the runs (configurations of their `TRestEventProcessManager`), a YAML list. |
+| `RESTDataSetProcessing` | `TObjString` | The different processings of the runs, a YAML list: the configurations of their `TRestEventProcessManager` and of the dataset processes applied to them (the `TRestDataSetProcessManager`, each process with its results and the `TRestCut` used), so that merged datasets keep the calibration of each run. |
 | `RESTMetadataStore/` | directory | The `TRestDataSet` (with `filePattern`, the file as `outputFileName` and the code that wrote it: `codeVersion`, `codeCommit`, `codeClean`; the code of each run is in its run file), the `TRestCut` used, the metadata of the first input file with runs selected (processing, readouts, `TRestGeant4Metadata`...; not its `TRestRun`) and, for a processed dataset, the dataset pipeline and each dataset process with its results. |
 | `Readouts/`, `Geometry` | | The readouts and geometry of that input file; a `TRestDetectorReadoutManager` with `inputFileName: "Dataset.root"` loads a readout of the dataset. |
 | `RESTDataSetStore/<class>/<name>/` | directory | Objects of each dataset process (spectra, fits, PDFs, ROC curves...). |

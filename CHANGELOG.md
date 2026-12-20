@@ -7,6 +7,33 @@ requests.
 
 ## Unreleased
 
+- The `cuts` of a process on an observable of a later process are an error (they were evaluated before that
+  process ran, on the value of the previous event).
+- `TRestHitsAnalysis::MergePoints` (TRestTrackReductionProcess) leaves out the points with a non-finite
+  coordinate or energy: with one of them the merge never ended. `TRestCut::GetObservables`: the branches read
+  by its conditions.
+- Geant4 processes sharing type and subtype (e.g. eIoni, hIoni and ionIoni, or the `*Inelastic`): every name
+  is stored (`processIDsMap` of `TRestGeant4Metadata`) and gives the ID, so `processes: ["hIoni"]` of
+  `TRestGeant4AnalysisProcess` no longer fails with "not in the physics information" when another name of
+  the ID came first (with threads, depending on the run). The name of the ID is the first in alphabetical
+  order, the same in every run.
+- TRestDataSetCalibration leaves out of the linear fit a peak fitted at the edge of its window (within a
+  bin: the mean of the fit is bounded to the window, so it is not a peak), as TRestDataSetGainMap
+  (`TRestPeakFit::IsAtWindowEdge`, shared). It biased the slope; a calibration changes only if one of its
+  peaks was at the edge.
+- restG4 no longer creates a `G4Region` for each sensitive volume in every thread (without production cuts of
+  its own, they used the default ones; several threads wrote the region of the shared logical volume).
+  Same results.
+- The dataset processes applied to a run (the `TRestDataSetProcessManager`, each process with its results and
+  the `TRestCut` used) are stored in its processing (`RESTDataSetProcessing`, `TRestDataSet::GetProcessing`),
+  also by `TRestDataSetProcess::UpdateFile`: a dataset merging datasets calibrated differently keeps the
+  calibration of each run (before, only the metadata of the first input).
+- restG4: `maxFileSize` of the `TRestGeant4Metadata` (e.g. `"2GB"`) splits the output in subruns, as restDAQ:
+  `sim.root`, `sim_1.root`... (or the `[subRunNumber]` of `outputFileName`), each with the geometry and the
+  metadata of its part (events, computing time, entries, exposure), so they add up to the simulation.
+  `restSubmit g4` moves and processes the subruns of each job. `TRestTools::ParseSizeToBytes` (was
+  `TRestRawDAQMetadata::ParseSizeToBytes`).
+
 ## 3.3.0 (2026-12-19)
 
 Code review of the framework (#26) and its follow-ups (#27, #28): bugs fixed with changes of results, faster

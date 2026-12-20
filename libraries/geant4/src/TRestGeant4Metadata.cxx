@@ -52,6 +52,7 @@ static const bool TRestGeant4Metadata_FieldsRegistered = []() {
     // Physics and simulation chains
     reg.RegisterField<TRestGeant4Metadata>("volumeNameMap", &TRestGeant4Metadata::fVolumeNameMap);
     reg.RegisterField<TRestGeant4Metadata>("processNamesMap", &TRestGeant4Metadata::fProcessNamesMap);
+    reg.RegisterField<TRestGeant4Metadata>("processIDsMap", &TRestGeant4Metadata::fProcessIDsMap);
     reg.RegisterField<TRestGeant4Metadata>("particleNamesMap", &TRestGeant4Metadata::fParticleNamesMap);
     reg.RegisterField<TRestGeant4Metadata>("processTypesMap", &TRestGeant4Metadata::fProcessTypesMap);
     reg.RegisterField<TRestGeant4Metadata>("subEventTimeDelay", &TRestGeant4Metadata::fSubEventTimeDelay);
@@ -65,6 +66,7 @@ static const bool TRestGeant4Metadata_FieldsRegistered = []() {
     reg.RegisterField<TRestGeant4Metadata>("simulationMaxTimeSeconds",
                                            &TRestGeant4Metadata::fSimulationMaxTimeSeconds);
     reg.RegisterField<TRestGeant4Metadata>("seed", &TRestGeant4Metadata::fSeed);
+    reg.RegisterField<TRestGeant4Metadata>("maxFileSize", &TRestGeant4Metadata::fMaxFileSize);
 
     // Structural boolean options
     reg.RegisterField<TRestGeant4Metadata>("saveAllEvents", &TRestGeant4Metadata::fSaveAllEvents);
@@ -138,6 +140,7 @@ TRestGeant4Metadata::~TRestGeant4Metadata() = default;
 void TRestGeant4Metadata::Clear() {
     fVolumeNameMap.clear();
     fProcessNamesMap.clear();
+    fProcessIDsMap.clear();
     fParticleNamesMap.clear();
     fProcessTypesMap.clear();
     fActiveVolumesMetadata.clear();
@@ -166,7 +169,8 @@ void TRestGeant4Metadata::SyncRuntimeMapsFromMetadata() {
     fGeant4PhysicsInfo.fProcessNamesMap = fProcessNamesMap;
     fGeant4PhysicsInfo.fParticleNamesMap = fParticleNamesMap;
     fGeant4PhysicsInfo.fProcessTypesMap = fProcessTypesMap;
-    fGeant4PhysicsInfo.fProcessNamesReverseMap.clear();
+    // Every name (processIDsMap; files written before it only have the name of each ID)
+    fGeant4PhysicsInfo.fProcessNamesReverseMap = fProcessIDsMap;
     for (const auto& [id, name] : fProcessNamesMap) fGeant4PhysicsInfo.fProcessNamesReverseMap[name] = id;
     fGeant4PhysicsInfo.fParticleNamesReverseMap.clear();
     for (const auto& [id, name] : fParticleNamesMap) fGeant4PhysicsInfo.fParticleNamesReverseMap[name] = id;
@@ -175,6 +179,7 @@ void TRestGeant4Metadata::SyncRuntimeMapsFromMetadata() {
 void TRestGeant4Metadata::SyncMetadataMapsFromRuntime() {
     fVolumeNameMap = fGeant4GeometryInfo.fVolumeNameMap;
     fProcessNamesMap = fGeant4PhysicsInfo.fProcessNamesMap;
+    fProcessIDsMap = fGeant4PhysicsInfo.fProcessNamesReverseMap;
     fParticleNamesMap = fGeant4PhysicsInfo.fParticleNamesMap;
     fProcessTypesMap = fGeant4PhysicsInfo.fProcessTypesMap;
 }
@@ -187,6 +192,17 @@ void TRestGeant4Metadata::LoadConfig() {
     UpdateYAMLFromParams<TRestGeant4Metadata>(fNode);
     LoadGeometryFromActiveFile();
     SyncActiveVolumesFromMetadata();
+    if (GetMaxFileSizeBytes() > 0 && !fBiasingVolumes.empty()) {
+        // The stages are several runs of Geant4: the events of a subrun would not be a range of event IDs
+        throw std::runtime_error("TRestGeant4Metadata: 'maxFileSize' cannot be used with 'biasingVolumes'");
+    }
+}
+
+uint64_t TRestGeant4Metadata::GetMaxFileSizeBytes() const {
+    if (TRestTools::Trim(fMaxFileSize).empty()) return 0;
+    const uint64_t bytes = TRestTools::ParseSizeToBytes(fMaxFileSize);
+    if (bytes == 0) throw std::runtime_error("TRestGeant4Metadata: 'maxFileSize' must be positive");
+    return bytes;
 }
 
 /// \brief Plain copy of every member.

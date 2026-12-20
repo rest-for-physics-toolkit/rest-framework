@@ -371,12 +371,11 @@ std::pair<double, double> TRestDataSetGainMap::FitPeaks(TH1D& spectrum, TGraph& 
             TRestPeakFit::FitPeak(spectrum, start, end, FitName(c), TRestPeakFit::ModelFromString(fPeakModel),
                                   TRestPeakFit::BackgroundFromString(fBackground));
         const double counts = spectrum.Integral(spectrum.FindFixBin(start), spectrum.FindFixBin(end));
-        // The mean of the fit is bounded to the window: at its edge (within a bin), not a peak
-        const double binWidth = spectrum.GetXaxis()->GetBinWidth(1);
         if (counts < fMinEntries) {
             report(TRestTools::Format("%g counts in the window of %g keV (%g, %g), minEntries %d", counts,
                                       energy, start, end, fMinEntries));
-        } else if (!(fit.mean > start + binWidth && fit.mean < end - binWidth)) {
+        } else if (TRestPeakFit::IsAtWindowEdge(spectrum, fit.mean, start, end)) {
+            // The mean of the fit is bounded to the window: at its edge (within a bin), not a peak
             report(TRestTools::Format("the peak of %g keV fitted at %g, at the edge of its window (%g, %g)",
                                       energy, fit.mean, start, end));
         } else if (!fit.valid) {

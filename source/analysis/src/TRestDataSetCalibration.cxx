@@ -22,8 +22,11 @@
 /// peak: each peak is fitted in ±window (15%) of its estimated position, or in its own relative `window`
 /// (asymmetric, e.g. on the low energy side of the peak), or in its `range` if it is given.
 /// The fits are made with TRestPeakFit (RooFit): a gaussian (as legacy) or a Crystal Ball, optionally
-/// with a constant or linear background under the peak. A peak whose fit gives no finite position is not
-/// used for the linear fit (with a warning); it throws if no peak is left or the linear fit fails.
+/// with a constant or linear background under the peak. A peak whose fit gives no finite position, or a
+/// position at the edge of its window (within a bin: the mean of the fit is bounded to the window, so it is
+/// not a peak, as in TRestDataSetGainMap), is not used for the linear fit (with a warning); a fit with a
+/// status other than 0 is only warned (RooFit gives it for good fits too). It throws if no peak is left or
+/// the linear fit fails.
 ///
 /// ### Parameters
 /// * observable: the observable calibrated.
@@ -222,10 +225,17 @@ void TRestDataSetCalibration::ComputeParameters(const TRestDataSet&, ROOT::RDF::
         peak.fFitParameters = YAML::Node(YAML::NodeType::Map);
         for (const auto& [parameter, value] : fit.parameters)
             peak.fFitParameters[parameter] = std::vector<double>{value.first, value.second};
-        // A failed fit (mean not finite) is not used for the linear fit
+        // A failed fit (mean not finite) or a mean at the edge of the window (the mean of the fit is bounded
+        // to it: not a peak, as TRestDataSetGainMap) is not used for the linear fit
         if (!std::isfinite(fit.mean)) {
             RESTWarning << "TRestDataSetCalibration '" << fName << "': the position of the peak " << energy
                         << " keV is not finite (" << fit.mean << "), not used for the linear fit" << RESTendl;
+            continue;
+        }
+        if (TRestPeakFit::IsAtWindowEdge(*fSpectrum, fit.mean, start, end)) {
+            RESTWarning << "TRestDataSetCalibration '" << fName << "': the peak " << energy
+                        << " keV fitted at " << fit.mean << ", at the edge of its window (" << start << ", "
+                        << end << "), not used for the linear fit" << RESTendl;
             continue;
         }
         fLinearFit->SetPoint(fLinearFit->GetN(), fit.mean, energy);

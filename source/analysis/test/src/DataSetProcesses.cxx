@@ -19,6 +19,7 @@
 #include <cmath>
 #include <filesystem>
 #include <limits>
+#include <map>
 #include <memory>
 #include <stdexcept>
 #include <string>
@@ -28,6 +29,7 @@
 #include "TRestDataSet.h"
 #include "TRestDataSetCalibration.h"
 #include "TRestDataSetLogOdds.h"
+#include "TRestDataSetProcessManager.h"
 #include "TRestDataSetSignalSelection.h"
 #include "TRestDataSetTMVA.h"
 #include "TRestManager.h"
@@ -54,8 +56,8 @@ fs::path TestDirectory() {
 }
 
 /// Writes a dataset file with the columns (doubles, all of the same size), plus runIndex (0) and eventID
-/// (the entry, an int), and a single run in RESTDataSetInfo. Returns its path.
-std::string WriteDataSet(const fs::path& path, const std::vector<Column>& columns) {
+/// (the entry, an int), and a single run (runNumber) in RESTDataSetInfo. Returns its path.
+std::string WriteDataSet(const fs::path& path, const std::vector<Column>& columns, int runNumber = 1) {
     const size_t entries = columns.empty() ? 0 : columns.front().values.size();
     std::unique_ptr<TFile> file(TFile::Open(path.string().c_str(), "RECREATE"));
     if (!file || file->IsZombie()) throw std::runtime_error("cannot create " + path.string());
@@ -76,8 +78,9 @@ std::string WriteDataSet(const fs::path& path, const std::vector<Column>& column
     tree->Write();
 
     const std::string runs =
-        "- run: {runNumber: 1, runTag: Synthetic}\n  fileName: synthetic.root\n  entries: " +
-        std::to_string(entries) + "\n  selectedEntries: " + std::to_string(entries) + "\n  processing: 0\n";
+        "- run: {runNumber: " + std::to_string(runNumber) +
+        ", runTag: Synthetic}\n  fileName: synthetic.root\n  entries: " + std::to_string(entries) +
+        "\n  selectedEntries: " + std::to_string(entries) + "\n  processing: 0\n";
     TObjString text(runs.c_str());
     file->WriteTObject(&text, "RESTDataSetInfo");
     file->Close();
@@ -301,6 +304,31 @@ TEST(DataSetCalibration, PeakWindow) {
     EXPECT_NEAR(calibration.fSlope, 1e-3, 1e-5);
 }
 
+TEST(DataSetCalibration, PeakAtTheEdgeOfItsWindowNotUsed) {
+    const std::string path = WriteCalibrationDataSet(TestDirectory());
+    TRestDataSet dataSet(path);
+    // A third "peak" fitted on the falling side of the 5.9 keV one: its mean is bounded to the low edge of
+    // the window, it is not used for the linear fit (the two real peaks and the zero point)
+    YAML::Node config = YAML::Load(kCalibrationConfig);
+    config["peaks"].push_back(YAML::Load("{energy: \"6.5 keV\", range: [6300, 7100]}"));
+    TRestDataSetCalibration calibration("calib", config);
+    calibration.ObtainParameters(dataSet, nullptr);
+    ASSERT_EQ(calibration.fPeaks.size(), 3u);
+    const auto& edge = calibration.fPeaks[2];
+    EXPECT_TRUE(TRestPeakFit::IsAtWindowEdge(*calibration.GetSpectrum(), edge.fPosition, 6300, 7100))
+        << edge.fPosition;
+    ASSERT_NE(calibration.GetLinearFit(), nullptr);
+    EXPECT_EQ(calibration.GetLinearFit()->GetN(), 3);
+    EXPECT_NEAR(calibration.fSlope, 1e-3, 1e-5);
+
+    // The edge check: within a bin (20) of either edge, or not finite
+    const auto* spectrum = calibration.GetSpectrum();
+    EXPECT_TRUE(TRestPeakFit::IsAtWindowEdge(*spectrum, 6310, 6300, 7100));
+    EXPECT_TRUE(TRestPeakFit::IsAtWindowEdge(*spectrum, 7090, 6300, 7100));
+    EXPECT_TRUE(TRestPeakFit::IsAtWindowEdge(*spectrum, std::nan(""), 6300, 7100));
+    EXPECT_FALSE(TRestPeakFit::IsAtWindowEdge(*spectrum, 6700, 6300, 7100));
+}
+
 TEST(DataSetCalibration, MissingCutThrows) {
     const std::string path = WriteCalibrationDataSet(TestDirectory());
     TRestDataSet dataSet(path);
@@ -309,6 +337,70 @@ TEST(DataSetCalibration, MissingCutThrows) {
     TRestDataSetCalibration calibration("calib", config);
     // No manager with the TRestCut
     EXPECT_THROW(calibration.ObtainParameters(dataSet, nullptr), std::runtime_error);
+}
+
+TEST(DataSetCalibration, StoredInTheProcessingOfTheRuns) {
+    // Two runs with different gains (1000 and 1100 per keV), each calibrated by a dataset process manager:
+    // the pipeline, the calibration with its results and its cut are in the processing of the run, and kept
+    // per run when the calibrated datasets are merged
+    const fs::path directory = TestDirectory();
+    const std::string cut = "positive: {class: TRestCut, conditions: {c: \"charge > 0\"}}";
+    TRestManager manager("manager", YAML::Load("{class: TRestManager, " + cut + "}"));
+    std::map<int, double> slopes;
+    for (const int run : {1, 2}) {
+        const double gain = run == 1 ? 1 : 1.1;
+        auto charges = CalibrationCharges();
+        for (auto& charge : charges) charge *= gain;
+        const std::string number = std::to_string(run);
+        YAML::Node config = YAML::Load("{class: TRestDataSetProcessManager, verbose: warning}");
+        config["inputFileName"] =
+            WriteDataSet(directory / ("Dataset_" + number + ".root"), {{"charge", charges}}, run);
+        config["outputFileName"] = (directory / ("Calibrated_" + number + ".root")).string();
+        config["calib"] = YAML::Load(kCalibrationConfig);
+        config["calib"]["cuts"] = YAML::Load("[positive]");
+        TRestDataSetProcessManager processing("dataSetProcessing", config);
+        processing.SetManager(&manager);
+        processing.Run();
+
+        TRestDataSet calibrated(config["outputFileName"].as<std::string>());
+        ASSERT_EQ(calibrated.GetProcessings().size(), 1u);
+        const YAML::Node stored = calibrated.GetProcessing(0);
+        ASSERT_TRUE(stored["calib"] && stored["positive"] && stored["dataSetProcessing"])
+            << YAML::Dump(stored);
+        EXPECT_EQ(stored["calib"]["class"].as<std::string>(), "TRestDataSetCalibration");
+        slopes[run] = stored["calib"]["slope"].as<double>();
+        EXPECT_NEAR(slopes[run], 1e-3 / gain, 1e-5);
+        EXPECT_EQ(stored["positive"]["class"].as<std::string>(), "TRestCut");
+        // The pipeline without its processes (stored apart)
+        EXPECT_EQ(stored["dataSetProcessing"]["class"].as<std::string>(), "TRestDataSetProcessManager");
+        EXPECT_FALSE(stored["dataSetProcessing"]["calib"]);
+    }
+
+    // Merged: a processing per run, each with its own calibration
+    YAML::Node node = YAML::Load("class: TRestDataSet\n");
+    node["filePattern"] = (directory / "Calibrated_*.root").string();
+    TRestDataSet merged("merged", node);
+    merged.Generate();
+    ASSERT_EQ(merged.GetRuns().size(), 2u);
+    ASSERT_EQ(merged.GetProcessings().size(), 2u);
+    for (size_t i = 0; i < 2; i++) {
+        const int run = merged.GetRuns()[i].run->GetRunNumber();
+        EXPECT_DOUBLE_EQ(merged.GetProcessing(i)["calib"]["slope"].as<double>(), slopes.at(run));
+    }
+
+    // A calibration updated in a calibrated dataset (TRestDataSetProcess::UpdateFile): also in its processing
+    const std::string first = (directory / "Calibrated_1.root").string();
+    YAML::Node config = YAML::Load(kCalibrationConfig);
+    config["nBins"] = 400;
+    TRestDataSetCalibration calibration("calib", config);
+    {
+        TRestDataSet dataSet((directory / "Dataset_1.root").string());
+        calibration.ObtainParameters(dataSet, nullptr);
+    }
+    calibration.UpdateFile(first);
+    const YAML::Node updated = TRestDataSet(first).GetProcessing(0);
+    EXPECT_EQ(updated["calib"]["nBins"].as<int>(), 400);
+    EXPECT_DOUBLE_EQ(updated["calib"]["slope"].as<double>(), calibration.fSlope);
 }
 
 // ---------------------------------------------------------------------------

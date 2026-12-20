@@ -37,7 +37,7 @@ the sections are free, their `class` identifies them):
   event), `activateAllVolumes` (all the volumes active), `killVolumes`, `energyRangeStored`, `saveAllEvents`,
   `storeTracks`, `registerEmptyTracks` (false: the tracks without hits in the stored volumes are not stored),
   `subEventTimeDelay`, `fullChain`, `biasingVolumes` (see Volume biasing), `magneticField` (uniform field
-  of the world in T, in every thread; none when it is zero)...
+  of the world in T, in every thread; none when it is zero), `maxFileSize` (see Output file size)...
 - a `TRestGeant4PhysicsLists`: the Geant4 physics lists (`physicsList`, only the ones supported by restG4, an
   unknown name is an error) and the production cuts.
 - only with the generator `type: "cry"`, a `TRestGeant4CRY`: the options of CRY (see Cosmic-ray showers with
@@ -157,6 +157,21 @@ The same limits can be given in the configuration (`nRequestedEntries`, `simulat
 `TRestGeant4Metadata`). With the `cry` generator and `maxExposureTime` the simulation also ends when CRY has
 simulated that time. Without `nEvents` (0, and no `-n`) one of these conditions is required, otherwise restG4
 stops with an error before simulating. The values of `-t`, `-s` and `--runNumber` must be integers in range.
+
+### Output file size
+
+`maxFileSize` of the `TRestGeant4Metadata` (e.g. `"2GB"`; B, kB, MB or GB) splits the output in subruns, as
+restDAQ: when the file reaches that size (the bytes written, which grow by baskets of `outputBasketSize` of
+the `TRestRun`, 1 MB per branch by default) it is closed after the current Geant4 event and the simulation
+continues in the next subrun. The subrun number starts at the `subRunNumber` of the `TRestRun` (0 by default)
+and increases by 1; with `[subRunNumber]` in `outputFileName` the name is resolved for each subrun, otherwise
+the files after the first one add `_<subRunNumber>` before `.root` (`sim.root`, `sim_1.root`, `sim_2.root`...).
+Each subrun is a simulation of its own, with the geometry and the metadata of its part: `nEvents` (the Geant4
+events in it, stored or not), `computingTime`, times and entries of the run and the exposure (`exposureTime`
+of the run, and with the `cry` generator its `showersUsed` and `exposureTime`, proportional to its events), so
+the subruns add up to the whole simulation in a dataset or merged with `REST_MergeRuns`. The metadata of all
+the subruns is written at the end of the simulation. Not with `biasingVolumes`. `restSubmit g4` moves (and
+processes with `--process`) the subruns of each job.
 
 The output trees are saved in the file every 5 minutes: if the job dies (a crash, `kill -9`, the time limit of
 a batch system), ROOT recovers the file when it is opened and its trees keep the events written up to the last

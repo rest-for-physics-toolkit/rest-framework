@@ -1,6 +1,7 @@
 
 #include "SimulationManager.h"
 
+#include <TFile.h>
 #include <TRestGeant4BiasingVolume.h>
 #include <TRestGeant4Event.h>
 #include <TRestGeant4Metadata.h>
@@ -211,32 +212,45 @@ void SimulationManager::WriteEvents(bool blocking, bool flush) {
     // when the queue is empty (with many threads it may never be). A batch holds the events of the
     // consecutive Geant4 events from the next ID: an event waits for the events of lower IDs
     while (true) {
-        vector<unique_ptr<TRestGeant4Event>> events;
+        // The events (sub-events, possibly none) of each Geant4 event taken, in event ID order
+        vector<vector<unique_ptr<TRestGeant4Event>>> batch;
         {
             lock_guard<mutex> guard(fSimulationManagerMutex);
             while (!fPendingEvents.empty() && (flush || fPendingEvents.begin()->first == fNextEventID)) {
                 auto first = fPendingEvents.begin();
-                for (auto& event : first->second) events.push_back(std::move(event));
+                batch.push_back(std::move(first->second));
                 fNextEventID = first->first + 1;
                 fPendingEvents.erase(first);
             }
             if (flush) fNextEventID = 0;  // the event IDs of the next run start again from 0
         }
-        if (events.empty()) {
+        if (batch.empty()) {
             break;
         }
 
-        for (auto& event : events) {
-            fEvent.MoveFrom(std::move(*event));
+        for (auto& events : batch) {
+            // The file reached maxFileSize: the next subrun, before the first event written in it
+            if (fSubRunFull && !events.empty()) OpenNextSubRun();
+            fEventsInSubRun++;
+            for (auto& event : events) {
+                fEvent.MoveFrom(std::move(*event));
+                // The subrun of the file it is written to (set when the event started, maybe in another)
+                fEvent.SetSubRunOrigin(fRestRun->GetSubRunNumber());
 
-            if (!fRestGeant4Metadata->GetStoreTracks()) {
-                fEvent.ClearTracks();
+                if (!fRestGeant4Metadata->GetStoreTracks()) {
+                    fEvent.ClearTracks();
+                }
+
+                fRestRun->Fill();
             }
-
-            fRestRun->Fill();
+            // The bytes written in the file so far (without asking the filesystem), as restDAQ
+            if (fMaxFileSize > 0 && !events.empty() && fRestRun->GetOutputFile() &&
+                static_cast<uint64_t>(fRestRun->GetOutputFile()->GetEND()) >= fMaxFileSize) {
+                fSubRunFull = true;
+            }
         }
 
-        fNumberOfStoredEvents = fRestRun->GetSavedEntries();
+        fNumberOfStoredEvents = static_cast<int>(fEntriesOfClosedSubRuns + fRestRun->GetSavedEntries());
 
         // The trees of the file saved from time to time (TRestRun disables the automatic saves): a job that
         // dies (a crash, a kill) keeps the events written up to then, the trees readable after the recovery
@@ -254,6 +268,58 @@ void SimulationManager::WriteEvents(bool blocking, bool flush) {
             StopSimulation();
         }
     }
+}
+
+void SimulationManager::SetMaxFileSize(uint64_t bytes, const string& outputPattern) {
+    fMaxFileSize = bytes;
+    fOutputPattern = outputPattern;
+}
+
+string SimulationManager::SubRunFileName(const string& pattern, int subRunNumber) {
+    if (pattern.find("[subRunNumber]") != string::npos) return pattern;
+    const string suffix = "_" + to_string(subRunNumber);
+    const string extension = ".root";
+    if (pattern.size() > extension.size() &&
+        pattern.compare(pattern.size() - extension.size(), extension.size(), extension) == 0) {
+        return pattern.substr(0, pattern.size() - extension.size()) + suffix + extension;
+    }
+    return pattern + suffix;
+}
+
+void SimulationManager::OpenNextSubRun() {
+    const double now = TRestTools::GetCurrentTime();
+    const double elapsed = GetElapsedTime();
+    SubRun closed;
+    closed.fileName = fRestRun->GetOutputFileName();
+    closed.subRunNumber = fRestRun->GetSubRunNumber();
+    closed.nEvents = fEventsInSubRun;
+    closed.entries = fRestRun->GetSavedEntries();
+    closed.startTime = fSubRunStartTime;
+    closed.endTime = now;
+    closed.computingTime = elapsed - fSubRunStartElapsed;
+    try {
+        // Its trees written; its metadata is written at the end of the simulation (Application)
+        fRestRun->CloseFiles();
+        fClosedSubRuns.push_back(closed);
+        fEntriesOfClosedSubRuns += closed.entries;
+        fEventsInSubRun = 0;
+        fSubRunStartTime = now;
+        fSubRunStartElapsed = elapsed;
+        fSubRunFull = false;
+
+        fRestRun->SetSubRunNumber(closed.subRunNumber + 1);
+        fRestRun->SetOutputFileName(SubRunFileName(fOutputPattern, closed.subRunNumber + 1));
+        fRestRun->SetEntriesSaved(0);
+        fRestRun->FormOutputFile();
+        fRestRun->RegisterEvent<TRestGeant4Event>("TRestGeant4Event", fEvent);
+        fLastAutoSaveTime = elapsed;
+    } catch (const exception& e) {
+        // In a worker thread: Geant4 ends the job
+        G4Exception("SimulationManager::OpenNextSubRun", "REST_G4_SUBRUN", FatalException, e.what());
+    }
+    G4cout << "maxFileSize reached: " << closed.fileName << " closed (" << closed.entries
+           << " entries), subrun " << fRestRun->GetSubRunNumber() << " in " << fRestRun->GetOutputFileName()
+           << G4endl;
 }
 
 void SimulationManager::InitializeUserDistributions() {

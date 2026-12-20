@@ -136,7 +136,8 @@ class TRestDataSetProcess : public TRestMetadata {
     void Save(TFile* file);
 
     /// \brief Updates the process stored in a file (a dataset processed by it): Save in the file (e.g.
-    /// after a refit of the parameters). The columns of the dataset are not recomputed.
+    /// after a refit of the parameters), also in the processing of the runs that have it
+    /// (TRestDataSet::UpdateProcessings). The columns of the dataset are not recomputed.
     void UpdateFile(const std::string& fileName);
 };
 

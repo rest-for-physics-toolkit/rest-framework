@@ -263,6 +263,8 @@ void TRestDataSetProcess::UpdateFile(const std::string& fileName) {
         throw std::runtime_error(GetClassName() + " '" + fName + "': cannot open " + fileName);
     }
     Save(file.get());
+    // Also in the processing of the runs that have it
+    TRestDataSet::UpdateProcessings(file.get(), fName, fNode);
     file->Close();
     RESTInfo << GetClassName() << " '" << fName << "' updated in " << fileName
              << " (the columns of the dataset are not recomputed)" << RESTendl;

@@ -7,6 +7,7 @@
 
 #include "TRestMetadata.h"
 #include "TRestSystemOfUnits.h"
+#include "TRestTools.h"
 
 /// \class TRestRawDAQFEM
 /// \brief One FEM of a TRestRawDAQMetadata: its id, IP and, for DCC electronics, its FECs.
@@ -49,7 +50,7 @@ class TRestRawDAQMetadata : public TRestMetadata {
     int fNEvents = 0;
     /// Duration of a run, 0: no limit (YAML `time`)
     TRestWithUnits fTime = 0;  // us
-    /// Size of a file that starts a new subrun (YAML `maxFileSize`, see ParseSizeToBytes)
+    /// Size of a file that starts a new subrun (YAML `maxFileSize`, see TRestTools::ParseSizeToBytes)
     std::string fMaxFileSize = "1GB";
     /// Period of the rate printout and Prometheus update, at least 1 s (YAML `updateRate`)
     TRestWithUnits fUpdateRate = 5e6;  // us
@@ -70,20 +71,13 @@ class TRestRawDAQMetadata : public TRestMetadata {
     void PrintMetadata() const override;
     std::string GetClassName() const override { return "TRestRawDAQMetadata"; }
 
-    /// \brief maxFileSize in bytes (e.g. "100MB", "1 GB", "500kb", a number: bytes)
-    uint64_t GetMaxFileSizeBytes() const { return ParseSizeToBytes(fMaxFileSize); }
+    /// \brief maxFileSize in bytes (e.g. "100MB", "1 GB", "500kb", a number: bytes; TRestTools::
+    /// ParseSizeToBytes)
+    uint64_t GetMaxFileSizeBytes() const { return TRestTools::ParseSizeToBytes(fMaxFileSize); }
     /// \brief Duration of a run in seconds (0: no limit)
     double GetMaxTimeSeconds() const { return fTime / 1e6; }
     /// \brief Update rate in seconds
     double GetUpdateRateSeconds() const { return fUpdateRate / 1e6; }
-
-    /// \brief Bytes of a size with units B, kB, MB or GB (case insensitive, powers of 1024)
-    ///
-    /// The number can have decimals (rounded to bytes, e.g. "1.5GB"); spaces are ignored and k, m, g are
-    /// accepted without the B.
-    /// \param size Size text, e.g. "500kB" or "1 GB".
-    /// \return The size in bytes; throws std::runtime_error without a number or with an unknown unit.
-    static uint64_t ParseSizeToBytes(const std::string& size);
 };
 
 #endif

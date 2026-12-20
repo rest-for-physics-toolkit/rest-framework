@@ -33,7 +33,9 @@
 ///   - or a `shape`: `box` (`size: [x, y, z]`), `sphere` (`size: [radius, 0, 0]`) or `cylinder`
 ///   (`size: [radius, length, 0]`, axis Z).
 /// * **surface** (TRestGeant4SpatialGeneratorSurface): on the surface of
-///   - a GDML volume, `from: "name"` (G4VSolid::GetPointOnSurface, not uniform for every solid);
+///   - a GDML volume, `from: "name"` (G4VSolid::GetPointOnSurface: uniform for the CSG solids and the
+///   Boolean ones, whose constituents are chosen by their area; a `multiUnion` chooses them with the same
+///   probability, so its surface is uniform only if they have the same area);
 ///   - or a `shape`: `sphere` (`size: [radius, 0, 0]`), `cylinder` (`size: [radius, length, 0]`, lateral
 ///   surface, axis Z), `circle` (`size: [radius, 0, 0]`, XY plane) or `wall` (`size: [x, y, 0]`, XY
 ///   plane). On a sphere, as legacy, the angular `direction` is replaced by the one to its center.

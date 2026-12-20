@@ -92,7 +92,9 @@ class SimulationManager {
     /// \brief Writes the queued events of the consecutive Geant4 events from the next event ID in the event
     /// tree of the TRestRun (the tracks are cleared if the metadata does not store them) and stops the
     /// simulation when the requested number of entries is reached. Every kAutoSaveSeconds the output trees
-    /// are saved in the file (TTree::AutoSave), so a job that dies keeps the events written up to then
+    /// are saved in the file (TTree::AutoSave), so a job that dies keeps the events written up to then. With
+    /// maxFileSize (SetMaxFileSize) a file that reached it is closed before the next Geant4 event with events
+    /// written, which goes to the next subrun (OpenNextSubRun)
     /// \param blocking if false, returns immediately when another thread is already writing
     /// \param flush if true (end of the run), all the queued events in ID order, also after the IDs never
     /// finished (an aborted run); the next run starts again from event ID 0
@@ -161,8 +163,29 @@ class SimulationManager {
 
     /// \brief Events processed (simulated) so far, as last synchronized from the threads
     int GetNumberOfProcessedEvents() const { return fNumberOfProcessedEvents; }
-    /// \brief Events stored in the output file so far
+    /// \brief Events stored in the output files so far
     int GetNumberOfStoredEvents() const { return fNumberOfStoredEvents; }
+
+    /* Subruns (maxFileSize of the metadata) */
+    /// \brief A file of the simulation closed when it reached the maximum size (WriteEvents)
+    struct SubRun {
+        std::string fileName;      ///< The file (resolved outputFileName)
+        int subRunNumber = 0;      ///< Its subrun number
+        int64_t nEvents = 0;       ///< Geant4 events finished in it (stored or not)
+        long long entries = 0;     ///< Entries stored
+        double startTime = 0;      ///< Unix time (s) of its start (0 for the first one: no subrun before)
+        double endTime = 0;        ///< Unix time (s) when it was closed
+        double computingTime = 0;  ///< Seconds from its start to its end
+    };
+    /// \brief Enables the subruns: the output file is closed when it reaches `bytes` (0: a single file), at
+    /// the end of a Geant4 event, and the next subrun is opened. `outputPattern` is the outputFileName before
+    /// its resolution; without [subRunNumber], _<subrun> is added before .root to the files after the first
+    void SetMaxFileSize(uint64_t bytes, const std::string& outputPattern);
+    /// \brief The subruns closed, in order (the last subrun of the simulation is the file open)
+    const std::vector<SubRun>& GetClosedSubRuns() const { return fClosedSubRuns; }
+    /// \brief The outputFileName of a subrun after the first one: the pattern itself with [subRunNumber],
+    /// otherwise with _<subRunNumber> before .root (at the end if it does not end with .root)
+    static std::string SubRunFileName(const std::string& pattern, int subRunNumber);
     /// \brief Events to simulate in the current Geant4 run (stage), set at its start
     int64_t GetNumberOfEventsInRun() const { return fNumberOfEventsInRun; }
 
@@ -217,6 +240,23 @@ class SimulationManager {
     static constexpr double kAutoSaveSeconds = 300;
     /// Elapsed time (GetElapsedTime) of the last save of the output trees (fWriteMutex)
     double fLastAutoSaveTime = 0;
+
+    /// Size of an output file that starts the next subrun (bytes, 0: a single file) and outputFileName
+    /// before its resolution
+    uint64_t fMaxFileSize = 0;
+    std::string fOutputPattern;
+    /// The output file reached fMaxFileSize: the next subrun is opened before the next event written
+    /// (fWriteMutex), so the last file is never empty
+    bool fSubRunFull = false;
+    /// Subruns closed, Geant4 events finished in the open one, its start (unix time and elapsed time) and
+    /// the entries stored in the closed ones (fWriteMutex)
+    std::vector<SubRun> fClosedSubRuns;
+    int64_t fEventsInSubRun = 0;
+    double fSubRunStartTime = 0;
+    double fSubRunStartElapsed = 0;
+    long long fEntriesOfClosedSubRuns = 0;
+    /// \brief Closes the output file and opens the next subrun (fWriteMutex held)
+    void OpenNextSubRun();
 
     TRestRun* fRestRun = nullptr;
     TRestGeant4PhysicsLists* fRestGeant4PhysicsLists = nullptr;

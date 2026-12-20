@@ -80,9 +80,9 @@
 /// energy). firstTrackInSensitive* are the <name>_Entry* observables of a selection of the sensitive
 /// volumes with `entering: true` (firstTrackInSensitiveOk is <name>_NEntering == 1), with the entry and
 /// end points. The number of hits is not an observable, it depends on the Geant4 step length. As legacy,
-/// processes sharing Geant4 type and subtype (e.g. eIoni and ionIoni) share the ID, are registered once
-/// and are not distinguished. zenithYDegrees and zenithSourceDegrees are removed (they follow from the
-/// primary direction).
+/// processes sharing Geant4 type and subtype (e.g. eIoni and ionIoni) share the ID and are not
+/// distinguished: any of their names selects the steps of all of them. zenithYDegrees and
+/// zenithSourceDegrees are removed (they follow from the primary direction).
 ///
 /// Also replaces legacy TRestGeant4VetoAnalysisProcess and TRestGeant4NeutronTaggingProcess:
 /// * Veto energies (EnergyVeto_<alias>, EnergyTotal, EnergyMax; NeutronTagging <volume>VolumeEDep,
@@ -331,7 +331,7 @@ void TRestGeant4AnalysisProcess::InitProcess() {
         selection.volumeIDs =
             info.fVolumes.empty() ? sensitiveIDs(what) : resolveVolumes(info.fVolumes, what);
         selection.particles = checkNames(info.fParticles, knownParticles, what + ", particle");
-        // Processes sharing type and subtype (e.g. eIoni and ionIoni) are registered once
+        // Processes sharing type and subtype (e.g. eIoni and ionIoni) share the ID
         for (const auto& process : checkNames(info.fProcesses, knownProcesses, what + ", process")) {
             selection.processIDs.insert(physicsInfo.GetProcessID(process));
         }

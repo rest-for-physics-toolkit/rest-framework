@@ -19,6 +19,7 @@
 #include <cctype>
 #include <charconv>
 #include <chrono>
+#include <cmath>
 #include <cstdarg>
 #include <cstdio>
 #include <cstdlib>
@@ -633,6 +634,55 @@ std::string TRestTools::Format(const char* format, ...) {
     if (size > 0) std::vsnprintf(result.data(), size + 1, format, args);
     va_end(args);
     return result;
+}
+
+uint64_t TRestTools::ParseSizeToBytes(const std::string& size) {
+    std::string text;
+    for (const char c : size) {
+        if (!std::isspace(static_cast<unsigned char>(c))) text += std::tolower(static_cast<unsigned char>(c));
+    }
+    // Number: digits with an optional decimal part (e.g. "1.5GB"), parsed here (independent of the locale)
+    size_t pos = 0;
+    size_t nDigits = 0;
+    bool point = false;
+    long double value = 0;
+    long double scale = 1;
+    while (pos < text.size()) {
+        const unsigned char c = text[pos];
+        if (std::isdigit(c)) {
+            nDigits++;
+            if (point) {
+                scale /= 10;
+                value += (c - '0') * scale;
+            } else {
+                value = value * 10 + (c - '0');
+            }
+        } else if (c == '.' && !point) {
+            point = true;
+        } else {
+            break;
+        }
+        pos++;
+    }
+    if (nDigits == 0) {
+        throw std::runtime_error("TRestTools::ParseSizeToBytes: no number in the size \"" + size + "\"");
+    }
+
+    const std::string unit = text.substr(pos);
+    long double factor = 0;
+    if (unit.empty() || unit == "b") {
+        factor = 1;
+    } else if (unit == "kb" || unit == "k") {
+        factor = 1024.;
+    } else if (unit == "mb" || unit == "m") {
+        factor = 1024. * 1024.;
+    } else if (unit == "gb" || unit == "g") {
+        factor = 1024. * 1024. * 1024.;
+    }
+    // Rounded to bytes
+    if (factor > 0) return static_cast<uint64_t>(std::llround(value * factor));
+    throw std::runtime_error("TRestTools::ParseSizeToBytes: unknown unit \"" + unit + "\" in the size \"" +
+                             size + "\" (B, kB, MB or GB)");
 }
 
 std::string TRestTools::ToTimeStringLong(double seconds) {

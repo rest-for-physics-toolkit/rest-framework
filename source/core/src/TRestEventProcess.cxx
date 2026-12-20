@@ -97,7 +97,7 @@ void TRestEventProcess::CheckObservables() const {
                              (offered.empty() ? "none" : offered) + ")");
 }
 
-void TRestEventProcess::InitCuts() {
+void TRestEventProcess::InitCuts(const std::set<std::string>& available) {
     fCuts.clear();
     if (fCutNames.empty()) return;
     if (!fManager) throw std::runtime_error(GetName() + ": cuts need a TRestManager with the TRestCut");
@@ -108,6 +108,15 @@ void TRestEventProcess::InitCuts() {
     for (const auto& name : fCutNames) {
         TRestCut* cut = TRestCut::Find(cuts, name, GetName());
         cut->Compile(fRunInfo->GetOutputAnalysisTree());
+        // The cut is evaluated right after this process: an observable registered later (by a following
+        // process) would still hold the value of the previous event
+        for (const auto& observable : cut->GetObservables()) {
+            if (available.count(observable) == 0) {
+                throw std::runtime_error(GetName() + ": the cut '" + name + "' uses " + observable +
+                                         ", an observable of a later process (evaluated after " + GetName() +
+                                         ", it would read the previous event)");
+            }
+        }
         fCuts.push_back(cut);
     }
 }

@@ -10,15 +10,17 @@
 /// identifiers.
 ///
 /// Part of TRestGeant4Metadata, filled by restG4 while simulating (thread safe insertions): the particle
-/// IDs are the PDG encodings, the process IDs Geant4 process type * 1000 + subtype (processes sharing
-/// type and subtype, e.g. eIoni and ionIoni, share the ID and the first name inserted is kept).
+/// IDs are the PDG encodings, the process IDs Geant4 process type * 1000 + subtype. Processes sharing type
+/// and subtype (e.g. eIoni, hIoni and ionIoni) share the ID: each of their names gives it (GetProcessID),
+/// and the ID gives the first of them in alphabetical order (GetProcessName).
 ///
 /// \author Luis Obis <luis.antonio.obis@gmail.com>
 /// \author JuanAn García <juanangp@unizar.es>
 class TRestGeant4PhysicsInfo {
    public:
-    std::map<int, std::string> fProcessNamesMap;         ///< Process ID -> process name
-    std::map<std::string, int> fProcessNamesReverseMap;  ///< Process name -> process ID
+    /// Process ID -> process name (the first in alphabetical order of the processes sharing the ID)
+    std::map<int, std::string> fProcessNamesMap;
+    std::map<std::string, int> fProcessNamesReverseMap;  ///< Process name -> process ID (every name)
 
     std::map<int, std::string> fParticleNamesMap;         ///< Particle ID (PDG encoding) -> particle name
     std::map<std::string, int> fParticleNamesReverseMap;  ///< Particle name -> particle ID
@@ -39,9 +41,9 @@ class TRestGeant4PhysicsInfo {
     std::string GetProcessName(int id) const;
     /// \brief Returns process id associated with a process name (-1 if not found).
     int GetProcessID(const std::string& processName) const;
-    /// \brief Registers one process id/name pair and its process type tag (nothing if the ID exists).
+    /// \brief Registers one process id/name pair and its process type tag (nothing if the name exists).
     void InsertProcessName(int id, const std::string& processName, const std::string& processType);
-    /// \brief Returns the set of all registered process names.
+    /// \brief Returns the set of all registered process names (also those sharing an ID).
     std::set<std::string> GetAllProcesses() const;
 
     // --- Particle Mapping Definitions ---

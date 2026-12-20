@@ -7,7 +7,8 @@ Two modes:
     restSubmit manager <config.yaml> --input <pattern> [options] [-- <restManager options>]
 
 - g4: n jobs of restG4 with the same configuration and different seeds (--seed, the first one, job i
-  uses seed + i; random by default), each one optionally processed by restManager (--process); --merge
+  uses seed + i; random by default), each one optionally processed by restManager (--process; also the
+  subruns of a job with maxFileSize, <name>_<i>_<subrun>.root); --merge
   adds a job, run when all have finished, merging the simulations (and their processings) with
   REST_MergeRuns into a single simulation.
 - manager: a job of restManager per input file (files of the pattern); --merge merges the outputs (the
@@ -178,7 +179,6 @@ def g4_jobs(args, setup, directory):
     seed = args.seed if args.seed is not None else random.randint(1, 2**30)
     config = Path(args.config).resolve()
     q = shlex.quote
-    simulation = f"{q(str(output))}/{args.name}_${{i}}.root"
     command = f'restG4 {q(str(config))} --output "$tmp" --seed $(({seed} + i))'
     if args.threads > 1:
         command += f" --threads {args.threads}"
@@ -191,15 +191,20 @@ def g4_jobs(args, setup, directory):
         # Written in tmp/ and moved at the end: output/ has only finished files
         f'tmp={q(str(directory / "tmp"))}/{args.name}_${{i}}.root',
         command,
+        # The files of the simulation: with maxFileSize, its subruns <name>_<i>_<subrun>.root too
+        'files=("$tmp")',
+        'for f in "${tmp%.root}"_*.root; do if [ -e "$f" ]; then files+=("$f"); fi; done',
+        'for f in "${files[@]}"; do',
     ]
     if args.process:
         process = q(str(Path(args.process).resolve()))
-        analysis = f'{q(str(directory / "tmp"))}/{args.name}_${{i}}_analysis.root'
+        analysis = f'{q(str(directory / "tmp" / "analysis"))}/"$(basename "$f" .root)"_analysis.root'
         lines += [
-            f'restManager --c {process} --i "$tmp" --o {analysis}',
-            f'mv {analysis} {q(str(output / "analysis"))}/',
+            f"    analysis={analysis}",
+            f'    restManager --c {process} --i "$f" --o "$analysis"',
+            f'    mv "$analysis" {q(str(output / "analysis"))}/',
         ]
-    lines.append(f'mv "$tmp" {simulation}')
+    lines += [f'    mv "$f" {q(str(output))}/', "done"]
     write_script(directory / "job.sh", lines)
 
     merge = []
@@ -353,7 +358,9 @@ def main(argv):
     if directory.exists() and any(directory.iterdir()):
         sys.exit(f"restSubmit: {directory} is not empty")
     for sub in ("output", "tmp", "logs") + (
-        ("output/analysis",) if args.mode == "g4" and args.process else ()
+        ("output/analysis", "tmp/analysis")
+        if args.mode == "g4" and args.process
+        else ()
     ):
         (directory / sub).mkdir(parents=True, exist_ok=True)
 

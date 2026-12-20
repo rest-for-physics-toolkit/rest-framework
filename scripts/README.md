@@ -45,7 +45,8 @@ restSubmit manager <config.yaml> --input <pattern> [options] [-- <restManager op
 ```
 
 - `g4`: n restG4 jobs of the same configuration, job i with the seed s + i (s random by default), each
-  one optionally processed by restManager (`--process`).
+  one optionally processed by restManager (`--process`); with `maxFileSize` in the configuration, every
+  subrun of a job (`<name>_<i>_<subrun>.root`) is processed and moved too.
 - `manager`: a restManager job per file of the pattern (output `<input name>_<name>.root`).
 - `--merge`: a last job, run when all have finished, merges the outputs with `REST_MergeRuns` (in `g4`
   into a single simulation, also the processings; in `manager` the subruns of a run).

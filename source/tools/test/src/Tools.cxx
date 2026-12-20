@@ -146,6 +146,16 @@ TEST(Tools, PatternToRegex) {
     EXPECT_NO_THROW(std::regex(TRestTools::PatternToRegex("R_[1]_(a){2}+$^|.root")));
 }
 
+TEST(Tools, ParseSizeToBytes) {
+    EXPECT_EQ(TRestTools::ParseSizeToBytes("100"), 100u);
+    EXPECT_EQ(TRestTools::ParseSizeToBytes("500kb"), 500u * 1024);
+    EXPECT_EQ(TRestTools::ParseSizeToBytes("100MB"), 100u * 1024 * 1024);
+    EXPECT_EQ(TRestTools::ParseSizeToBytes("1 GB"), 1024u * 1024 * 1024);
+    EXPECT_EQ(TRestTools::ParseSizeToBytes("1.5g"), 3u * 512 * 1024 * 1024);
+    EXPECT_THROW(TRestTools::ParseSizeToBytes("GB"), std::runtime_error);
+    EXPECT_THROW(TRestTools::ParseSizeToBytes("1TB"), std::runtime_error);
+}
+
 TEST(Tools, Times) {
     EXPECT_EQ(TRestTools::ToTimeStringLong(30), "30.00 seconds");
     EXPECT_EQ(TRestTools::ToTimeStringLong(90), "1.50 minutes");

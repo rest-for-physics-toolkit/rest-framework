@@ -34,7 +34,7 @@ std::set<std::string> TRestGeant4PhysicsInfo::GetAllParticles() const {
 
 std::set<std::string> TRestGeant4PhysicsInfo::GetAllProcesses() const {
     std::set<std::string> processes;
-    for (const auto& [_, name] : fProcessNamesMap) {
+    for (const auto& [name, _] : fProcessNamesReverseMap) {
         processes.insert(name);
     }
     return processes;
@@ -54,13 +54,16 @@ void TRestGeant4PhysicsInfo::InsertProcessName(int id, const std::string& proces
                                                const std::string& processType) {
     {
         std::shared_lock<std::shared_mutex> lock(insertMutex);
-        if (fProcessNamesMap.count(id) > 0) return;
+        if (fProcessNamesReverseMap.count(processName) > 0) return;
     }
     std::unique_lock<std::shared_mutex> lock(insertMutex);
-    if (fProcessNamesMap.count(id) > 0) return;  // inserted by another thread meanwhile
-    fProcessNamesMap[id] = processName;
+    if (fProcessNamesReverseMap.count(processName) > 0) return;  // inserted by another thread meanwhile
+    // Every name gives its ID; the name of an ID shared by several processes is the first one in
+    // alphabetical order, the same whatever the order in which the threads find them
     fProcessNamesReverseMap[processName] = id;
     fProcessTypesMap[processName] = processType;
+    const auto it = fProcessNamesMap.find(id);
+    if (it == fProcessNamesMap.end() || processName < it->second) fProcessNamesMap[id] = processName;
 }
 
 void TRestGeant4PhysicsInfo::InsertParticleName(int id, const std::string& particleName) {

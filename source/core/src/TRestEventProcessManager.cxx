@@ -164,6 +164,9 @@ void TRestEventProcessManager::Run() {
         fRunInfo->OpenOutputFile();
     }
 
+    // The branches of the output analysis tree once each process is initialized (the input observables,
+    // those of the previous processes and its own), the ones its cuts can use
+    std::vector<std::set<std::string>> availableBranches;
     for (auto& proc : fProcessChain) {
         proc->SetRunInfo(fRunInfo);
         proc->SetManager(fManager);
@@ -171,9 +174,14 @@ void TRestEventProcessManager::Run() {
         proc->Initialize();
         // After the initialization: the values taken from other metadata (readout, medium, drift velocity...)
         proc->PrintMetadata();
+        std::set<std::string> branches;
+        if (TTree* tree = fRunInfo->GetOutputAnalysisTree()) {
+            for (const auto* branch : *tree->GetListOfBranches()) branches.insert(branch->GetName());
+        }
+        availableBranches.push_back(std::move(branches));
     }
     // Once all the observables are registered
-    for (auto& proc : fProcessChain) proc->InitCuts();
+    for (size_t i = 0; i < fProcessChain.size(); i++) fProcessChain[i]->InitCuts(availableBranches[i]);
 
     fStageInputs.assign(fProcessChain.size(), nullptr);
     fStageOutputs.clear();
