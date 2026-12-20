@@ -46,6 +46,10 @@ class TRestDetectorSignalRecoveryProcess : public TRestEventProcess {
 
     /// \brief Reads the parameters from the YAML node.
     void LoadConfig() override;
+    /// \brief Configuration version 2: `channelIds` renamed `deadChannels` (3.3.0).
+    int GetConfigVersion() const override { return 2; }
+    /// \brief Renames `channelIds` of a configuration of version 1.
+    void UpgradeConfig(YAML::Node& node, int version) const override;
     /// \brief Gets the readout and builds the groups of consecutive dead channels with their neighbours.
     void InitProcess() override;
     /// \brief Replaces the signals of the dead channels by the ones recovered from their neighbours.

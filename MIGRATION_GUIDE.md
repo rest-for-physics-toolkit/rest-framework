@@ -778,9 +778,25 @@ Rules:
   `LoadConfig` before `UpdateYAMLFromParams` (it throws if the key is not a registered field), and to
   change what is stored change the member and call `UpdateYAMLFromParams` again.
 - **Unknown keys throw** (`MetadataClassRegistry::Create`, `CheckConfig`), listing the valid ones; only
-  `class`, `name` and `verbose` are accepted besides the registered fields of the class and its bases. A
-  class reading a section shared with another object declares the other keys in `GetSharedNodeKeys`.
-  Metadata read from a file written by REST are not checked.
+  `class`, `name`, `verbose` and `configVersion` are accepted besides the registered fields of the class and
+  its bases. A class reading a section shared with another object declares the other keys in
+  `GetSharedNodeKeys`. Metadata read from a file written by REST are not checked.
+- **Renaming or removing a key** of a released class: increase its configuration version and upgrade the
+  older configurations, so the YAML and REST files written before are still read (with a warning per old
+  key). A key whose meaning or units change gets a new name, and a removed key is not reused. The changes
+  of a base class are not versioned (its `UpgradeConfig` applies them at any version); the derived classes
+  call it first:
+
+  ```cpp
+  int GetConfigVersion() const override { return 2; }        // 1 by default
+  void UpgradeConfig(YAML::Node& node, int version) const override {
+      TRestEventProcess::UpgradeConfig(node, version);       // the base class first
+      if (version < 2) RenameKey(node, "channelIds", "deadChannels");
+      // RemoveKey(node, "oldKey", "why it is not needed any more");
+  }
+  ```
+
+  List the change in the table of configuration versions of doc/UserGuide.md (section 2.1).
 - **Units**: a member with units is a `TRestWithUnits` of its quantity (a double in REST units, read from
   `"5.9 keV"`), e.g. `TRestWithUnits<REST_Units::Energy>`; inside arrays and vectors too, and
   `TRestPairWithUnits<REST_Units::Time>` for a pair. The quantity is a base one (`Energy`, `Time`, `Length`,

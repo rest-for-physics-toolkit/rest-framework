@@ -515,17 +515,18 @@ void TRestYAMLUtils::OverrideParam(YAML::Node& node, const std::string& key, con
     }
 }
 
-YAML::Node TRestYAMLUtils::Detach(const YAML::Node& node) {
+YAML::Node TRestYAMLUtils::Detach(const YAML::Node& node, const std::set<std::string>& without) {
     if (!node) return YAML::Node();
     if (node.IsNull()) return YAML::Node(YAML::NodeType::Null);
     if (node.IsScalar()) return YAML::Node(node.Scalar());
 
     YAML::Node detached(node.Type());
     if (node.IsSequence()) {
-        for (const auto& child : node) detached.push_back(Detach(child));
+        for (const auto& child : node) detached.push_back(Detach(child, without));
     } else if (node.IsMap()) {
         for (const auto& entry : node) {
-            detached[Detach(entry.first)] = Detach(entry.second);
+            if (entry.first.IsScalar() && without.count(entry.first.Scalar())) continue;
+            detached[Detach(entry.first)] = Detach(entry.second, without);
         }
     }
     return detached;

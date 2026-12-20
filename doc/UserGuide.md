@@ -118,11 +118,24 @@ Every section accepts, besides the keys of its class:
 | `class` | Class of the metadata (required). |
 | `name` | Instance name (default: the key of the section). Used to find the metadata (e.g. the `medium` or `readout` of a process), as prefix of the observables of a process and as key in the `RESTMetadataStore`. |
 | `verbose` | `silent`, `error`, `warning`, `info` or `debug` (see [section 9](#9-logging-restroot-macros-and-python)). |
+| `configVersion` | Version of the keys of the class the configuration was written for (default 1). Written with the stored metadata; not needed in a configuration. |
 
 **Only registered keys are accepted.** Each class reads a fixed list of keys (its registered fields, those of
 its base classes included); an unknown key (e.g. a misspelling, or the legacy `verboseLevel`) or a value that
 cannot be converted is an error whose message lists the valid keys. The keys of each class are documented in
 its class documentation (`.cxx` file, also in the Doxygen pages) and in the READMEs of the libraries.
+
+**Older configurations are still read.** When a class renames or removes a key it increases its
+configuration version, and a configuration of an older version (without `configVersion`: version 1) is
+upgraded when it is read, with a warning for each old key: a renamed key is read with its new name, a removed
+one is ignored with the reason. This applies to YAML files and to the metadata stored in REST files. Update
+the configuration when you see the warning. A configuration of a newer version (from a newer
+rest-framework) gives a warning, and its keys unknown to this version are an error. Keys renamed or removed:
+
+| Class | Version | Change |
+|---|---|---|
+| `TRestDetectorSignalRecoveryProcess` | 2 (3.3.0) | `channelIds` renamed `deadChannels` |
+| `TRestGeant4PhysicsLists` | 2 (3.3.0) | `ionLimitStepList` removed: `maxStep` limits every charged particle |
 
 **Options are case insensitive.** A text field with a fixed set of values (e.g. `baselineOption`, `method`,
 `fluctuations`, `peakModel`) accepts any case and is stored with the spelling of its list of options; an

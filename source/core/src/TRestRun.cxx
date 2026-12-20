@@ -361,13 +361,15 @@ void TRestRun::AddHistoricMetadata(const std::vector<TRestMetadata*>& current) {
             }
         }
     }
-    // The configurations of this processing, as they will be written
+    // The configurations of this processing, as they will be written. Compared without configVersion: a
+    // file written before the configuration versions has none, and the same keys are the same configuration
     std::map<std::string, std::string> currentConfigurations;
     for (auto* metadata : current) {
         if (!metadata) continue;
         YAML::Node node = metadata->GetYAMLNode();
         TRestMetadataFieldRegistry::Instance().ApplyFieldsToYAML(metadata, node);
-        currentConfigurations[metadata->GetName()] = YAML::Dump(TRestYAMLUtils::Detach(node));
+        currentConfigurations[metadata->GetName()] =
+            YAML::Dump(TRestYAMLUtils::Detach(node, {"configVersion"}));
     }
     // A replaced configuration that differs: step n of the history, as stored in the input file
     if (fInputFile) {
@@ -375,7 +377,8 @@ void TRestRun::AddHistoricMetadata(const std::vector<TRestMetadata*>& current) {
             const std::string instance = entry.first.as<std::string>();
             const auto found = currentConfigurations.find(instance);
             if (found == currentConfigurations.end()) continue;
-            if (YAML::Dump(TRestYAMLUtils::Detach(entry.second)) == found->second) continue;
+            const std::string stored = YAML::Dump(TRestYAMLUtils::Detach(entry.second, {"configVersion"}));
+            if (stored == found->second) continue;
             WriteMetadata(fOutputFile.get(), instance, entry.second, "history/" + std::to_string(steps + 1));
         }
     }

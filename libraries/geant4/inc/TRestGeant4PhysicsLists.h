@@ -67,6 +67,9 @@ class TRestPhysicsListItem : public TRestMetadata {
 ///   produceFissionFragments, useNRESP71Model, useWendtFissionModel and verbose;
 /// - the other lists take no options.
 ///
+/// Configuration version 2 (3.3.0): `ionLimitStepList` removed, `maxStep` limits every charged particle (a
+/// configuration of version 1 with it is read with a warning).
+///
 ///     physicsG4:
 ///       class: "TRestGeant4PhysicsLists"
 ///       cutForGamma: 1 mm               # production cuts (range)
@@ -132,6 +135,10 @@ class TRestGeant4PhysicsLists : public TRestMetadata {
     /// \brief Reads the fields from YAML and writes them back. Throws if a name of `physicsList` is not in
     /// fValidPhysicsLists.
     void LoadConfig() override;
+    /// \brief Configuration version 2: `ionLimitStepList` removed (3.3.0).
+    int GetConfigVersion() const override { return 2; }
+    /// \brief Removes `ionLimitStepList` of a configuration of version 1.
+    void UpgradeConfig(YAML::Node& node, int version) const override;
     /// \brief No-op.
     void Initialize() override {}
     /// \brief Returns "TRestGeant4PhysicsLists".

@@ -2032,6 +2032,19 @@ TEST(DetectorSignalRecoveryProcess, DeadChannelFromNeighbours) {
     TRestDetectorSignalRecoveryProcess unknown("recovery", YAML::Load("{deadChannels: [999]}"));
     unknown.SetManager(detector.manager.get());
     EXPECT_THROW(unknown.Initialize(), std::runtime_error);
+
+    // `channelIds` of a configuration before 3.3.0 (configuration version 1): read as deadChannels with a
+    // warning; an unknown key in the version 2
+    const std::string channels = "channelIds: [" + std::to_string(YStrip(1)) + "]";
+    auto old = MetadataClassRegistry::Instance().Create(
+        "recovery", YAML::Load("{class: TRestDetectorSignalRecoveryProcess, " + channels + "}"));
+    auto* renamed = dynamic_cast<TRestDetectorSignalRecoveryProcess*>(old.get());
+    ASSERT_NE(renamed, nullptr);
+    EXPECT_EQ(renamed->fDeadChannels, std::vector<int>{YStrip(1)});
+    EXPECT_THROW(MetadataClassRegistry::Instance().Create(
+                     "recovery", YAML::Load("{class: TRestDetectorSignalRecoveryProcess, configVersion: 2, " +
+                                            channels + "}")),
+                 std::runtime_error);
 }
 
 TEST(DetectorSignalRecoveryProcess, LiveChannelBetweenTwoDeadGroups) {

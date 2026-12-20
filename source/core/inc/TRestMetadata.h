@@ -59,10 +59,24 @@ class TRestMetadata {
     TRestLogContext GetLogContext() const { return {fVerboseLevel, &fName}; }
 
    private:
+    /// Whether the warning of a configuration newer than this class was given (once per instance)
+    bool fNewerConfigWarned = false;
+
     /// \brief Reads `verbose` of the node (fVerboseLevel), and writes it so it is stored with the metadata
     void ReadVerbose();
 
+    /// \brief Upgrades the node from its `configVersion` (UpgradeConfig) and sets it to GetConfigVersion
+    void UpgradeConfigNode(YAML::Node node);
+
    protected:
+    /// \brief Renames the key oldKey of an older configuration to newKey, with a warning (for
+    /// UpgradeConfig). Nothing if oldKey is not given; throws if both are given.
+    void RenameKey(YAML::Node& node, const std::string& oldKey, const std::string& newKey) const;
+
+    /// \brief Removes the key of an older configuration, with a warning explaining why (for UpgradeConfig).
+    /// Nothing if the key is not given.
+    void RemoveKey(YAML::Node& node, const std::string& key, const std::string& reason) const;
+
     /// \brief Creates a metadata of a section of a container (TRestManager, TRestEventProcessManager);
     /// without its own `verbose` it takes the one of this instance
     std::unique_ptr<TRestMetadata> CreateChildMetadata(const std::string& instanceName,
@@ -173,8 +187,22 @@ class TRestMetadata {
     /// reads the generator section of TRestGeant4PrimaryGeneratorInfo), valid for CheckConfig
     virtual std::set<std::string> GetSharedNodeKeys() const { return {}; }
 
+    /// \brief Version of the configuration keys of this class: 1 by default, increased when a key of the
+    /// class is renamed or removed (see UpgradeConfig). Written as `configVersion` with the metadata.
+    virtual int GetConfigVersion() const { return 1; }
+
+    /// \brief Brings a configuration node of the version `version` (its `configVersion`, 1 if not given) to
+    /// the keys of this class, with RenameKey and RemoveKey. Called on every load, also at the current
+    /// version: an override calls first the UpgradeConfig of its base class, whose changes are not
+    /// versioned (they act only on the old keys present), and puts its own under `if (version < N)`.
+    virtual void UpgradeConfig(YAML::Node& node, int version) const {
+        (void)node;
+        (void)version;
+    }
+
     /// \brief Reads the registered fields of this instance from the node
-    /// (TRestMetadataFieldRegistry::ApplyFields). Usually called from LoadConfig with fNode.
+    /// (TRestMetadataFieldRegistry::ApplyFields), after UpgradeConfigNode. Usually called from LoadConfig
+    /// with fNode.
     /// \param processedNode Configuration node.
     template <typename ClassName, typename TNode>
     void UpdateParamsFromYAML(const TNode& processedNode);
@@ -435,6 +463,7 @@ class TRestMetadataFieldRegistry {
 
 template <typename ClassName, typename TNode>
 inline void TRestMetadata::UpdateParamsFromYAML(const TNode& processedNode) {
+    UpgradeConfigNode(processedNode);
     TRestMetadataFieldRegistry::Instance().ApplyFields(this, processedNode);
 }
 

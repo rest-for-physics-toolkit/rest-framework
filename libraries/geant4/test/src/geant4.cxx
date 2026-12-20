@@ -1037,9 +1037,15 @@ TEST(Geant4PhysicsLists, ListsOptionsAndCuts) {
         "physics", YAML::Load("{physicsList: [{name: G4EmStandardPhysics_option4}, {name: G4EmExtraPhysics}, "
                               "{name: G4HadronElasticPhysicsHP, option: [{name: verbose, value: \"0\"}]}"
                               "]}")));
-    // ionLimitStepList removed (maxStep applies to every charged particle): an unknown key
-    EXPECT_ANY_THROW(MetadataClassRegistry::Instance().Create("TRestGeant4PhysicsLists", "physics",
-                                                              YAML::Load("{ionLimitStepList: [F20, Ne20]}")));
+    // ionLimitStepList removed in the configuration version 2 (maxStep applies to every charged particle):
+    // ignored with a warning in an older configuration, an unknown key in a new one
+    const YAML::Node old = YAML::Load("{ionLimitStepList: [F20, Ne20]}");
+    EXPECT_NO_THROW(MetadataClassRegistry::Instance().Create("TRestGeant4PhysicsLists", "physics", old));
+    EXPECT_FALSE(old["ionLimitStepList"]);
+    EXPECT_EQ(old["configVersion"].as<int>(), 2);
+    EXPECT_ANY_THROW(MetadataClassRegistry::Instance().Create(
+        "TRestGeant4PhysicsLists", "physics",
+        YAML::Load("{configVersion: 2, ionLimitStepList: [F20, Ne20]}")));
 }
 
 TEST(Geant4Metadata, BiasingVolumes) {

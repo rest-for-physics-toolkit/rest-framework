@@ -19,8 +19,8 @@
 /// simulation of the electric field around it.
 ///
 /// Parameters:
-/// - `deadChannels`: DAQ IDs of the dead channels (as in TRestDetectorHitsToSignalProcess; legacy
-///   `channelIds`).
+/// - `deadChannels`: DAQ IDs of the dead channels (as in TRestDetectorHitsToSignalProcess; `channelIds`
+///   in legacy and before 3.3.0, read with a warning: configuration version 2).
 /// - `readout`: readout (TRestDetectorReadoutManager) that gives the adjacent channels; empty: the data
 ///   readout.
 ///
@@ -74,6 +74,11 @@ TRestDetectorSignalRecoveryProcess::TRestDetectorSignalRecoveryProcess(const std
                                                                        const std::string& sectionName)
     : TRestEventProcess(fileName, sectionName) {
     LoadConfig();
+}
+
+void TRestDetectorSignalRecoveryProcess::UpgradeConfig(YAML::Node& node, int version) const {
+    TRestEventProcess::UpgradeConfig(node, version);
+    if (version < 2) RenameKey(node, "channelIds", "deadChannels");
 }
 
 void TRestDetectorSignalRecoveryProcess::LoadConfig() {

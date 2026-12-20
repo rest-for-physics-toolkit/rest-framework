@@ -183,23 +183,14 @@ const std::string kProcessingsKey = "RESTDataSetProcessing";
 
 /// Identities of a run: runNumber and each of its subruns (subRunNumber, or the mergedSubRuns of a merged
 /// run file) or, without run number, its file
-/// The configuration without `verbose` (it does not change the processing)
-YAML::Node WithoutVerbose(const YAML::Node& node) {
-    YAML::Node copy = TRestYAMLUtils::Detach(node);
-    std::function<void(YAML::Node)> strip = [&strip](YAML::Node n) {
-        if (n.IsMap()) {
-            n.remove("verbose");
-            for (auto element : n) strip(element.second);
-        } else if (n.IsSequence()) {
-            for (auto element : n) strip(element);
-        }
-    };
-    strip(copy);
-    return copy;
+/// The configuration without `verbose` nor `configVersion` (they do not change the processing; a file
+/// written before the configuration versions has no `configVersion`)
+YAML::Node WithoutVerboseAndVersion(const YAML::Node& node) {
+    return TRestYAMLUtils::Detach(node, {"verbose", "configVersion"});
 }
 
 /// The processing of a file: each TRestEventProcessManager, instance -> configuration, without
-/// eventsToProcess, nThreads nor verbose (they do not change the processing)
+/// eventsToProcess, nThreads, verbose nor configVersion (they do not change the processing)
 YAML::Node Processing(const YAML::Node& store) {
     YAML::Node processing(YAML::NodeType::Map);
     for (const auto& entry : store) {
@@ -207,7 +198,7 @@ YAML::Node Processing(const YAML::Node& store) {
         if (!config.IsMap() || !config["class"] ||
             config["class"].as<std::string>() != "TRestEventProcessManager")
             continue;
-        YAML::Node manager = WithoutVerbose(config);
+        YAML::Node manager = WithoutVerboseAndVersion(config);
         manager.remove("eventsToProcess");
         manager.remove("nThreads");
         processing[entry.first.as<std::string>()] = manager;
@@ -244,7 +235,7 @@ std::map<std::string, std::string> DescribeSetup(TFile* file, const YAML::Node& 
             const std::string name = object->GetName();
             TDirectory* folder = readouts->GetDirectory(name.c_str());
             if (!folder) continue;
-            std::string text = store[name] ? YAML::Dump(WithoutVerbose(store[name])) : "";
+            std::string text = store[name] ? YAML::Dump(WithoutVerboseAndVersion(store[name])) : "";
             if (TDirectory* decodings = folder->GetDirectory("Decodings")) {
                 for (auto* key : *decodings->GetListOfKeys()) {
                     std::unique_ptr<TObjString> decoding(decodings->Get<TObjString>(key->GetName()));
