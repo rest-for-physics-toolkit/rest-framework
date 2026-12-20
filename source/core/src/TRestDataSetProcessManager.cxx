@@ -27,7 +27,9 @@
 ///
 /// The output dataset has all the columns of the input and the new ones, the runs of the input, and in
 /// RESTMetadataStore the metadata of the input (its TRestDataSet, with this output, and the dataset
-/// processes applied before), this pipeline, each process with its results and the TRestCut used by them.
+/// processes applied before), this pipeline, each process with its results and the TRestCut used by them;
+/// these are also added to the processing of every run (TRestDataSet::GetProcessing, RESTDataSetProcessing),
+/// so datasets processed differently (e.g. other calibrations) keep the processes of each run when merged.
 /// The objects of each process (spectra, fits, PDFs) are in RESTDataSetStore/<class>/<name>; those of the
 /// processes of the input are kept. A process with the name of one of the input replaces it, with a
 /// warning, if it has the same class (otherwise it is an error: the configurations are stored by name).
@@ -195,6 +197,31 @@ void TRestDataSetProcessManager::Process(TRestDataSet& dataSet, const std::strin
         process->ObtainParameters(dataSet, fManager);
         process->Apply(dataSet);
     }
+    // This pipeline, its processes with their results and their cuts in the processing of every run: kept
+    // per run when datasets processed differently are merged
+    std::set<std::string> names;
+    for (const auto& process : fProcesses) names.insert(process->GetName());
+    // The configuration as WriteMetadata writes it (with the current values of the registered fields)
+    auto stored = [](TRestMetadata& metadata) {
+        YAML::Node node = metadata.GetYAMLNode();
+        TRestMetadataFieldRegistry::Instance().ApplyFieldsToYAML(&metadata, node);
+        return TRestYAMLUtils::Detach(node);
+    };
+    YAML::Node applied(YAML::NodeType::Map);
+    YAML::Node config = TRestYAMLUtils::Detach(fNode);
+    for (const auto& name : names) config.remove(name);
+    applied[fName] = config;
+    std::set<std::string> cuts;
+    for (const auto& process : fProcesses) {
+        applied[process->GetName()] = stored(*process);
+        cuts.insert(process->fCutNames.begin(), process->fCutNames.end());
+    }
+    if (fManager) {
+        for (auto* cut : fManager->GetMetadataOfType<TRestCut>()) {
+            if (cuts.count(cut->GetName())) applied[cut->GetName()] = stored(*cut);
+        }
+    }
+    dataSet.AddToProcessings(applied);
     dataSet.Write(fOutputFileName);
 
     std::unique_ptr<TFile> file(TFile::Open(fOutputFileName.c_str(), "UPDATE"));
@@ -202,8 +229,6 @@ void TRestDataSetProcessManager::Process(TRestDataSet& dataSet, const std::strin
 
     // The objects of the processes of the input dataset (RESTDataSetStore/<class>/<name>), unless processed
     // again (replaced by Save)
-    std::set<std::string> names;
-    for (const auto& process : fProcesses) names.insert(process->GetName());
     if (!inputFile.empty()) {
         std::unique_ptr<TFile> input(TFile::Open(TRestTools::GetFullPath(inputFile).c_str(), "READ"));
         TDirectory* inputStore = input && !input->IsZombie()
@@ -225,14 +250,8 @@ void TRestDataSetProcessManager::Process(TRestDataSet& dataSet, const std::strin
     }
 
     // This pipeline (the processes are written apart, with their results), the processes and their cuts
-    YAML::Node config = TRestYAMLUtils::Detach(fNode);
-    for (const auto& name : names) config.remove(name);
     TRestMetadata::WriteMetadata(file.get(), fName, config);
-    std::set<std::string> cuts;
-    for (const auto& process : fProcesses) {
-        process->Save(file.get());
-        cuts.insert(process->fCutNames.begin(), process->fCutNames.end());
-    }
+    for (const auto& process : fProcesses) process->Save(file.get());
     if (fManager) {
         for (auto* cut : fManager->GetMetadataOfType<TRestCut>())
             if (cuts.count(cut->GetName())) cut->WriteMetadata(file.get());

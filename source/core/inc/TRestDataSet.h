@@ -46,8 +46,8 @@ class TRestDataSet : public TRestMetadata {
     /// The runs of the dataset, in the order of runIndex
     std::vector<Run> fRuns;
     /// The different processings of the runs (Run::processing): each one the configuration of the
-    /// TRestEventProcessManager of the run files, instance -> configuration (without eventsToProcess,
-    /// nThreads and verbose)
+    /// TRestEventProcessManager of the run files (without eventsToProcess, nThreads and verbose) and of the
+    /// dataset processes applied to them (AddToProcessings), instance -> configuration
     std::vector<YAML::Node> fProcessings;
     /// Input files of the last Generate (all those matching filePattern; the data frame reads only those
     /// with runs selected)
@@ -210,11 +210,16 @@ class TRestDataSet : public TRestMetadata {
     /// \brief The runs of the dataset, in the order of runIndex
     const std::vector<Run>& GetRuns() const { return fRuns; }
     /// \brief The different processings of the runs (the same processes, the parameters can differ): the
-    /// TRestEventProcessManager of the run files, instance -> configuration
+    /// TRestEventProcessManager of the run files and the dataset processes applied to them (with their
+    /// results and cuts), instance -> configuration
     const std::vector<YAML::Node>& GetProcessings() const { return fProcessings; }
     /// \brief The processing of a run (its runIndex), instance -> configuration of its
-    /// TRestEventProcessManager
+    /// TRestEventProcessManager and of the dataset processes applied to it
     YAML::Node GetProcessing(size_t runIndex) const;
+    /// \brief Adds metadata (instance -> configuration: the TRestDataSetProcessManager, its processes with
+    /// their results and their TRestCut) to the processing of every run, written by Write; an instance
+    /// already there is replaced. Datasets processed differently and merged keep the processes of each run.
+    void AddToProcessings(const YAML::Node& entries);
     /// \brief Columns written by Write
     const std::vector<std::string>& GetColumns() const { return fColumns; }
 
@@ -235,6 +240,9 @@ class TRestDataSet : public TRestMetadata {
     /// \brief The processings of a dataset file (RESTDataSetProcessing), empty if it has none (datasets
     /// written before; then all the runs have the processing of RESTMetadataStore)
     static std::vector<YAML::Node> ReadProcessings(TFile* file);
+    /// \brief Replaces the configuration of `instance` in the processings of a dataset file that have it
+    /// (e.g. a dataset process refitted, TRestDataSetProcess::UpdateFile); nothing without processings
+    static void UpdateProcessings(TFile* file, const std::string& instance, const YAML::Node& config);
 };
 
 #endif

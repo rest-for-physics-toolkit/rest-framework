@@ -78,8 +78,11 @@
 /// TRestEventProcessManager with the same processes, name and class, in the same order), the branches of
 /// the analysis tree (name and type), the readouts (configuration, decodings and geometry) and the
 /// geometry. The parameters of the processes can differ: each different processing (the configurations of
-/// the TRestEventProcessManager, without eventsToProcess, nThreads and verbose) is kept (GetProcessings,
-/// GetProcessing(runIndex)) and a warning lists the parameters that differ, with their values and runs. The
+/// the TRestEventProcessManager, without eventsToProcess, nThreads and verbose, and of the dataset processes
+/// applied to the runs, with their results and cuts, see TRestDataSetProcessManager) is kept
+/// (GetProcessings, GetProcessing(runIndex)) and a warning lists the parameters that differ, with their
+/// values and runs: e.g. datasets calibrated with different calibrations, merged, keep the calibration of
+/// each run (the objects of the dataset processes, spectra and fits, are those of the first input). The
 /// geometries are compared by their hash (TRestTools:: GetGeometryHash: volumes, with shape, material and
 /// capacity, and the name and position of their daughters), written with them (TRestTools::WriteGeometry, by
 /// restG4 and the readouts): they are not read, except in files written before the hash. The other metadata
@@ -873,6 +876,35 @@ std::vector<YAML::Node> TRestDataSet::ReadProcessings(TFile* file) {
     }
     for (const auto& processing : sequence) processings.push_back(processing);
     return processings;
+}
+
+void TRestDataSet::AddToProcessings(const YAML::Node& entries) {
+    if (fProcessings.empty()) {
+        fProcessings.push_back(YAML::Node(YAML::NodeType::Map));
+        for (auto& run : fRuns) run.processing = 0;
+    }
+    for (auto& processing : fProcessings) {
+        if (!processing.IsMap()) processing = YAML::Node(YAML::NodeType::Map);
+        for (const auto& entry : entries) {
+            processing[entry.first.as<std::string>()] = TRestYAMLUtils::Detach(entry.second);
+        }
+    }
+}
+
+void TRestDataSet::UpdateProcessings(TFile* file, const std::string& instance, const YAML::Node& config) {
+    auto processings = ReadProcessings(file);
+    bool changed = false;
+    for (auto& processing : processings) {
+        if (!processing.IsMap() || !processing[instance]) continue;
+        processing[instance] = TRestYAMLUtils::Detach(config);
+        changed = true;
+    }
+    if (!changed) return;
+    YAML::Node sequence(YAML::NodeType::Sequence);
+    for (const auto& processing : processings) sequence.push_back(processing);
+    file->cd();
+    TObjString text(YAML::Dump(sequence).c_str());
+    text.Write(kProcessingsKey.c_str(), TObject::kOverwrite);
 }
 
 YAML::Node TRestDataSet::GetProcessing(size_t runIndex) const {

@@ -24,6 +24,10 @@ requests.
 - restG4 no longer creates a `G4Region` for each sensitive volume in every thread (without production cuts of
   its own, they used the default ones; several threads wrote the region of the shared logical volume).
   Same results.
+- The dataset processes applied to a run (the `TRestDataSetProcessManager`, each process with its results and
+  the `TRestCut` used) are stored in its processing (`RESTDataSetProcessing`, `TRestDataSet::GetProcessing`),
+  also by `TRestDataSetProcess::UpdateFile`: a dataset merging datasets calibrated differently keeps the
+  calibration of each run (before, only the metadata of the first input).
 
 ## 3.3.0 (2026-12-19)
 
