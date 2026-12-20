@@ -31,7 +31,9 @@ class Geant4PrimaryGenerator : public TRestGeant4PrimaryGenerator {
             G4RunManager::GetRunManager()->GetUserDetectorConstruction());
         G4ThreeVector position;
         if (GetInfo().IsGdmlSurface()) {
-            // TODO: G4VSolid::GetPointOnSurface is not uniform for every solid
+            // Uniform for the CSG solids and the Boolean ones (G4BooleanSolid chooses a constituent by its
+            // area and keeps the points on the surface of the result); G4MultiUnion chooses its constituents
+            // with the same probability, uniform only if they have the same area
             position = detector->GetGeneratorSolid()->GetPointOnSurface();
         } else {
             auto& random = GetRandom();
