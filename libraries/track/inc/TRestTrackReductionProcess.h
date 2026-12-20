@@ -31,10 +31,10 @@ class TRestTrackReductionProcess : public TRestEventProcess {
 
    public:
     /// First merging distance
-    TRestWithUnits fStartingDistance = 0.5;
+    TRestWithUnits<REST_Units::Length> fStartingDistance = 0.5;
 
     /// The merging distance grows (distanceStepFactor) at least up to this distance
-    TRestWithUnits fMinimumDistance = 3;
+    TRestWithUnits<REST_Units::Length> fMinimumDistance = 3;
 
     /// Factor applied to the merging distance at each step (> 1)
     double fDistanceStepFactor = 1.5;

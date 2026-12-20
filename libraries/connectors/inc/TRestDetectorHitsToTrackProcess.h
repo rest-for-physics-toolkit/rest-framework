@@ -22,14 +22,14 @@ class TRestDetectorHitsToTrackProcess : public TRestEventProcess {
 
    public:
     /// Distance at which two hits are considered to belong to the same track
-    TRestWithUnits fClusterDistance = 3;
+    TRestWithUnits<REST_Units::Length> fClusterDistance = 3;
 
     /// If > 0, each isolated hit (track of one hit) with less energy joins the track of a hit closer than
     /// attachDistance in each coordinate (time walk: small pulses delayed). 0: disabled
     double fAttachEnergy = 0;
 
     /// Maximum distance in X, Y and Z of an isolated low energy hit to the hit of the track it is attached to
-    std::array<TRestWithUnits, 3> fAttachDistance = {3.0, 3.0, 10.0};
+    std::array<TRestWithUnits<REST_Units::Length>, 3> fAttachDistance = {3.0, 3.0, 10.0};
 
     /// \brief Default constructor, with the default parameters.
     TRestDetectorHitsToTrackProcess();

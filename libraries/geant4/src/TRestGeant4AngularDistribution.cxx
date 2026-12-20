@@ -43,7 +43,7 @@ static const bool TRestGeant4AngularDistribution_FieldsRegistered = []() {
 namespace {
 
 /// An angle range within [0, pi] with min < max
-void CheckAngleRange(const pair<TRestWithUnits, TRestWithUnits>& range, const string& className) {
+void CheckAngleRange(const TRestPairWithUnits<REST_Units::Angle>& range, const string& className) {
     if (range.first < 0 || range.first >= range.second || range.second > TMath::Pi() + 1e-9) {
         throw runtime_error(className + ": 'range' must be [min, max] within [0, 180 deg] with min < max");
     }
@@ -179,6 +179,14 @@ unique_ptr<TRestGeant4AngularDistribution> TRestGeant4AngularDistributionTH1D::C
     auto copy = make_unique<TRestGeant4AngularDistributionTH1D>(*this);
     copy->fHistogram.reset();
     return copy;
+}
+
+void TRestGeant4AngularDistributionTH1D::MakeFileNameAbsolute() {
+    if (!fFilename.empty() && !TRestTools::IsURL(fFilename)) fFilename = TRestTools::GetFullPath(fFilename);
+}
+
+void TRestGeant4AngularDistributionJoint::MakeFileNameAbsolute() {
+    if (!fFilename.empty() && !TRestTools::IsURL(fFilename)) fFilename = TRestTools::GetFullPath(fFilename);
 }
 
 void TRestGeant4AngularDistributionTH1D::LoadDistribution() {

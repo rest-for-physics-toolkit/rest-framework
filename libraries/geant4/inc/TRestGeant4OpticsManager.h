@@ -33,7 +33,7 @@ class TRestGeant4OpticsFibre : public TRestMetadata {
     /// `volume`: physical volume of the fibre in the GDML
     std::string fVolume = "";
     /// `maxDistance`: largest distance (mm) of the emission points from the axis of the fibre
-    TRestWithUnits fMaxDistance = 0;
+    TRestWithUnits<REST_Units::Length> fMaxDistance = 0;
     /// `nodes`: number of emission distances
     int fNodes = 30;
     /// `photons`: photons emitted at each node

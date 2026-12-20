@@ -36,7 +36,7 @@ class TRestRawToDetectorSignalProcess : public TRestEventProcess {
 
    public:
     /// Sampling time used to transform the bin number into time
-    TRestWithUnits fSampling = 0.02;
+    TRestWithUnits<REST_Units::Time> fSampling = 0.02;
 
     /// Time of the first bin of the raw signal
     double fTriggerStarts = 0;

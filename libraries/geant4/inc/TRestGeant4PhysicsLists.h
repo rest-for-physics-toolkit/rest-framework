@@ -93,13 +93,15 @@ class TRestGeant4PhysicsLists : public TRestMetadata {
     static const std::set<std::string> fValidPhysicsLists;
     std::vector<TRestPhysicsListItem> fPhysicsLists;  ///< `physicsList`: the physics lists and options
 
-    TRestWithUnits fCutForElectron = 1.0;                ///< `cutForElectron` (mm)
-    TRestWithUnits fCutForGamma = 0.01;                  ///< `cutForGamma` (mm)
-    TRestWithUnits fCutForPositron = 1.0;                ///< `cutForPositron` (mm)
-    TRestWithUnits fCutForMuon = 1.0;                    ///< `cutForMuon` (mm)
-    TRestWithUnits fCutForNeutron = 1.0;                 ///< `cutForNeutron` (mm)
-    TRestWithUnits fMinEnergyRangeProductionCuts = 1.0;  ///< `minEnergyRangeProductionCuts` (keV)
-    TRestWithUnits fMaxEnergyRangeProductionCuts = 1e6;  ///< `maxEnergyRangeProductionCuts` (keV)
+    TRestWithUnits<REST_Units::Length> fCutForElectron = 1.0;  ///< `cutForElectron` (mm)
+    TRestWithUnits<REST_Units::Length> fCutForGamma = 0.01;    ///< `cutForGamma` (mm)
+    TRestWithUnits<REST_Units::Length> fCutForPositron = 1.0;  ///< `cutForPositron` (mm)
+    TRestWithUnits<REST_Units::Length> fCutForMuon = 1.0;      ///< `cutForMuon` (mm)
+    TRestWithUnits<REST_Units::Length> fCutForNeutron = 1.0;   ///< `cutForNeutron` (mm)
+    /// `minEnergyRangeProductionCuts` (keV)
+    TRestWithUnits<REST_Units::Energy> fMinEnergyRangeProductionCuts = 1.0;
+    /// `maxEnergyRangeProductionCuts` (keV)
+    TRestWithUnits<REST_Units::Energy> fMaxEnergyRangeProductionCuts = 1e6;
 
    public:
     inline double GetCutForGamma() const { return fCutForGamma.value; }        ///< `cutForGamma` (mm)

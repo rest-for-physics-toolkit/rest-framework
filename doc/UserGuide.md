@@ -150,6 +150,9 @@ Units of each quantity: `meV eV keV MeV GeV TeV J kJ`, `ns us ms s hr day yr`, `
 `mg g kg ton`, `mV V kV`, `mT T G`, `bar mbar atm Pa kPa MPa torr`, `rad deg degree arcmin arcsec`,
 `Hz kHz MHz GHz` (activities `uBq mBq Bq kBq MBq`, the same), and expressions of them (`kV/cm`, `mm/us`).
 A number without units is taken in REST units. The list is in [TRestSystemOfUnits.h](../source/tools/inc/TRestSystemOfUnits.h).
+The units must be of the quantity of the field: `driftField: 1 kV` (a voltage for a field) or
+`driftVelocity: 2 mm` is an error that names the field and its REST units (`'driftField': '1 kV' is not in
+units of V/mm`). A frequency is the inverse of a time (`kHz*ms` has no dimension).
 
 ### 2.3 Parameters (`parameters`, `${PARAM:name}`, `--set`)
 

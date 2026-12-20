@@ -43,7 +43,7 @@ class TRestGeant4PrimaryGeneratorInfo : public TRestMetadata {
     /// TF3 formula of x, y, z (mm) in [0, 1], the probability to accept a volume or surface position
     std::string fSpatialDensityFunction;
     /// `activity`: primaries generated per time (REST units: per us; e.g. 10 mBq), 0 if not given
-    TRestWithUnits fActivity = 0.0;
+    TRestWithUnits<REST_Units::Frequency> fActivity = 0.0;
 
     /// `source`: one or a list of TRestGeant4ParticleSource (none for the cry generator)
     std::vector<TRestGeant4ParticleSource> fSources;  //!

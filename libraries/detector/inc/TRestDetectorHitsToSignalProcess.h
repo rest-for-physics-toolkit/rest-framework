@@ -42,7 +42,7 @@ class TRestDetectorHitsToSignalProcess : public TRestEventProcess {
     /// single readout.
     std::string fReadoutName = "";
     /// Time bin of the signals: the times are rounded down to multiples of it (0: exact times)
-    TRestWithUnits fSampling = 0;  // us
+    TRestWithUnits<REST_Units::Time> fSampling = 0;  // us
     /// DAQ channels that collect no charge (e.g. a strip disconnected from the detector, floating)
     std::vector<int> fDeadChannels;
     /// Fraction of the charge of a hit on a dead channel collected by the live channels around it (the rest

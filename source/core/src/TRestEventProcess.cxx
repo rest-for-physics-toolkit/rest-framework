@@ -23,6 +23,12 @@
 /// A derived process implements GetInputEvent / GetOutputEvent (event class names; "None" as input for a
 /// generator creating the events, empty for processes of any event type taking the event of the
 /// previous one), InitProcess (registering its observables with RegisterObservable) and ProcessEvent.
+///
+/// ProcessEvent copies the event info of the input to the output (SetEventInfo, or CopyFrom for the whole
+/// event) and does not change it: only a generator sets the ID, time, `ok` flag and tag. The AnalysisTree
+/// stores the info of one event of the entry (cloned from the input AnalysisTree, or bound to the first
+/// event stored, TRestRun::RegisterEvent), which is that of every event only under this rule (checked by
+/// the pipeline tests).
 
 #include "TRestEventProcess.h"
 

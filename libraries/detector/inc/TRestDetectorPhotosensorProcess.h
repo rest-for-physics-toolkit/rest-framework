@@ -46,7 +46,7 @@ class TRestDetectorPhotosensorProcess : public TRestEventProcess {
 
     /// `timeJitter`: standard deviation of the Gaussian time jitter of the photosensor (transit time spread,
     /// 0: none)
-    TRestWithUnits fTimeJitter = 0;  // us
+    TRestWithUnits<REST_Units::Time> fTimeJitter = 0;  // us
 
     /// `gainSpread`: relative spread (sigma / mean) of the charge of an avalanche, the gain fluctuation of
     /// the photosensor (0: charge 1)
@@ -54,11 +54,11 @@ class TRestDetectorPhotosensorProcess : public TRestEventProcess {
 
     /// `darkCountRate`: rate of dark counts of each channel (e.g. 100 kHz for a SiPM, 1 kHz for a PMT; 0:
     /// none)
-    TRestWithUnits fDarkCountRate = 0;  // MHz
+    TRestWithUnits<REST_Units::Frequency> fDarkCountRate = 0;  // MHz
 
     /// `darkCountWindow`: time range of the dark counts, e.g. [-2 us, 18 us] (the times of the photoelectrons
     /// are relative to the first energy deposit of the event)
-    std::pair<TRestWithUnits, TRestWithUnits> fDarkCountWindow = {0, 0};  // us
+    TRestPairWithUnits<REST_Units::Time> fDarkCountWindow = {0, 0};  // us
 
     /// `crosstalkProbability`: probability that an avalanche triggers another one in a neighbouring cell at
     /// the same time (SiPM optical crosstalk; 0 for a PMT)
@@ -69,17 +69,17 @@ class TRestDetectorPhotosensorProcess : public TRestEventProcess {
 
     /// `afterpulseDelay`: mean delay of the afterpulses (exponential, e.g. tens of ns for a SiPM), or the
     /// position of the peak with afterpulseSpread (e.g. a few us for the ions of a PMT)
-    TRestWithUnits fAfterpulseDelay = 0;  // us
+    TRestWithUnits<REST_Units::Time> fAfterpulseDelay = 0;  // us
 
     /// `afterpulseSpread`: standard deviation of a Gaussian delay of the afterpulses (0: exponential)
-    TRestWithUnits fAfterpulseSpread = 0;  // us
+    TRestWithUnits<REST_Units::Time> fAfterpulseSpread = 0;  // us
 
     /// `cells`: number of cells (microcells) of the SiPM of a channel (0: no saturation, e.g. a PMT)
     int fCells = 0;
 
     /// `cellRecoveryTime`: time after an avalanche during which its cell gives no other (0: a cell fires
     /// once per event)
-    TRestWithUnits fCellRecoveryTime = 0;  // us
+    TRestWithUnits<REST_Units::Time> fCellRecoveryTime = 0;  // us
 
     /// \brief Default constructor (no configuration).
     TRestDetectorPhotosensorProcess();

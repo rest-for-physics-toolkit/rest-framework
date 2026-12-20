@@ -27,7 +27,8 @@ links it. Its contents are free functions grouped in namespaces, plus the loggin
   its processing (ReadMetadataHistory).
 - `REST_Units` and `TRestWithUnits` (TRestSystemOfUnits.h): the system of units (keV, us, mm, kg, V, T, bar,
   rad, MHz), parsing of values with units ("300 V", "1 kV/cm") and formatting with SI prefixes. A configuration
-  field declared as `TRestWithUnits` accepts units in the YAML.
+  field declared as `TRestWithUnits<quantity>` (e.g. `TRestWithUnits<REST_Units::Energy>`) accepts units of
+  that quantity in the YAML.
 - `REST_Particles` (TRestParticles.h): particle names (those of Geant4, fixed: e-, alpha, Ar40...) and IDs
   (PDG encodings, as stored in the events), nuclei (Z, A) and the matching of a particle to a name of a
   configuration (`ion`: any nucleus). Used by TRestGeant4PhysicsInfo for the particles not in a simulation

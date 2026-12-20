@@ -33,6 +33,24 @@ requests.
   metadata of its part (events, computing time, entries, exposure), so they add up to the simulation.
   `restSubmit g4` moves and processes the subruns of each job. `TRestTools::ParseSizeToBytes` (was
   `TRestRawDAQMetadata::ParseSizeToBytes`).
+- TRestDetectorSignalRecoveryProcess: a live channel between two groups of dead channels keeps a third of its
+  charge and gives a third to each group (a neighbour of n groups: 1 / (n + 1) each); it gave a half to each
+  and was emptied. Same results with one group per neighbour.
+- `TRestMetadata::IsFieldGiven(key)`: whether a registered field was given in the configuration (throws if the
+  key is not a field), used by TRestDetectorMedium for `components` and `pressure`. The histogram files of the
+  restG4 energy and angular distributions are made absolute by the distributions and stored through their
+  fields. No configuration node is read or written by hand outside the field registry (TRestDataSet aside).
+- A value with units of another quantity than that of its field is an error (`driftField: 1 kV`,
+  `driftVelocity: 2 mm`); they were converted with the factor of the unit given. `TRestWithUnits` takes the
+  quantity of the member as template argument (`TRestWithUnits<REST_Units::Energy>`,
+  `TRestWithUnits<REST_Units::Voltage / REST_Units::Length>`, `TRestPairWithUnits<REST_Units::Time>` for a
+  pair; `REST_Units::Quantity`), checked when the YAML is read; `REST_Units::ParseUnits` gives the dimension
+  of a units expression and `REST_Units::CheckDimension` checks a value. Every configuration of the
+  examples, tests and projects already used the right quantities.
+- The pipeline tests check that the event info of the AnalysisTree (eventID, subEventID, time, ok) is that of
+  every event tree of the output. It is taken from one event of the entry (the input AnalysisTree or the
+  first event stored), the same as the last one because a process copies the info of its input and only a
+  generator sets it (documented in TRestEventProcess and the migration guide).
 
 ## 3.3.0 (2026-12-19)
 

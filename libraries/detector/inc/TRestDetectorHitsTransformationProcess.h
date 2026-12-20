@@ -24,19 +24,19 @@ class TRestDetectorHitsTransformationProcess : public TRestEventProcess {
     double fEnergyFactor = 1;
 
     /// Point of the mirror plane
-    std::array<TRestWithUnits, 3> fMirrorPosition = {0.0, 0.0, 0.0};
+    std::array<TRestWithUnits<REST_Units::Length>, 3> fMirrorPosition = {0.0, 0.0, 0.0};
     /// Normal of the mirror plane; (0, 0, 0): no mirror
     std::array<double, 3> fMirrorNormal = {0.0, 0.0, 0.0};
 
     /// Point of the rotation axis
-    std::array<TRestWithUnits, 3> fRotationCenter = {0.0, 0.0, 0.0};
+    std::array<TRestWithUnits<REST_Units::Length>, 3> fRotationCenter = {0.0, 0.0, 0.0};
     /// Direction of the rotation axis
     std::array<double, 3> fRotationAxis = {0.0, 0.0, 1.0};
     /// Rotation angle (right hand around rotationAxis); 0: no rotation
-    TRestWithUnits fRotationAngle = 0;
+    TRestWithUnits<REST_Units::Angle> fRotationAngle = 0;
 
     /// Translation vector
-    std::array<TRestWithUnits, 3> fTranslation = {0.0, 0.0, 0.0};
+    std::array<TRestWithUnits<REST_Units::Length>, 3> fTranslation = {0.0, 0.0, 0.0};
 
     /// \brief Default constructor (no configuration).
     TRestDetectorHitsTransformationProcess();

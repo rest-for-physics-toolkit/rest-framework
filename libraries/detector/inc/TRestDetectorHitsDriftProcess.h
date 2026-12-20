@@ -63,12 +63,12 @@ class TRestDetectorHitsDriftProcess : public TRestEventProcess {
     /// Constant gaussian spread (mm, sigma) of each diffused electron along the readout plane, added to the
     /// transversal diffusion (sigma^2 = transSpread^2 + transDiff^2 * distance): a width that does not
     /// depend on the drift distance (e.g. spread of the avalanche). 0: none
-    TRestWithUnits fTransSpread = 0;
+    TRestWithUnits<REST_Units::Length> fTransSpread = 0;
 
     /// Constant gaussian spread (mm, sigma) of each diffused electron along the drift, in its arrival time
     /// (spread / drift velocity), added to the longitudinal diffusion: e.g. the spread of the times of the
     /// electronics, independent of the drift distance. 0: none
-    TRestWithUnits fLongSpread = 0;
+    TRestWithUnits<REST_Units::Length> fLongSpread = 0;
 
     /// Transport: given, the value used instead of the one of the medium; negative (default), the one of the
     /// medium at its drift field. Written with the value used (without responseFile, which replaces them).
@@ -79,7 +79,7 @@ class TRestDetectorHitsDriftProcess : public TRestEventProcess {
     /// Attachment (1/cm); negative: the one of the medium
     double fAttachment = -1;
     /// Drift velocity (mm/us), arrival time of each electron; negative: the one of the medium
-    TRestWithUnits fDriftVelocity = -1;
+    TRestWithUnits<REST_Units::Velocity> fDriftVelocity = -1;
 
     /// \brief Default constructor (no configuration).
     TRestDetectorHitsDriftProcess();

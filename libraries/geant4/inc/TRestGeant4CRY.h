@@ -33,12 +33,12 @@ class TRestGeant4CRY : public TRestMetadata {
     /// Geomagnetic latitude in degrees, -90 to 90
     double fLatitude = 90.0;
     /// Altitude: 0, 2100 m or 11300 m (the CRY data tables)
-    TRestWithUnits fAltitude = 0.0;
+    TRestWithUnits<REST_Units::Length> fAltitude = 0.0;
     /// Side of the horizontal square where the particles start (needed)
-    TRestWithUnits fSubBoxLength = 0.0;
+    TRestWithUnits<REST_Units::Length> fSubBoxLength = 0.0;
 
     /// The simulation stops when CRY has simulated this time (us; 0: no limit, only nEvents)
-    TRestWithUnits fMaxExposureTime = 0.0;
+    TRestWithUnits<REST_Units::Time> fMaxExposureTime = 0.0;
 
     TRestGeant4CRY() = default;
     /// \brief Configured from a YAML node.

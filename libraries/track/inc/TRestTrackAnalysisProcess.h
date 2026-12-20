@@ -104,7 +104,7 @@ class TRestTrackAnalysisProcess : public TRestEventProcess {
 
     /// Gaussian fits along X, Y and Z: 0, strips (of width the smallest distance between positions); > 0,
     /// a continuous coordinate with this resolution of each position, as the drift (0.1 mm by default)
-    std::array<TRestWithUnits, 3> fGaussResolution = {0.0, 0.0, 0.1};
+    std::array<TRestWithUnits<REST_Units::Length>, 3> fGaussResolution = {0.0, 0.0, 0.1};
 
     /// Percentage of the hits at each end of a track used for TwistLow and TwistHigh
     double fTwistTailPercentage = 20;

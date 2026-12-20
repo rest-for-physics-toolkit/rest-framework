@@ -9,8 +9,14 @@
 /// dead channel s_i = (s_{i-1} + s_{i+1}) / 2, with two s_i = (2 s_{i-1} + s_{i+2}) / 6 and
 /// s_{i+1} = (s_{i-1} + 2 s_{i+2}) / 6, as legacy. A neighbour without signal in the event has no charge;
 /// a group is not recovered if neither neighbour has a signal or a neighbour is not in the readout (the
-/// edge of a plane). A neighbour shared by two groups gives half of its charge to each one. The signals
-/// already present in the dead channels are replaced.
+/// edge of a plane). A neighbour shared by n groups recovered in the event (a live channel between two
+/// groups of dead channels) keeps 1 / (n + 1) of its charge and gives 1 / (n + 1) to each group, in place
+/// of the half: with n = 2 a third each, and the live channel is not emptied. The signals already present
+/// in the dead channels are replaced.
+///
+/// The sharing is a convention that preserves the charge measured. The charge that a dead strip really
+/// sends to its neighbours depends on its state (floating, or shorted to the mesh) and would come from a
+/// simulation of the electric field around it.
 ///
 /// Parameters:
 /// - `deadChannels`: DAQ IDs of the dead channels (as in TRestDetectorHitsToSignalProcess; legacy
@@ -149,8 +155,21 @@ bool TRestDetectorSignalRecoveryProcess::ProcessEvent(const TRestEvent& input, T
                                         : std::vector<std::pair<double, double>>{};
     };
 
-    // Number of groups each neighbour gives half of its charge to
+    // Number of groups recovered in the event that each neighbour (with signal) gives charge to
     std::map<int, int> uses;
+    auto hasCharge = [inEvent](int id) {
+        return inEvent->HasSignalID(id) && inEvent->GetSignalByID(id).GetNPoints() > 0;
+    };
+    for (const auto& group : fGroups) {
+        if (hasCharge(group.left)) uses[group.left]++;
+        if (hasCharge(group.right)) uses[group.right]++;
+    }
+    // Fraction of its charge a neighbour gives to each group, and keeps
+    auto share = [&uses](int id) {
+        const auto it = uses.find(id);
+        return it == uses.end() ? 0. : 1. / (it->second + 1);
+    };
+
     for (const auto& group : fGroups) {
         const auto left = points(group.left);
         const auto right = points(group.right);
@@ -159,8 +178,8 @@ bool TRestDetectorSignalRecoveryProcess::ProcessEvent(const TRestEvent& input, T
         const int k = static_cast<int>(group.dead.size());
         const double sum = k * (k + 1) / 2.;
         for (int j = 1; j <= k; j++) {
-            const double leftWeight = 0.5 * (k + 1 - j) / sum;
-            const double rightWeight = 0.5 * j / sum;
+            const double leftWeight = share(group.left) * (k + 1 - j) / sum;
+            const double rightWeight = share(group.right) * j / sum;
             std::map<double, double> recovered;
             for (const auto& [time, charge] : left) recovered[time] += leftWeight * charge;
             for (const auto& [time, charge] : right) recovered[time] += rightWeight * charge;
@@ -170,15 +189,12 @@ bool TRestDetectorSignalRecoveryProcess::ProcessEvent(const TRestEvent& input, T
             outEvent->AddSignal(id,
                                 std::vector<std::pair<double, double>>(recovered.begin(), recovered.end()));
         }
-        if (!left.empty()) uses[group.left]++;
-        if (!right.empty()) uses[group.right]++;
-
         RESTDebug << "Event " << inEvent->GetID() << ": channels " << group.dead.front() << " to "
                   << group.dead.back() << " recovered" << RESTendl;
     }
 
     // The neighbours keep the charge not given to the dead channels
-    for (const auto& [id, n] : uses) outEvent->GetSignalByID(id).MultiplySignalBy(1 - 0.5 * n);
+    for (const auto& [id, n] : uses) outEvent->GetSignalByID(id).MultiplySignalBy(share(id));
 
     return true;
 }

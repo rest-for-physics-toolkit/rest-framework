@@ -125,7 +125,7 @@ class TRestDetectorLightCollectionProcess : public TRestEventProcess {
     std::string fWLSMediumName = "";
 
     /// `maxDistance` (localCapture): channels farther than this collect no light
-    TRestWithUnits fMaxDistance = 0;
+    TRestWithUnits<REST_Units::Length> fMaxDistance = 0;
 
     /// `collectionEfficiency` (attenuation): probability that a photon reaches the readout of its channel
     /// apart from the attenuation in the medium: the losses at the walls of the scintillator (reflections,

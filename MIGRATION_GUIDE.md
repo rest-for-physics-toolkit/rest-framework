@@ -143,7 +143,8 @@ configuration (and geometry), not the parameters.
 - **Units**: the REST units are those of legacy (keV, us, mm, V, T, bar, rad...), but the unit is written in
   the value (`subEventTimeDelay: 100 us`, `driftField: 1 kV/cm`) instead of a `units="us"` attribute. In a
   list each element has its own unit (`energyRangeStored: [0, 20 MeV]`); a number without unit is in REST
-  units. An unknown unit or a non-number in a value with units is an error (legacy gave 0 or factor 1).
+  units. An unknown unit, a non-number in a value with units or a unit of another quantity than that of the
+  field (`driftField: 1 kV`) is an error (legacy gave 0 or factor 1, or converted any unit).
 - **Booleans** are YAML booleans (`true`/`false`).
 - **Text options** with a fixed set of values (`baselineOption`, `method`, `triggerMode`, `state`,
   `projections`, `peakModel`...) are case insensitive and normalised to their documented spelling, also in
@@ -371,7 +372,8 @@ Examples: `libraries/detector/examples/DataSetCalibration.yaml`, `examples/DataS
     the time, with the plane and sense of the readout and the drift velocity of the medium (or
     `driftVelocity`);
   - `TRestDetectorSignalRecoveryProcess` takes the neighbours from the readout
-    (`GetAdjacentChannels`), recovers any number of consecutive dead channels and preserves the energy;
+    (`GetAdjacentChannels`), recovers any number of consecutive dead channels and preserves the energy
+    (a live channel between two dead groups keeps a third of its charge; legacy emptied it);
     legacy `channelIds` is `deadChannels` (as in `TRestDetectorHitsToSignalProcess`), a channel not in the
     readout is an error;
   - seeded processes (`seed`) re-seed at each event from (seed, eventID, subEventID): the result does not
@@ -772,13 +774,20 @@ Rules:
   map of the list), `RegisterNestedField` (a metadata member configured from its subsection),
   `RegisterFactoryField` (a polymorphic metadata created by a factory from its `type`, held in a
   `std::unique_ptr`), `RegisterChildMetadata` (a container creating the metadata with `class` it holds).
-  Do not read `fNode[...]` by hand.
+  Do not read `fNode[...]` by hand: to tell a value given from the default use `IsFieldGiven("key")` in
+  `LoadConfig` before `UpdateYAMLFromParams` (it throws if the key is not a registered field), and to
+  change what is stored change the member and call `UpdateYAMLFromParams` again.
 - **Unknown keys throw** (`MetadataClassRegistry::Create`, `CheckConfig`), listing the valid ones; only
   `class`, `name` and `verbose` are accepted besides the registered fields of the class and its bases. A
   class reading a section shared with another object declares the other keys in `GetSharedNodeKeys`.
   Metadata read from a file written by REST are not checked.
-- **Units**: a member with units is a `TRestWithUnits` (a double in REST units, read from `"5.9 keV"`);
-  inside pairs and vectors too (`std::pair<TRestWithUnits, TRestWithUnits>`).
+- **Units**: a member with units is a `TRestWithUnits` of its quantity (a double in REST units, read from
+  `"5.9 keV"`), e.g. `TRestWithUnits<REST_Units::Energy>`; inside arrays and vectors too, and
+  `TRestPairWithUnits<REST_Units::Time>` for a pair. The quantity is a base one (`Energy`, `Time`, `Length`,
+  `Voltage`, `Pressure`, `Angle`, `Frequency`...) or a combination with `*` and `/`, e.g.
+  `TRestWithUnits<REST_Units::Voltage / REST_Units::Length>` (`ElectricField`, `Velocity` and
+  `Dimensionless` are defined). It is registered as any field; a value with units of another quantity is
+  an error when it is read.
 - **Options**: normalise text options between `UpdateParamsFromYAML` and `UpdateYAMLFromParams` with
   `fOption = TRestTools::NormalizeOption("key", fOption, kOptions)` and compare with the canonical
   spelling.
@@ -818,9 +827,9 @@ class TRestDetectorHitsSmearingProcess : public TRestEventProcess {
 ```cpp
 // restv2
 class TRestDetectorHitsSmearingProcess : public TRestEventProcess {
-    TRandom3 fRandom;                                  //!
+    TRandom3 fRandom;  //!
    public:
-    TRestWithUnits fEnergyReference = 5.9;             // registered as "energyReference"
+    TRestWithUnits<REST_Units::Energy> fEnergyReference = 5.9;  // registered as "energyReference"
     double fResolutionReference = 15;
     unsigned long fSeed = 0;
 
@@ -869,7 +878,9 @@ Rules:
   process (processes of any type, e.g. `TRestSelectionProcess`).
 - **Output event**: owned by the manager, distinct from the input even for the same type. Clear it
   (`Initialize`), copy the event info (`SetEventInfo`) and fill it; a process that keeps the event copies
-  it with `output.CopyFrom(&input)`. Return `false` to reject the event.
+  it with `output.CopyFrom(&input)`. Return `false` to reject the event. Only a generator sets the event
+  info (ID, time, `ok`, tag): the AnalysisTree stores the info of the input or of the first stored event,
+  the same as the last one only because the processes do not change it.
 - **Observables**: `RegisterObservable("Name", fMember)` in `InitProcess` binds a member (any type:
   numbers, bools, strings, vectors) to the branch `processName_Name`; set the member in each
   `ProcessEvent` (reset it for every event). Register only the observables that the configuration enables

@@ -33,7 +33,7 @@ class TRestTrackLinearizationProcess : public TRestEventProcess {
 
     /// If > 0, distance between nodes: the number of nodes is length / nodeDistance + 1, between 2 and
     /// maxNodes. 0: always maxNodes
-    TRestWithUnits fNodeDistance = 0;
+    TRestWithUnits<REST_Units::Length> fNodeDistance = 0;
 
     /// k-means iterations moving the nodes to their hits (1 as legacy)
     int fMaxIterations = 1;

@@ -109,28 +109,28 @@ XYZVector XStripPixel(int n, int nPix) { return {XStripPosition(n), YStripPositi
 XYZVector YStripPixel(int n, int nPix) { return {XStripPosition(nPix) + kPitch / 2, YStripPosition(n), 0}; }
 
 /// Decoding file of the readout in the work directory, one per test (ctest runs them in parallel)
-std::string WriteDecoding() {
+std::string WriteDecoding(int nChannels = kNChannels) {
     const auto* test = ::testing::UnitTest::GetInstance()->current_test_info();
     const std::string path =
         std::string(TESTS_WORK_DIR) + "/readout_" + test->test_suite_name() + "_" + test->name() + ".dec";
     std::ofstream out(path);
     out << "# daqChannel physicalID\n";
-    for (int physicalID = 0; physicalID < 2 * kNChannels; physicalID++) {
+    for (int physicalID = 0; physicalID < 2 * nChannels; physicalID++) {
         out << DaqID(physicalID) << "\t" << physicalID << "\n";
     }
     return path;
 }
 
-YAML::Node ReadoutNode(const std::string& normal = "[0, 0, 1]") {
+YAML::Node ReadoutNode(const std::string& normal = "[0, 0, 1]", int nChannels = kNChannels) {
     return YAML::Load(
         "class: TRestMicromegasReadout\n"
         "name: mmTest\n"
         "decodingFile: \"" +
-        WriteDecoding() +
+        WriteDecoding(nChannels) +
         "\"\n"
         "readoutParameters:\n"
         "  nChannels: " +
-        std::to_string(kNChannels) +
+        std::to_string(nChannels) +
         "\n"
         "  pitch: 1 mm\n"
         "  thickness: 0.1 mm\n"
@@ -139,8 +139,9 @@ YAML::Node ReadoutNode(const std::string& normal = "[0, 0, 1]") {
         normal + "\n");
 }
 
-std::unique_ptr<TRestMicromegasReadout> BuildReadout(const std::string& normal = "[0, 0, 1]") {
-    auto readout = std::make_unique<TRestMicromegasReadout>("mmTest", ReadoutNode(normal));
+std::unique_ptr<TRestMicromegasReadout> BuildReadout(const std::string& normal = "[0, 0, 1]",
+                                                     int nChannels = kNChannels) {
+    auto readout = std::make_unique<TRestMicromegasReadout>("mmTest", ReadoutNode(normal, nChannels));
     readout->BuildGeometry();
     return readout;
 }
@@ -157,7 +158,8 @@ struct Detector {
     TRestDetectorReadout* readout = nullptr;
 };
 
-Detector MakeDetector(const std::string& charge = kChargeNoDiffusion) {
+/// A readout of nChannels strips per plane (DAQ channel = 100 + physical ID, X strips from nChannels)
+Detector MakeDetector(const std::string& charge = kChargeNoDiffusion, int nChannels = kNChannels) {
     const YAML::Node node = YAML::Load(
         "class: TRestManager\n"
         "readouts:\n"
@@ -173,7 +175,7 @@ Detector MakeDetector(const std::string& charge = kChargeNoDiffusion) {
     detector.readouts = dynamic_cast<TRestDetectorReadoutManager*>(
         detector.manager->GetMetadataClass("TRestDetectorReadoutManager"));
     if (!detector.readouts) throw std::runtime_error("no TRestDetectorReadoutManager in the manager");
-    auto readout = BuildReadout();
+    auto readout = BuildReadout("[0, 0, 1]", nChannels);
     detector.readout = readout.get();
     detector.readouts->fReadoutMap["mmTest"] = readout.release();  // owned by the readout manager
     return detector;
@@ -2030,6 +2032,37 @@ TEST(DetectorSignalRecoveryProcess, DeadChannelFromNeighbours) {
     TRestDetectorSignalRecoveryProcess unknown("recovery", YAML::Load("{deadChannels: [999]}"));
     unknown.SetManager(detector.manager.get());
     EXPECT_THROW(unknown.Initialize(), std::runtime_error);
+}
+
+TEST(DetectorSignalRecoveryProcess, LiveChannelBetweenTwoDeadGroups) {
+    // Y strips 1 and 3 dead in a readout of 6 strips per plane: the live strip 2 is a neighbour of both,
+    // keeps a third of its charge and gives a third to each one (not emptied); strips 0 and 4 give a half
+    auto detector = MakeDetector(kChargeNoDiffusion, 6);
+    TRestDetectorSignalRecoveryProcess process(
+        "recovery",
+        YAML::Load("{deadChannels: [" + std::to_string(YStrip(1)) + ", " + std::to_string(YStrip(3)) + "]}"));
+    process.SetManager(detector.manager.get());
+    process.Initialize();
+
+    TRestDetectorSignalEvent input, output;
+    input.AddSignal(YStrip(0), {{1, 90}});
+    input.AddSignal(YStrip(2), {{1, 60}});
+    input.AddSignal(YStrip(4), {{1, 30}});
+    ASSERT_TRUE(process.ProcessEvent(input, output));
+
+    auto charge = [&output](int id) { return output.GetSignalByID(id).GetPoint(0).second; };
+    ASSERT_TRUE(output.HasSignalID(YStrip(1)));
+    ASSERT_TRUE(output.HasSignalID(YStrip(3)));
+    EXPECT_NEAR(charge(YStrip(1)), 90 / 2. + 60 / 3., 1e-9);
+    EXPECT_NEAR(charge(YStrip(3)), 60 / 3. + 30 / 2., 1e-9);
+    EXPECT_NEAR(charge(YStrip(0)), 45, 1e-9);
+    EXPECT_NEAR(charge(YStrip(2)), 20, 1e-9);
+    EXPECT_NEAR(charge(YStrip(4)), 15, 1e-9);
+
+    double after = 0;
+    for (int s = 0; s < output.GetNumberOfSignals(); s++)
+        for (double q : output.GetSignal(s).GetCharge()) after += q;
+    EXPECT_NEAR(after, 90 + 60 + 30, 1e-9);
 }
 
 // A copied event (copy constructor and assignment) has its own storage: changing the original after the

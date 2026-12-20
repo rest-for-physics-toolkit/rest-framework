@@ -18,8 +18,10 @@ class TRestGeant4QuenchingInfo : public TRestMetadata {
     std::string fVolume = "";
     /// `model`: lindhard or birks, required
     std::string fModel = "";
-    TRestWithUnits fBirksConstant = 0;            ///< `birksConstant` (mm/keV, 0: the process one)
-    TRestWithUnits fBirksFallbackStepLength = 0;  ///< `birksFallbackStepLength` (mm, 0: the process one)
+    /// `birksConstant` (mm/keV, 0: the process one)
+    TRestWithUnits<REST_Units::Length / REST_Units::Energy> fBirksConstant = 0;
+    /// `birksFallbackStepLength` (mm, 0: the process one)
+    TRestWithUnits<REST_Units::Length> fBirksFallbackStepLength = 0;
 
     /// \brief Entry with the default values.
     TRestGeant4QuenchingInfo();
@@ -116,11 +118,11 @@ class TRestGeant4QuenchingProcess : public TRestEventProcess {
 
     std::set<std::string> fVolumes;  ///< The names of the volumes quenched (InitProcess)
 
-    /// `birksConstant`: default Birks constant of the volumes
-    TRestWithUnits fBirksConstant = 0.000126;  // mm/keV, equivalent to 0.126 mm/MeV
+    /// `birksConstant`: default Birks constant of the volumes (mm/keV, equivalent to 0.126 mm/MeV)
+    TRestWithUnits<REST_Units::Length / REST_Units::Energy> fBirksConstant = 0.000126;
     /// mm, the Birks step length of a hit is its distance to the previous hit of the track; this one if
     /// there is none in the same volume (first hit of the track)
-    TRestWithUnits fBirksFallbackStepLength = 0.5;
+    TRestWithUnits<REST_Units::Length> fBirksFallbackStepLength = 0.5;
     /// `model`: lindhard or birks for all the volumes of the geometry not given in `volume` (with the
     /// Birks parameters of the process); empty: only the volumes of `volume` are quenched
     std::string fModel = "";

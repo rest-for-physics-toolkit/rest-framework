@@ -12,21 +12,21 @@ class TRestMicromegasReadoutParameters : public TRestMetadata {
    public:
     /// Centre of the strips of the readout plane (global coordinates, applied after globalRotation); its
     /// component along the normal axis is the position of the plane
-    std::array<TRestWithUnits, 3> fPositionRelative = {0.0, 0.0, 0.0};
+    std::array<TRestWithUnits<REST_Units::Length>, 3> fPositionRelative = {0.0, 0.0, 0.0};
     /// Rotation of the plane about its normal axis, applied to the geometry (GetChannelFromPosition works
     /// with global positions). The positions of the channels (GetPositionFromChannel, strips: a single
     /// coordinate) are in the frame of the readout plane (unrotated), so the hits reconstructed from the
     /// signals are in that frame
-    TRestWithUnits fGlobalRotation = 0;
+    TRestWithUnits<REST_Units::Angle> fGlobalRotation = 0;
     /// Number of strips per axis (nChannels X strips and nChannels Y strips)
     int fNChannels = 0;
     /// Strip pitch
-    TRestWithUnits fPitch = 0;
+    TRestWithUnits<REST_Units::Length> fPitch = 0;
     /// Thickness of the pixels of the strips (only for the geometry)
-    TRestWithUnits fThickness = 0;
+    TRestWithUnits<REST_Units::Length> fThickness = 0;
     /// Thickness of the drift volume (the cathode at that distance from the plane); 0: no drift volume nor
     /// cathode
-    TRestWithUnits fGasThickness = 0;
+    TRestWithUnits<REST_Units::Length> fGasThickness = 0;
     /// Normal of the readout plane pointing to the cathode (drift volume side), along an axis: [+-1, 0, 0],
     /// [0, +-1, 0] or [0, 0, +-1]. The X and Y strips measure the two other axes, in cyclic order: normal Z:
     /// X and Y; normal X: Y and Z; normal Y: Z and X

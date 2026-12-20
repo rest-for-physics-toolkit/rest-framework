@@ -73,7 +73,7 @@ class TRestDetectorTransportTable : public TRestMetadata {
     /// `temperatures` (K) of the tables; empty: that of the medium
     std::vector<double> fTemperatures;
     /// `fieldRange`: range of the electric field (V/mm)
-    std::pair<TRestWithUnits, TRestWithUnits> fFieldRange = {1, 100};  // 10-1000 V/cm
+    TRestPairWithUnits<REST_Units::ElectricField> fFieldRange = {1, 100};  // 10-1000 V/cm
     /// `fieldNodes`: number of points of the field grid
     int fFieldNodes = 20;
     /// `logField`: logarithmic (true) or linear field grid
@@ -81,7 +81,7 @@ class TRestDetectorTransportTable : public TRestMetadata {
     /// `nCollisions`: number of collisions of Magboltz (Garfield++ GenerateGasTable), gases only
     int fCollisions = 10;
     /// `maxElectronEnergy`: Magboltz maximum electron energy, gases only
-    TRestWithUnits fMaxElectronEnergy = 0.4;  // 400 eV
+    TRestWithUnits<REST_Units::Energy> fMaxElectronEnergy = 0.4;  // 400 eV
     /// Penning transfer in the Townsend coefficient (gases)
     bool fUsePenning = false;
     /// Penning transfer probability, (0, 1]
@@ -104,7 +104,7 @@ class TRestDetectorTransportTable : public TRestMetadata {
     /// Name of the medium of the table
     std::string fMedium = "";
     /// `pressure` of the tables (configuration) and of one table
-    TRestWithUnits fPressure = 1;  // bar
+    TRestWithUnits<REST_Units::Pressure> fPressure = 1;  // bar
     /// Temperature of one table
     double fTemperature = 293.15;  // K
     /// Gas: the table can be scaled to other pressures
@@ -220,13 +220,13 @@ class TRestDetectorGainTable : public TRestMetadata {
 
     // Configuration of the tables
     /// `gap`: amplification gap (mm)
-    TRestWithUnits fGap = 0;
+    TRestWithUnits<REST_Units::Length> fGap = 0;
     /// `pressures` of the tables (bar); empty: that of the medium
-    std::vector<TRestWithUnits> fPressures;
+    std::vector<TRestWithUnits<REST_Units::Pressure>> fPressures;
     /// `temperatures` of the tables (K); empty: that of the medium
     std::vector<double> fTemperatures;
     /// Reduced field E/p (V/mm/bar): range and number of equally spaced nodes
-    std::pair<TRestWithUnits, TRestWithUnits> fReducedFieldRange = {0, 0};
+    TRestPairWithUnits<REST_Units::ElectricField / REST_Units::Pressure> fReducedFieldRange = {0, 0};
     /// `fieldNodes`: number of nodes of the reduced field grid
     int fFieldNodes = 5;
     /// Avalanches (one primary electron each) per field node

@@ -240,3 +240,11 @@ std::unique_ptr<TRestMetadata> MetadataClassRegistry::Create(const std::string& 
 }
 
 void TRestMetadata::CheckConfig() const { TRestMetadataFieldRegistry::Instance().CheckFields(this, fNode); }
+
+bool TRestMetadata::IsFieldGiven(const std::string& yamlKey) const {
+    if (!TRestMetadataFieldRegistry::Instance().GetFieldKeys(this).count(yamlKey)) {
+        throw std::logic_error(GetClassName() + "::IsFieldGiven: '" + yamlKey +
+                               "' is not a registered field");
+    }
+    return fNode && fNode.IsMap() && fNode[yamlKey];
+}

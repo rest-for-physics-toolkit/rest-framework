@@ -27,7 +27,7 @@
 class TRestDataSetCalibrationPeak : public TRestMetadata {
    public:
     /// Energy of the peak (keV by default, e.g. "5.9 keV")
-    TRestWithUnits fEnergy = 0;
+    TRestWithUnits<REST_Units::Energy> fEnergy = 0;
     /// Range of the observable where the peak is fitted; automatic if the first value is not lower than the
     /// second (default)
     std::pair<double, double> fRange = {0, 0};

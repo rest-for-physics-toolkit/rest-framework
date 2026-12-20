@@ -42,7 +42,7 @@ static const bool TRestGeant4EnergyDistribution_FieldsRegistered = []() {
 namespace {
 
 /// A range with 0 <= min < max
-void CheckRange(const pair<TRestWithUnits, TRestWithUnits>& range, const string& className) {
+void CheckRange(const TRestPairWithUnits<REST_Units::Energy>& range, const string& className) {
     if (range.first < 0 || range.first >= range.second) {
         throw runtime_error(className + ": 'range' must be [min, max] with 0 <= min < max");
     }
@@ -184,6 +184,14 @@ unique_ptr<TRestGeant4EnergyDistribution> TRestGeant4EnergyDistributionTH1D::Clo
     auto copy = make_unique<TRestGeant4EnergyDistributionTH1D>(*this);
     copy->fHistogram.reset();
     return copy;
+}
+
+void TRestGeant4EnergyDistributionTH1D::MakeFileNameAbsolute() {
+    if (!fFilename.empty() && !TRestTools::IsURL(fFilename)) fFilename = TRestTools::GetFullPath(fFilename);
+}
+
+void TRestGeant4EnergyDistributionJoint::MakeFileNameAbsolute() {
+    if (!fFilename.empty() && !TRestTools::IsURL(fFilename)) fFilename = TRestTools::GetFullPath(fFilename);
 }
 
 void TRestGeant4EnergyDistributionTH1D::LoadDistribution() {

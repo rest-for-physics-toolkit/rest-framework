@@ -37,9 +37,10 @@
 /// \author JuanAn García <juanangp@unizar.es>
 class TRestGeant4ParticleSource : public TRestMetadata {
    public:
-    std::string fParticleName;           ///< `particle`: Geant4 particle or ion name
-    TRestWithUnits fExcitedLevel = 0.0;  ///< `excitedLevel`: excitation energy of an ion (keV)
-    int fCharge = 0;                     ///< `charge`: charge of an ion (e)
+    std::string fParticleName;  ///< `particle`: Geant4 particle or ion name
+    /// `excitedLevel`: excitation energy of an ion (keV)
+    TRestWithUnits<REST_Units::Energy> fExcitedLevel = 0.0;
+    int fCharge = 0;  ///< `charge`: charge of an ion (e)
     /// Decay0 file, instead of the particle, energy and angular
     std::string fUse;
     /// `energy` and `angular` sections, of the distribution class of their `type`

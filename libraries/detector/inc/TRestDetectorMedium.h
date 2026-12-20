@@ -73,14 +73,16 @@ class TRestDetectorChargeResponse : public TRestMetadata {
     double GetDriftFieldForTables() const;
 
    public:
-    TRestWithUnits fWValue = 0;         ///< `wValue`: mean energy per ionisation electron
-    double fFanoFactor = 0;             ///< `fanoFactor`
-    TRestWithUnits fDriftField = 0;     ///< `driftField`: drift field of the detector (V/mm)
-    TRestWithUnits fDriftVelocity = 0;  ///< `driftVelocity`: fixed drift velocity (mm/us), without tables
-    double fLongitudinalDiffusion = 0;  ///< `longDiff`: fixed longitudinal diffusion (sqrt(cm))
-    double fTransversalDiffusion = 0;   ///< `transDiff`: fixed transversal diffusion (sqrt(cm))
-    double fAttachment = 0;             ///< `attachment`: fixed attachment coefficient (1/cm)
-    std::string fTransportTable = "";   ///< `transportTable`: key of the transport table to use
+    TRestWithUnits<REST_Units::Energy> fWValue = 0;  ///< `wValue`: mean energy per ionisation electron
+    double fFanoFactor = 0;                          ///< `fanoFactor`
+    /// `driftField`: drift field of the detector (V/mm)
+    TRestWithUnits<REST_Units::ElectricField> fDriftField = 0;
+    /// `driftVelocity`: fixed drift velocity (mm/us), without tables
+    TRestWithUnits<REST_Units::Velocity> fDriftVelocity = 0;
+    double fLongitudinalDiffusion = 0;       ///< `longDiff`: fixed longitudinal diffusion (sqrt(cm))
+    double fTransversalDiffusion = 0;        ///< `transDiff`: fixed transversal diffusion (sqrt(cm))
+    double fAttachment = 0;                  ///< `attachment`: fixed attachment coefficient (1/cm)
+    std::string fTransportTable = "";        ///< `transportTable`: key of the transport table to use
     std::vector<std::string> fLoadedTables;  ///< `loadedTables`: keys of the tables loaded (output)
 
     /// \brief Builds an empty charge response.
@@ -160,9 +162,9 @@ class TRestDetectorScintillationComponent : public TRestMetadata {
     /// `fraction`: fraction of the photons of the profile emitted with this component, in (0, 1]
     double fFraction = 1;
     /// `riseTime`: rise time (0: none)
-    TRestWithUnits fRiseTime = 0;  // us
+    TRestWithUnits<REST_Units::Time> fRiseTime = 0;  // us
     /// `decayTime`: decay time (0: no delay)
-    TRestWithUnits fDecayTime = 0;  // us
+    TRestWithUnits<REST_Units::Time> fDecayTime = 0;  // us
 
     /// \brief Builds a component emitting all the photons at once.
     TRestDetectorScintillationComponent();
@@ -247,9 +249,9 @@ class TRestDetectorLightResponse : public TRestMetadata {
     /// `lightYield`: scintillation photons per keV (0: not given)
     double fLightYield = 0;  // 1/keV
     /// `attenuationLength`: attenuation length of the light (0: none)
-    TRestWithUnits fAttenuationLength = 0;  // mm
+    TRestWithUnits<REST_Units::Length> fAttenuationLength = 0;  // mm
     /// `effectiveLightSpeed`: effective speed of the light to the readout (0: no delay)
-    TRestWithUnits fEffectiveLightSpeed = 0;  // mm/us
+    TRestWithUnits<REST_Units::Velocity> fEffectiveLightSpeed = 0;  // mm/us
     /// `scintillation`: time profiles of the scintillation (empty: photons emitted at once)
     std::vector<TRestDetectorScintillationProfile> fScintillation;
 
@@ -300,11 +302,11 @@ class TRestDetectorLightResponse : public TRestMetadata {
 class TRestDetectorWLSResponse : public TRestMetadata {
    public:
     /// `attenuationLength`: attenuation length along the medium (0: none)
-    TRestWithUnits fAttenuationLength = 0;  // mm
+    TRestWithUnits<REST_Units::Length> fAttenuationLength = 0;  // mm
     /// `lightSpeed`: speed of the guided light along the medium (0: no delay)
-    TRestWithUnits fLightSpeed = 0;  // mm/us
+    TRestWithUnits<REST_Units::Velocity> fLightSpeed = 0;  // mm/us
     /// `decayTime`: decay time of the re-emission (0: no delay)
-    TRestWithUnits fDecayTime = 0;  // us
+    TRestWithUnits<REST_Units::Time> fDecayTime = 0;  // us
     /// `endReflectivity`: fraction of the light reflected at an end not read (0 to 1)
     double fEndReflectivity = 0;
 
@@ -381,8 +383,8 @@ class TRestDetectorMedium : public TRestMetadata {
     std::string fState = "gas";                 ///< `state`: gas, liquid or solid
     std::map<std::string, double> fComponents;  ///< `components`: name and molar fraction (%) of each one
     std::string fMediumFile = "";               ///< `mediumFile`: path of the medium file
-    TRestWithUnits fPressure = 1;               ///< `pressure` (bar)
-    double fTemperature = 293.15;               ///< `temperature` (K)
+    TRestWithUnits<REST_Units::Pressure> fPressure = 1;  ///< `pressure` (bar)
+    double fTemperature = 293.15;                        ///< `temperature` (K)
     /// Configuration of the charge response (`charge` key)
     YAML::Node fChargeNode;
     /// Configuration of the light response (`light` key)

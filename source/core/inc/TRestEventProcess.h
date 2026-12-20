@@ -68,7 +68,8 @@ class TRestEventProcess : public TRestMetadata {
     /// (RegisterObservable). fRunInfo and fManager are set when it is called.
     virtual void InitProcess() = 0;
 
-    /// \brief Processes one event.
+    /// \brief Processes one event. The output keeps the event info of the input (SetEventInfo or
+    /// CopyFrom); only a generator (input "None") sets it.
     /// \param input Input event view.
     /// \param output Output event storage.
     /// \return `true` to keep event, `false` to discard it.

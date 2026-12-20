@@ -34,16 +34,16 @@ class TRestDetectorAmplificationResponse : public TRestMetadata {
     /// order ("" or missing: none); their dielectric nodes stop the electrons
     std::vector<std::string> fDielectricMaps = {};
     /// `fieldMapOffset`: position (mm) of the origin of the CST frame in the frame of the response
-    std::vector<TRestWithUnits> fFieldMapOffset = {0, 0, 0};
+    std::vector<TRestWithUnits<REST_Units::Length>> fFieldMapOffset = {0, 0, 0};
     /// `periodicity`: axes along which the cell repeats ("", "x", "y", "xy"...): the period is the extent of
     /// the maps along them
     std::string fPeriodicity = "xy";
     /// `mirror`: mirror periodicity instead of a simple translation
     bool fMirror = false;
     /// `start`: z (mm) of the plane where the electrons start, the boundary plane of the drift response
-    TRestWithUnits fStart = 0;
+    TRestWithUnits<REST_Units::Length> fStart = 0;
     /// `anode`: z (mm) below which an electron is collected by the anode (the electrons drift towards -z)
-    TRestWithUnits fAnode = 0;
+    TRestWithUnits<REST_Units::Length> fAnode = 0;
     /// `electrons`: primary electrons, started at random over the cell on the start plane
     int fElectrons = 1000;
     /// `seed` of the avalanches (each one seeded from it and its index); 0: random
