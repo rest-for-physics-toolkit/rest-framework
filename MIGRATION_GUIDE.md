@@ -773,7 +773,9 @@ Rules:
   map of the list), `RegisterNestedField` (a metadata member configured from its subsection),
   `RegisterFactoryField` (a polymorphic metadata created by a factory from its `type`, held in a
   `std::unique_ptr`), `RegisterChildMetadata` (a container creating the metadata with `class` it holds).
-  Do not read `fNode[...]` by hand.
+  Do not read `fNode[...]` by hand: to tell a value given from the default use `IsFieldGiven("key")` in
+  `LoadConfig` before `UpdateYAMLFromParams` (it throws if the key is not a registered field), and to
+  change what is stored change the member and call `UpdateYAMLFromParams` again.
 - **Unknown keys throw** (`MetadataClassRegistry::Create`, `CheckConfig`), listing the valid ones; only
   `class`, `name` and `verbose` are accepted besides the registered fields of the class and its bases. A
   class reading a section shared with another object declares the other keys in `GetSharedNodeKeys`.

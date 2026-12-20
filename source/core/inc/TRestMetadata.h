@@ -164,6 +164,11 @@ class TRestMetadata {
     /// creates a metadata from a configuration in another way (e.g. the TRestManager of restManager).
     void CheckConfig() const;
 
+    /// \brief Whether a registered field was given in the configuration node (fNode), to tell a value given
+    /// from the default. Throws std::logic_error if the key is not a registered field of this instance (a
+    /// renamed field is not missed). After UpdateYAMLFromParams the node holds every field.
+    bool IsFieldGiven(const std::string& yamlKey) const;
+
     /// \brief Keys of the configuration node read by other objects sharing it (e.g. the spatial generator
     /// reads the generator section of TRestGeant4PrimaryGeneratorInfo), valid for CheckConfig
     virtual std::set<std::string> GetSharedNodeKeys() const { return {}; }

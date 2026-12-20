@@ -87,7 +87,7 @@ void TRestDetectorMedium::LoadConfig() {
             if (metadata["components"]) {
                 const auto components = metadata["components"].as<std::map<std::string, double>>();
                 const std::string state = TRestYAMLUtils::GetParam<std::string>(metadata, "state", fState);
-                if (fNode["components"] && (components != fComponents || state != fState)) {
+                if (IsFieldGiven("components") && (components != fComponents || state != fState)) {
                     throw std::runtime_error(prefix + "state or components different from those of " + path);
                 }
                 fComponents = components;
@@ -101,7 +101,7 @@ void TRestDetectorMedium::LoadConfig() {
     }
     // The pressure only applies to gases. UpdateYAMLFromParams writes the default one (1 bar) also for the
     // other states, so it is accepted (re-building the medium from its own node or from a file)
-    if (!IsGas() && fNode["pressure"] && std::abs(fPressure - 1.) > 1e-9) {
+    if (!IsGas() && IsFieldGiven("pressure") && std::abs(fPressure - 1.) > 1e-9) {
         throw std::runtime_error(prefix + "pressure is only for gases (state " + fState + ")");
     }
 

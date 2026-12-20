@@ -150,6 +150,14 @@ TEST(Metadata, RegisteredFieldsAreRead) {
 
     const auto keys = TRestMetadataFieldRegistry::Instance().GetFieldKeys(&test);
     EXPECT_EQ(keys, (std::set<std::string>{"count", "energy", "label", "names", "weights"}));
+
+    // A value given or the default (in a node not yet written by UpdateYAMLFromParams, which LoadConfig of
+    // TestMetadata calls); a key that is not a field is an error
+    TestMetadata given("given", YAML::Load("count: 3"));
+    given.SetYAMLNode(YAML::Load("count: 3"));
+    EXPECT_TRUE(given.IsFieldGiven("count"));
+    EXPECT_FALSE(given.IsFieldGiven("energy"));
+    EXPECT_THROW(given.IsFieldGiven("cont"), std::logic_error);
 }
 
 TEST(Metadata, UnknownKeysThrow) {

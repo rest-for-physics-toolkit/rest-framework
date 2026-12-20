@@ -36,6 +36,10 @@ requests.
 - TRestDetectorSignalRecoveryProcess: a live channel between two groups of dead channels keeps a third of its
   charge and gives a third to each group (a neighbour of n groups: 1 / (n + 1) each); it gave a half to each
   and was emptied. Same results with one group per neighbour.
+- `TRestMetadata::IsFieldGiven(key)`: whether a registered field was given in the configuration (throws if the
+  key is not a field), used by TRestDetectorMedium for `components` and `pressure`. The histogram files of the
+  restG4 energy and angular distributions are made absolute by the distributions and stored through their
+  fields. No configuration node is read or written by hand outside the field registry (TRestDataSet aside).
 
 ## 3.3.0 (2026-12-19)
 

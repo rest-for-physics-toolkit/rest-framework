@@ -186,6 +186,14 @@ unique_ptr<TRestGeant4EnergyDistribution> TRestGeant4EnergyDistributionTH1D::Clo
     return copy;
 }
 
+void TRestGeant4EnergyDistributionTH1D::MakeFileNameAbsolute() {
+    if (!fFilename.empty() && !TRestTools::IsURL(fFilename)) fFilename = TRestTools::GetFullPath(fFilename);
+}
+
+void TRestGeant4EnergyDistributionJoint::MakeFileNameAbsolute() {
+    if (!fFilename.empty() && !TRestTools::IsURL(fFilename)) fFilename = TRestTools::GetFullPath(fFilename);
+}
+
 void TRestGeant4EnergyDistributionTH1D::LoadDistribution() {
     fHistogram = ReadHistogram1D(fFilename, fNameInFile);  // Any 1D histogram, as a TH1D
 

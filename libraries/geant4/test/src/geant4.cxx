@@ -963,6 +963,10 @@ TEST(Geant4Generator, HistogramFileOfClones) {
                              " energy: {type: TH1D, filename: spectrum.root, nameInFile: spectrum}}"));
     EXPECT_NO_THROW(source.LoadDistributions());
     fs::current_path(launchDirectory);
+    // Stored by the field of the distribution as an absolute path
+    const fs::path stored = source.GetYAMLNode()["energy"]["filename"].as<std::string>();
+    EXPECT_TRUE(stored.is_absolute());
+    EXPECT_TRUE(fs::equivalent(stored, configDirectory / "spectrum.root"));
 
     // The current directory (restG4: its output file, where the geometry is written) is kept
     TFile output((configDirectory / "output.root").string().c_str(), "RECREATE");

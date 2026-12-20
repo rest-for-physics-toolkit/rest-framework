@@ -181,6 +181,14 @@ unique_ptr<TRestGeant4AngularDistribution> TRestGeant4AngularDistributionTH1D::C
     return copy;
 }
 
+void TRestGeant4AngularDistributionTH1D::MakeFileNameAbsolute() {
+    if (!fFilename.empty() && !TRestTools::IsURL(fFilename)) fFilename = TRestTools::GetFullPath(fFilename);
+}
+
+void TRestGeant4AngularDistributionJoint::MakeFileNameAbsolute() {
+    if (!fFilename.empty() && !TRestTools::IsURL(fFilename)) fFilename = TRestTools::GetFullPath(fFilename);
+}
+
 void TRestGeant4AngularDistributionTH1D::LoadDistribution() {
     fHistogram = ReadHistogram1D(fFilename, fNameInFile);  // Any 1D histogram, as a TH1D
     for (int i = 1; i <= fHistogram->GetNbinsX(); i++) {

@@ -51,6 +51,10 @@ class TRestGeant4AngularDistribution : public TRestMetadata {
     /// \brief Builds the formula or reads the histogram, needed only to sample
     virtual void LoadDistribution() {}
 
+    /// \brief Makes `filename` (if any) an absolute path from the current directory, a URL kept, so that a
+    /// distribution configured again from the stored section (a clone, from another directory) finds it
+    virtual void MakeFileNameAbsolute() {}
+
     /// \brief A direction, `axis` being the unit reference (`direction` or toward the center)
     /// \param random Random generator of the thread.
     /// \param axis Unit reference direction.
@@ -155,6 +159,7 @@ class TRestGeant4AngularDistributionTH1D : public TRestGeant4AngularDistribution
     /// \brief Reads `type`, `direction`, `filename`, `nameInFile` and `range` and checks them.
     void LoadConfig() override;
     std::string GetClassName() const override { return "TRestGeant4AngularDistributionTH1D"; }
+    void MakeFileNameAbsolute() override;
 
     std::unique_ptr<TRestGeant4AngularDistribution> Clone() const override;
     /// \brief Reads the histogram from the file and empties the bins with the center out of `range`
@@ -185,6 +190,7 @@ class TRestGeant4AngularDistributionJoint : public TRestGeant4AngularDistributio
     /// \brief Reads `type`, `direction` and the joint fields and checks them.
     void LoadConfig() override;
     std::string GetClassName() const override { return "TRestGeant4AngularDistributionJoint"; }
+    void MakeFileNameAbsolute() override;
 
     std::unique_ptr<TRestGeant4AngularDistribution> Clone() const override {
         return std::make_unique<TRestGeant4AngularDistributionJoint>(*this);

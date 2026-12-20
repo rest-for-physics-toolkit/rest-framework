@@ -44,6 +44,10 @@ class TRestGeant4EnergyDistribution : public TRestMetadata {
     /// \brief Builds the formula or reads the histogram, needed only to sample
     virtual void LoadDistribution() {}
 
+    /// \brief Makes `filename` (if any) an absolute path from the current directory, a URL kept, so that a
+    /// distribution configured again from the stored section (a clone, from another directory) finds it
+    virtual void MakeFileNameAbsolute() {}
+
     /// \brief A kinetic energy (keV)
     /// \param random Random generator of the thread.
     virtual double Sample(TRandom& random) = 0;
@@ -163,6 +167,7 @@ class TRestGeant4EnergyDistributionTH1D : public TRestGeant4EnergyDistribution {
     /// \brief Reads `type`, `filename`, `nameInFile` and `range` and checks them.
     void LoadConfig() override;
     std::string GetClassName() const override { return "TRestGeant4EnergyDistributionTH1D"; }
+    void MakeFileNameAbsolute() override;
 
     std::unique_ptr<TRestGeant4EnergyDistribution> Clone() const override;
     /// \brief Reads the histogram, takes the unit of the x axis from its title and empties the bins with
@@ -194,6 +199,7 @@ class TRestGeant4EnergyDistributionJoint : public TRestGeant4EnergyDistribution 
     /// \brief Reads `type`, `range` and the joint fields and checks the range.
     void LoadConfig() override;
     std::string GetClassName() const override { return "TRestGeant4EnergyDistributionJoint"; }
+    void MakeFileNameAbsolute() override;
 
     std::unique_ptr<TRestGeant4EnergyDistribution> Clone() const override {
         return std::make_unique<TRestGeant4EnergyDistributionJoint>(*this);
