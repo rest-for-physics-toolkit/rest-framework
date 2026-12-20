@@ -64,8 +64,8 @@ void RunAction::EndOfRunAction(const G4Run*) {
         G4cout << "============================= Run Summary =============================" << endl;
         const int stage = fSimulationManager->GetBiasingStage();
         if (!fSimulationManager->IsBiasingActive()) {
-            G4cout << restRun->GetSavedEntries() << " events stored out of " << metadata->GetNumberOfEvents()
-                   << " simulated events" << endl;
+            G4cout << fSimulationManager->GetNumberOfStoredEvents() << " events stored out of "
+                   << metadata->GetNumberOfEvents() << " simulated events" << endl;
         } else if (!fSimulationManager->IsOutputStage()) {
             G4cout << "Biasing stage " << stage << ": " << metadata->GetBiasingStageEvents(stage)
                    << " events simulated, " << metadata->GetBiasingStageParticles(stage)

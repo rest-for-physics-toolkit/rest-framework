@@ -66,6 +66,7 @@ static const bool TRestGeant4Metadata_FieldsRegistered = []() {
     reg.RegisterField<TRestGeant4Metadata>("simulationMaxTimeSeconds",
                                            &TRestGeant4Metadata::fSimulationMaxTimeSeconds);
     reg.RegisterField<TRestGeant4Metadata>("seed", &TRestGeant4Metadata::fSeed);
+    reg.RegisterField<TRestGeant4Metadata>("maxFileSize", &TRestGeant4Metadata::fMaxFileSize);
 
     // Structural boolean options
     reg.RegisterField<TRestGeant4Metadata>("saveAllEvents", &TRestGeant4Metadata::fSaveAllEvents);
@@ -191,6 +192,17 @@ void TRestGeant4Metadata::LoadConfig() {
     UpdateYAMLFromParams<TRestGeant4Metadata>(fNode);
     LoadGeometryFromActiveFile();
     SyncActiveVolumesFromMetadata();
+    if (GetMaxFileSizeBytes() > 0 && !fBiasingVolumes.empty()) {
+        // The stages are several runs of Geant4: the events of a subrun would not be a range of event IDs
+        throw std::runtime_error("TRestGeant4Metadata: 'maxFileSize' cannot be used with 'biasingVolumes'");
+    }
+}
+
+uint64_t TRestGeant4Metadata::GetMaxFileSizeBytes() const {
+    if (TRestTools::Trim(fMaxFileSize).empty()) return 0;
+    const uint64_t bytes = TRestTools::ParseSizeToBytes(fMaxFileSize);
+    if (bytes == 0) throw std::runtime_error("TRestGeant4Metadata: 'maxFileSize' must be positive");
+    return bytes;
 }
 
 /// \brief Plain copy of every member.

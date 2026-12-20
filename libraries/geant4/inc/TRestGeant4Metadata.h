@@ -77,6 +77,7 @@ class TRestGeant4ActiveVolumeMetadata : public TRestMetadata {
 ///       nRequestedEntries: 0       # stop when this number of events is stored (0: no limit)
 ///       simulationMaxTimeSeconds: 0  # stop after this wall time (0: no limit)
 ///       seed: 17021981             # 0: a random one, written back
+///       maxFileSize: "2GB"         # next subrun (file) when reached (empty: a single file)
 ///       subEventTimeDelay: 100 us  # decays of nuclei with a longer mean lifetime start a sub-event
 ///       fullChain: true            # full radioactive decay chain or a single decay
 ///       fullChainStopIsotopes: ["Pb210"]  # the chain stops at these isotopes
@@ -111,6 +112,11 @@ class TRestGeant4ActiveVolumeMetadata : public TRestMetadata {
 ///   removed from the stored events, to save space; their children keep their parent ID (the parent is not
 ///   stored). Default true (all the tracks are stored).
 /// - `biasingVolumes` (TRestGeant4BiasingVolume): volume biasing in stages, see below.
+/// - `maxFileSize`: when the output file reaches this size (B, kB, MB or GB) restG4 closes it after the
+///   current Geant4 event and continues in the next subrun (file), as restDAQ. Each subrun is a simulation
+///   of its own: `nEvents` are the events generated in its range of event IDs, `computingTime` its time and,
+///   with the cry generator, `showersUsed` and `exposureTime` its share (proportional to its events), so
+///   the subruns add up to the whole simulation (datasets, REST_MergeRuns). Not with `biasingVolumes`.
 ///
 /// Also registered: `geant4Version`, `geometryPath`, the ID tables and the biasing results
 /// (`biasingTotalFactor`, `biasingStageEvents`, `biasingStageParticles`), written by restG4.
@@ -237,6 +243,10 @@ class TRestGeant4Metadata : public TRestMetadata {
 
     /// The seed value used for Geant4 random event generator (0 in the YAML: a random one)
     long fSeed = 0;
+
+    /// Size of an output file (`maxFileSize`, e.g. "2GB", TRestTools::ParseSizeToBytes) that starts the next
+    /// subrun (file) of the simulation; empty: a single file
+    std::string fMaxFileSize = "";
 
     /// If set to true it will save all events even if they leave no energy in the sensitive volume
     bool fSaveAllEvents = false;
@@ -379,6 +389,8 @@ class TRestGeant4Metadata : public TRestMetadata {
     inline void SetNumberOfRequestedEntries(int64_t n) { fNRequestedEntries = n; }
     /// \brief Sets `simulationMaxTimeSeconds`
     inline void SetSimulationMaxTimeSeconds(double seconds) { fSimulationMaxTimeSeconds = seconds; }
+    /// \brief `maxFileSize` in bytes, 0 without it (a single output file)
+    uint64_t GetMaxFileSizeBytes() const;
 
     // --- Primary Generator Sources ---
     /// \brief Number of sources of the generator (0 for cry)

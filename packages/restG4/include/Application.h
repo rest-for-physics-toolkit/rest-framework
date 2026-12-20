@@ -9,6 +9,7 @@
 #include <map>
 #include <memory>
 #include <string>
+#include <vector>
 
 #include "SimulationManager.h"
 
@@ -100,6 +101,8 @@ class Application {
     /// Directory of the configuration file (empty: the launch directory), where its GDML and the files of
     /// the generator are read from; the output file is relative to the launch directory
     std::filesystem::path fConfigDirectory;
+    /// The output files written, one per subrun (maxFileSize of the metadata)
+    std::vector<std::string> fOutputFileNames;
 
     /// \brief Reads the configuration (from its directory): the TRestGeant4Manager, the options of the
     /// command line applied to the metadata and the run, the checks of the events and of the generator,
@@ -115,7 +118,13 @@ class Application {
     /// \brief Writes the geometry, simulates the events (or the biasing stages), deletes the run manager and
     /// writes the times and the metadata of the run in its output file, closed. Returns the entries saved
     long long Simulate(G4RunManager* runManager);
-    /// \brief Checks the output file (ValidateOutputFile) and prints the summary of the simulation
+    /// \brief With several subruns (maxFileSize): writes in each file, the last one open and the closed ones
+    /// opened again, the geometry (all but the first, written before the simulation) and the metadata of
+    /// its part of the simulation (subrun number, times, entries, events, computing time, CRY showers and
+    /// exposure proportional to its events), so that the subruns add up to the simulation; the totals are
+    /// restored in the metadata afterwards
+    void WriteSubRuns(TGeoManager* geometry);
+    /// \brief Checks the output files (ValidateOutputFile) and prints the summary of the simulation
     void Report(long long nEntries);
 
     /// \brief Volume biasing: a Geant4 run (/run/beamOn) per stage. Stage 0 simulates nEvents of the

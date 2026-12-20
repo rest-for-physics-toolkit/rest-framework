@@ -28,6 +28,11 @@ requests.
   the `TRestCut` used) are stored in its processing (`RESTDataSetProcessing`, `TRestDataSet::GetProcessing`),
   also by `TRestDataSetProcess::UpdateFile`: a dataset merging datasets calibrated differently keeps the
   calibration of each run (before, only the metadata of the first input).
+- restG4: `maxFileSize` of the `TRestGeant4Metadata` (e.g. `"2GB"`) splits the output in subruns, as restDAQ:
+  `sim.root`, `sim_1.root`... (or the `[subRunNumber]` of `outputFileName`), each with the geometry and the
+  metadata of its part (events, computing time, entries, exposure), so they add up to the simulation.
+  `restSubmit g4` moves and processes the subruns of each job. `TRestTools::ParseSizeToBytes` (was
+  `TRestRawDAQMetadata::ParseSizeToBytes`).
 
 ## 3.3.0 (2026-12-19)
 
