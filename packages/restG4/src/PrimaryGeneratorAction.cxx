@@ -6,11 +6,18 @@
 
 #include <G4Event.hh>
 #include <G4IonTable.hh>
+#include <G4LogicalVolume.hh>
+#include <G4Navigator.hh>
 #include <G4ParticleDefinition.hh>
 #include <G4ParticleTable.hh>
+#include <G4PhysicalConstants.hh>
 #include <G4RunManager.hh>
 #include <G4SystemOfUnits.hh>
+#include <G4TransportationManager.hh>
+#include <G4VPhysicalVolume.hh>
+#include <G4VSolid.hh>
 #include <chrono>
+#include <cmath>
 #include <sstream>
 
 #include "DetectorConstruction.h"
@@ -50,6 +57,23 @@ class Geant4PrimaryGenerator : public TRestGeant4PrimaryGenerator {
         return {position.x(), position.y(), position.z()};
     }
 };
+
+/// The solid of the world volume (placed at the origin, not rotated)
+const G4VSolid* GetWorldSolid() {
+    return G4TransportationManager::GetTransportationManager()
+        ->GetNavigatorForTracking()
+        ->GetWorldVolume()
+        ->GetLogicalVolume()
+        ->GetSolid();
+}
+
+/// The speed of a particle of a kinetic energy (c for a massless one)
+G4double GetSpeed(const G4ParticleDefinition* definition, G4double kineticEnergy) {
+    const G4double mass = definition->GetPDGMass();
+    if (mass <= 0) return c_light;
+    const G4double gamma = 1 + kineticEnergy / mass;
+    return c_light * std::sqrt(1 - 1 / (gamma * gamma));
+}
 
 }  // namespace
 
@@ -112,6 +136,7 @@ void PrimaryGeneratorAction::GeneratePrimaries(G4Event* event) {
 
         const chrono::duration<double> elapsed = chrono::high_resolution_clock::now() - start;
         outputManager->SetEventTimeWallPrimaryGeneration(elapsed.count());
+        outputManager->SetGeneratedPrimaryPosition(particle.position);
         outputManager->UpdatePrimaryData(event);
         fSimulationManager->SetLastEventGenerated();
         return;
@@ -145,6 +170,8 @@ void PrimaryGeneratorAction::GeneratePrimaries(G4Event* event) {
 
     // Volume biasing: a primary inside the outermost volume is never stopped by it (a warning at the end)
     const auto* outermostVolume = fSimulationManager->GetStoppingBiasingVolume();
+    const G4VSolid* worldSolid = GetWorldSolid();
+    outputManager->ClearPrimariesNotTracked();
 
     for (const auto& particle : particles) {
         if (outermostVolume != nullptr) {
@@ -160,15 +187,44 @@ void PrimaryGeneratorAction::GeneratePrimaries(G4Event* event) {
         }
         fParticleGun.SetParticleEnergy(particle.GetEnergy() * keV);
         const auto& direction = particle.GetDirection();
-        fParticleGun.SetParticleMomentumDirection({direction.X(), direction.Y(), direction.Z()});
+        const G4ThreeVector momentumDirection(direction.X(), direction.Y(), direction.Z());
+        fParticleGun.SetParticleMomentumDirection(momentumDirection);
         const auto& origin = particle.GetOrigin();
-        fParticleGun.SetParticlePosition(G4ThreeVector(origin.X(), origin.Y(), origin.Z()) * mm);
-        fParticleGun.SetParticleTime(particle.GetTime() * microsecond);
+        G4ThreeVector position = G4ThreeVector(origin.X(), origin.Y(), origin.Z()) * mm;
+        G4double time = particle.GetTime() * microsecond;
+        // A primary outside the world (the cosmic generator, on the sphere around the world, or a generator
+        // larger than the world) starts where its line enters the world, later by its time of flight; one
+        // whose line does not cross the world is not tracked (StackingAction). Geant4 aborts the run for a
+        // primary vertex outside the world (11.5; 11.0 did not detect it)
+        bool tracked = true;
+        if (worldSolid->Inside(position) == kOutside) {
+            const G4double distance = worldSolid->DistanceToIn(position, momentumDirection);
+            const G4double speed = GetSpeed(definition, particle.GetEnergy() * keV);
+            if (distance == kInfinity || speed <= 0) {
+                tracked = false;
+            } else {
+                position += distance * momentumDirection;
+                time += distance / speed;
+            }
+        }
+        fParticleGun.SetParticlePosition(position);
+        fParticleGun.SetParticleTime(time);
         fParticleGun.GeneratePrimaryVertex(event);
+        if (!tracked) {
+            outputManager->SetPrimaryNotTracked(
+                event->GetPrimaryVertex(event->GetNumberOfPrimaryVertex() - 1)->GetPrimary());
+        }
     }
 
     const chrono::duration<double> elapsed = chrono::high_resolution_clock::now() - start;
     outputManager->SetEventTimeWallPrimaryGeneration(elapsed.count());
+    // The origin generated, also for a primary moved to the world
+    G4ThreeVector primaryPosition;
+    if (!particles.empty()) {
+        const auto& origin = particles.front().GetOrigin();
+        primaryPosition = G4ThreeVector(origin.X(), origin.Y(), origin.Z()) * mm;
+    }
+    outputManager->SetGeneratedPrimaryPosition(primaryPosition);
     outputManager->UpdatePrimaryData(event);
     fSimulationManager->SetLastEventGenerated();
 }

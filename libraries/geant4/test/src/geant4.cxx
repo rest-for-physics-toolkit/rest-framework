@@ -948,7 +948,7 @@ TEST(Geant4Generator, VolumeShapesAndEnergy) {
 TEST(Geant4Generator, HistogramFileOfClones) {
     namespace fs = std::filesystem;
     const fs::path launchDirectory = fs::current_path();
-    const fs::path configDirectory = fs::temp_directory_path() / "restGeant4HistogramFileOfClones";
+    const fs::path configDirectory = fs::path(TESTS_WORK_DIR) / "restGeant4HistogramFileOfClones";
     fs::create_directories(configDirectory);
     {
         TFile file((configDirectory / "spectrum.root").string().c_str(), "RECREATE");
@@ -1009,6 +1009,12 @@ TEST(Geant4PhysicsLists, ListsOptionsAndCuts) {
     EXPECT_EQ(lists.GetPhysicsListOptionValue("G4EmLivermorePhysics", "pixe"), "true");
     EXPECT_EQ(lists.GetPhysicsListOptionValue("G4EmLivermorePhysics", "auger", "false"), "false");
     EXPECT_EQ(lists.GetPhysicsListOptionValue("G4DecayPhysics", "pixe"), "NotDefined");
+    // The very long decay time threshold of the radioactive decay: not given (every nuclide decays) or a time
+    EXPECT_DOUBLE_EQ(lists.GetVeryLongDecayTimeThreshold(), -1);
+    const TRestGeant4PhysicsLists threshold(
+        "physics", YAML::Load("{physicsList: [{name: G4RadioactiveDecay, option: [{name: "
+                              "thresholdForVeryLongDecayTime, value: \"2 s\"}]}]}"));
+    EXPECT_DOUBLE_EQ(threshold.GetVeryLongDecayTimeThreshold(), 2e6);
 
     EXPECT_THROW(
         TRestGeant4PhysicsLists("physics", YAML::Load("{physicsList: [{name: G4EmLivermorePhysicz}]}")),
@@ -1020,6 +1026,8 @@ TEST(Geant4PhysicsLists, ListsOptionsAndCuts) {
           "[{name: G4DecayPhysics, option: [{name: pixe, value: \"true\"}]}]",
           "[{name: G4RadioactiveDecay, option: [{name: ARM, value: \"true\"}, {name: ARM, value: \"0\"}]}]",
           "[{name: G4DecayPhysics}, {name: G4DecayPhysics}]",
+          "[{name: G4RadioactiveDecay, option: [{name: thresholdForVeryLongDecayTime, value: \"1 keV\"}]}]",
+          "[{name: G4RadioactiveDecay, option: [{name: thresholdForVeryLongDecayTime, value: \"long\"}]}]",
           "[{name: G4EmLivermorePhysics}, {name: G4EmStandardPhysics_option4}]"}) {
         EXPECT_THROW(TRestGeant4PhysicsLists("physics", YAML::Load("{physicsList: " + lists + "}")),
                      std::runtime_error)
@@ -1311,7 +1319,7 @@ TEST(Geant4Generator, HistogramContentUnits) {
 // times its width), or not a flux (no title of its z axis: 0, the exposure is not computed)
 TEST(Geant4Generator, HistogramFlux) {
     namespace fs = std::filesystem;
-    const fs::path directory = fs::temp_directory_path() / "restGeant4HistogramFlux";
+    const fs::path directory = fs::path(TESTS_WORK_DIR) / "restGeant4HistogramFlux";
     fs::create_directories(directory);
     const std::string fileName = (directory / "flux.root").string();
     {
@@ -1491,7 +1499,7 @@ TEST(Geant4Optics, ResponseGraphAndFile) {
 
     // Read back as captureProbability or collectionProbability ("file.root:crystal")
     const std::string fileName =
-        (std::filesystem::temp_directory_path() / "restGeant4OpticsResponse.root").string();
+        (std::filesystem::path(TESTS_WORK_DIR) / "restGeant4OpticsResponse.root").string();
     {
         std::unique_ptr<TFile> file(TFile::Open(fileName.c_str(), "RECREATE"));
         ASSERT_TRUE(file && !file->IsZombie());

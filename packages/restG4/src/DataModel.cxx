@@ -19,7 +19,8 @@ void EventBuilder::Reset() {
     fPendingInitialStepIndex = 0;
 }
 
-void EventBuilder::UpdatePrimaryData(TRestGeant4Event& event, const G4Event* g4Event) const {
+void EventBuilder::UpdatePrimaryData(TRestGeant4Event& event, const G4Event* g4Event,
+                                     const G4ThreeVector& primaryPosition) const {
     if (!g4Event) return;
 
     auto& d = event.fEventData;
@@ -30,14 +31,13 @@ void EventBuilder::UpdatePrimaryData(TRestGeant4Event& event, const G4Event* g4E
     d.primaryDirectionZ.clear();
 
     // The primary generator gives a vertex per particle (each with its own origin): the particles of all
-    // the vertices are stored, the primary position is the one of the first vertex
-    const auto* firstVertex = g4Event->GetPrimaryVertex();
-    if (!firstVertex) return;
+    // the vertices are stored, the primary position is the origin generated of the first one (its vertex
+    // is where it enters the world if it was generated outside)
+    if (!g4Event->GetPrimaryVertex()) return;
 
-    const auto& position = firstVertex->GetPosition();
-    d.primaryPositionX = position.x() / CLHEP::mm;
-    d.primaryPositionY = position.y() / CLHEP::mm;
-    d.primaryPositionZ = position.z() / CLHEP::mm;
+    d.primaryPositionX = primaryPosition.x() / CLHEP::mm;
+    d.primaryPositionY = primaryPosition.y() / CLHEP::mm;
+    d.primaryPositionZ = primaryPosition.z() / CLHEP::mm;
 
     const auto* metadata = event.GetGeant4Metadata();
     for (int v = 0; v < g4Event->GetNumberOfPrimaryVertex(); ++v) {

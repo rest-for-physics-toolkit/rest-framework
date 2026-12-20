@@ -60,7 +60,8 @@ class TRestPhysicsListItem : public TRestMetadata {
 /// Each list can be given once and at most one electromagnetic list (G4Em*Physics but G4EmExtraPhysics).
 /// Only the options restG4 reads are accepted, each once (otherwise LoadConfig throws):
 /// - electromagnetic lists: pixe (default false), fluo and auger (default true);
-/// - G4RadioactiveDecay: ICM, ARM and TritiumDecay;
+/// - G4RadioactiveDecay: ICM, ARM, TritiumDecay and thresholdForVeryLongDecayTime (a time, e.g. "1 yr": a
+///   nuclide living longer is stable; by default every nuclide decays, whatever the Geant4 version);
 /// - G4HadronPhysicsQGSP_BIC_HP and G4HadronElasticPhysicsHP (ParticleHP, global, from either list):
 ///   usePhotoEvaporation, skipMissingIsotopes, neglectDopplerBroadening, doNotAdjustFinalState,
 ///   produceFissionFragments, useNRESP71Model, useWendtFissionModel and verbose;
@@ -123,6 +124,10 @@ class TRestGeant4PhysicsLists : public TRestMetadata {
     /// \return The value, or `defaultValue` if the list or the option is not found.
     std::string GetPhysicsListOptionValue(const std::string& physicsListName, const std::string& option,
                                           const std::string& defaultValue = "NotDefined") const;
+    /// \brief The very long decay time threshold (us), option thresholdForVeryLongDecayTime of
+    /// G4RadioactiveDecay: a nuclide living longer is stable. -1 if not given (every nuclide decays).
+    /// Throws if it is not a time.
+    double GetVeryLongDecayTimeThreshold() const;
 
     /// \brief Reads the fields from YAML and writes them back. Throws if a name of `physicsList` is not in
     /// fValidPhysicsLists.

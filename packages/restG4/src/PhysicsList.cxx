@@ -10,13 +10,13 @@
 #include <G4EmPenelopePhysics.hh>
 #include <G4EmStandardPhysics_option3.hh>
 #include <G4EmStandardPhysics_option4.hh>
-#include <G4GenericIon.hh>
 #include <G4HadronElasticPhysicsHP.hh>
 #include <G4HadronPhysicsQGSP_BIC_HP.hh>
 #include <G4IonBinaryCascadePhysics.hh>
 #include <G4LossTableManager.hh>
 #include <G4NeutronTrackingCut.hh>
 #include <G4ParticleHPManager.hh>
+#include <G4ParticleTable.hh>
 #include <G4ProcessManager.hh>
 #include <G4RadioactiveDecay.hh>
 #include <G4RadioactiveDecayPhysics.hh>
@@ -288,24 +288,38 @@ void PhysicsList::ConstructProcess() {
         hadronicPhysicsList->ConstructProcess();
     }
 
-    if (fRestPhysicsLists->FindPhysicsList("G4RadioactiveDecay") >= 0) {
-        // The options are applied to the radioactive decay processes registered (by
-        // G4RadioactiveDecayPhysics) for the generic ions and the triton of this thread, before their
-        // physics tables are built. The Geant4 half-life and very long decay time thresholds are not changed
-        // (the legacy 1 ns threshold was set on a process never attached, as a very long decay time
-        // threshold it would make stable every nuclide living more than 1 ns)
-        std::vector<G4RadioactiveDecay*> radioactiveDecays;
-        for (G4ParticleDefinition* particle : {static_cast<G4ParticleDefinition*>(G4GenericIon::Definition()),
-                                               static_cast<G4ParticleDefinition*>(G4Triton::Definition())}) {
-            auto* processManager = particle->GetProcessManager();
-            if (processManager == nullptr) continue;
-            const auto* processes = processManager->GetProcessList();
-            for (std::size_t i = 0; i < processes->size(); i++) {
-                if (auto* radioactiveDecay = dynamic_cast<G4RadioactiveDecay*>((*processes)[i])) {
-                    radioactiveDecays.push_back(radioactiveDecay);
-                }
+    // The radioactive decay processes registered (by G4RadioactiveDecayPhysics) for the generic ions and
+    // the triton of this thread, configured before their physics tables are built. They are looked up, not
+    // defined: a particle defined here, after the particle construction, has no process manager (a list
+    // without ions, as for geantinos, would crash in G4PhysicsListHelper::CheckParticleList)
+    std::vector<G4RadioactiveDecay*> radioactiveDecays;
+    for (const char* name : {"GenericIon", "triton"}) {
+        G4ParticleDefinition* particle = G4ParticleTable::GetParticleTable()->FindParticle(name);
+        if (particle == nullptr) continue;
+        auto* processManager = particle->GetProcessManager();
+        if (processManager == nullptr) continue;
+        const auto* processes = processManager->GetProcessList();
+        for (std::size_t i = 0; i < processes->size(); i++) {
+            if (auto* radioactiveDecay = dynamic_cast<G4RadioactiveDecay*>((*processes)[i])) {
+                radioactiveDecays.push_back(radioactiveDecay);
             }
         }
+    }
+
+    // Very long decay time threshold: a nuclide living longer is stable, and a decay sampled later is
+    // dropped. Geant4 sets 1 year since 11.2 (238U, 210Pb, 55Fe stable); 1e27 ns before, which dropped 21 %
+    // of the 232Th decays. restG4 decays every nuclide unless G4RadioactiveDecay gives
+    // thresholdForVeryLongDecayTime (the delayed decays are split in sub-events or killed by StackingAction
+    // with subEventTimeDelay). Set on each process (Geant4 11.0 and later), it is compared while tracking.
+    // The half-life threshold is not changed (the legacy 1 ns threshold was set on a process never attached)
+    const double threshold = fRestPhysicsLists->GetVeryLongDecayTimeThreshold();
+    const G4double veryLongDecayTime = threshold < 0 ? 1.0e60 * CLHEP::year : threshold * CLHEP::microsecond;
+    for (auto* radioactiveDecay : radioactiveDecays) {
+        radioactiveDecay->SetThresholdForVeryLongDecayTime(veryLongDecayTime);
+    }
+
+    if (fRestPhysicsLists->FindPhysicsList("G4RadioactiveDecay") >= 0) {
+        // The options are applied to the radioactive decay processes of this thread
         if (radioactiveDecays.empty() &&
             fRestPhysicsLists->GetVerboseLevel() >= TRestLogManager::REST_Verbose_Level::REST_Silent) {
             RESTWarning << "PhysicsList 'G4RadioactiveDecay': no radioactive decay process registered "
