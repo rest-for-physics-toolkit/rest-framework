@@ -342,6 +342,20 @@ TEST(restG4Examples, CosmicMuons) {
         EXPECT_DOUBLE_EQ(two.event->GetTotalDepositedEnergy(), three.event->GetTotalDepositedEnergy());
         EXPECT_EQ(two.event->GetNumberOfTracks(), three.event->GetNumberOfTracks());
     }
+
+    // -e with threads: the run stops when the events finished reach the requested entries, and every event
+    // simulated is written (the events running then add entries) in event ID order and counted
+    ASSERT_TRUE(RestG4("04.MuonScan", "CosmicMuons.yaml", "-e 50 --seed 17 -t 3 -o entries3.root"));
+    Simulation entries(Path("04.MuonScan", "entries3.root"));
+    ASSERT_NE(entries.metadata, nullptr);
+    ASSERT_GE(entries.run.GetEntries(), 50);
+    int lastID = -1;
+    for (long long entry = 0; entry < entries.run.GetEntries(); entry++) {
+        ASSERT_TRUE(entries.run.GetEntry(entry));
+        EXPECT_GE(entries.event->GetID(), lastID);
+        lastID = entries.event->GetID();
+    }
+    EXPECT_GE(entries.metadata->GetNumberOfEvents(), lastID + 1);
 }
 
 // --- 05.PandaXIII: Decay0 events in the gas of the PandaX-III geometry ---

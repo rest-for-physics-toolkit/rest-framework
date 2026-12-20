@@ -45,11 +45,7 @@
 using namespace std;
 
 namespace {
-// The events of a Geant4 run (nEvents), below the limit of int: G4MTRunManager::SetUpNEvents (Geant4 11.0)
-// adds the events of the next block (the event modulo, at most sqrt(nEvents) ~ 46341) to the events
-// processed in an int, which overflows in the last block of a run near the limit (G4Exception Run0115 in
-// G4RNGHelper::GetSeed, the job aborted at its end). Also the events without nEvents (-e or --time only).
-constexpr int kMaxGeant4Events = numeric_limits<int>::max() - 1000000;
+constexpr int kMaxGeant4Events = SimulationManager::kMaxGeant4Events;
 }  // namespace
 
 namespace CommandLineOptions {
@@ -357,6 +353,11 @@ void Application::Run(const CommandLineOptions::Options& options) {
 
     // --update-gdml: only the parameters written in the GDML files
     if (!ResolveConfiguration(options)) return;
+    // With threads the output trees compress the baskets of their branches in parallel in TTree::Fill: the
+    // events are written by one thread at a time, and compressing them (tens of kB per event with many hits)
+    // is slower than simulating them with several threads. Before OpenOutputFile: a TTree takes it when it
+    // is created. The same content, only the place of the baskets in the file may change
+    if (options.nThreads > 0) ROOT::EnableImplicitMT(options.nThreads);
     OpenOutputFile();
     G4RunManager* runManager = CreateRunManager(options.nThreads);
     const long long entries = Simulate(runManager);
@@ -603,7 +604,8 @@ long long Application::Simulate(G4RunManager* runManager) {
     // With its hash: the datasets compare the geometry of their runs without reading it
     TRestTools::WriteGeometry(gDirectory, geometry, geometryName);
 
-    cout << "Number of events: " << nEvents << endl;
+    // Without nEvents (kMaxGeant4Events) the requested entries, the time limit or CRY end the run
+    cout << "Number of events: " << (nEvents >= kMaxGeant4Events ? "no limit" : to_string(nEvents)) << endl;
     UI->ApplyCommand("/tracking/verbose 0");
     UI->ApplyCommand("/run/initialize");
     CheckSourceParticles(*metadata);

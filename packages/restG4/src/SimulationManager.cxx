@@ -11,6 +11,9 @@
 #include <G4DynamicParticle.hh>
 #include <G4Event.hh>
 #include <G4EventManager.hh>
+#include <G4ParticleDefinition.hh>
+#include <G4PrimaryParticle.hh>
+#include <G4PrimaryVertex.hh>
 #include <G4RunManager.hh>
 #include <G4Step.hh>
 #include <G4SystemOfUnits.hh>
@@ -57,55 +60,36 @@ void PeriodicPrint(SimulationManager* simulationManager) {
             simulationManager->SyncStatsFromChild(outputManager);
         }
 
-        string outputPercentageType = "events";
-        double completionPercentage = double(simulationManager->GetNumberOfProcessedEvents()) /
-                                      double(simulationManager->GetNumberOfEventsInRun()) * 100;
-        if (restG4Metadata->GetNumberOfRequestedEntries() > 0) {
-            auto completionPercentageEntries = double(simulationManager->GetNumberOfStoredEvents()) /
-                                               double(restG4Metadata->GetNumberOfRequestedEntries()) * 100;
-            if (completionPercentageEntries > completionPercentage) {
-                completionPercentage = completionPercentageEntries;
-                outputPercentageType = "entries";
-            }
+        // The percentage of the condition closest to end the run: events, entries (-e) or time (--time)
+        const int processed = simulationManager->GetNumberOfProcessedEvents();
+        const int written = simulationManager->GetNumberOfStoredEvents();
+        const auto requestedEntries = restG4Metadata->GetNumberOfRequestedEntries();
+        const auto maxSeconds = restG4Metadata->GetSimulationMaxTimeSeconds();
+        const double elapsed = simulationManager->GetElapsedTime();
+        string type = "events";
+        double percentage = double(processed) / double(simulationManager->GetNumberOfEventsInRun()) * 100;
+        if (requestedEntries > 0 && double(written) / double(requestedEntries) * 100 > percentage) {
+            percentage = double(written) / double(requestedEntries) * 100;
+            type = "entries";
         }
-        if (restG4Metadata->GetSimulationMaxTimeSeconds() > 0) {
-            auto completionPercentageTime = double(simulationManager->GetElapsedTime()) /
-                                            double(restG4Metadata->GetSimulationMaxTimeSeconds()) * 100;
-            if (completionPercentageTime > completionPercentage) {
-                completionPercentage = completionPercentageTime;
-                outputPercentageType = "time";
-            }
+        if (maxSeconds > 0 && elapsed / double(maxSeconds) * 100 > percentage) {
+            percentage = elapsed / double(maxSeconds) * 100;
+            type = "time";
         }
 
-        string progress;
-        if (outputPercentageType == "events") {
-            progress = " | " + to_string(simulationManager->GetNumberOfProcessedEvents()) +
-                       " events processed / " + to_string(simulationManager->GetNumberOfEventsInRun()) +
-                       " requested (" +
-                       TRestTools::Format("%.2e", simulationManager->GetNumberOfProcessedEvents() /
-                                                      simulationManager->GetElapsedTime()) +
-                       "/s)";
-        } else if (outputPercentageType == "entries") {
-            progress = " | " + to_string(simulationManager->GetNumberOfStoredEvents()) + " entries / " +
-                       to_string(restG4Metadata->GetNumberOfRequestedEntries()) + " requested";
-        } else if (outputPercentageType == "time") {
-            progress = " | " + TRestTools::ToTimeStringLong(simulationManager->GetElapsedTime()) +
-                       " elapsed / " +
-                       TRestTools::ToTimeStringLong(
-                           simulationManager->GetRestMetadata()->GetSimulationMaxTimeSeconds());
-        }
+        // One number per quantity: the entries written (updated per event), the Geant4 events simulated and
+        // their rate, the time; the limit of each one given
+        string entries = to_string(written);
+        if (requestedEntries > 0) entries += " / " + to_string(requestedEntries);
+        string events = to_string(processed);
+        if (type == "events") events += " / " + to_string(simulationManager->GetNumberOfEventsInRun());
+        string time = TRestTools::ToTimeStringLong(elapsed) + " elapsed";
+        if (maxSeconds > 0) time += " / " + TRestTools::ToTimeStringLong(maxSeconds);
 
-        string timeInfo;
-        if (outputPercentageType != "time") {
-            timeInfo = " | " + TRestTools::ToTimeStringLong(simulationManager->GetElapsedTime()) + " elapsed";
-        }
-
-        G4cout << TRestTools::Format("%5.2f", completionPercentage) << "% | "
-               << simulationManager->GetNumberOfStoredEvents() << " events stored / "
-               << simulationManager->GetNumberOfProcessedEvents() << " processed ("
-               << TRestTools::Format("%.2e", simulationManager->GetNumberOfStoredEvents() /
-                                                 simulationManager->GetElapsedTime())
-               << "/s)" << progress << timeInfo << G4endl;
+        G4cout << TRestTools::Format("%5.2f", percentage) << "% | " << entries << " entries written | "
+               << events << " events simulated ("
+               << TRestTools::Format("%.2e", elapsed > 0 ? processed / elapsed : 0.) << "/s) | " << time
+               << simulationManager->GetWritingWait() << G4endl;
     }
 }
 
@@ -118,6 +102,19 @@ bool gInterruptHandlerInstalled = false;
 void InterruptSignalHandler(int signum) {
     gInterruptRequested = 1;
     std::signal(signum, SIG_DFL);
+}
+
+// Estimated memory of the events of a Geant4 event: the hits (positions, energy, time, process, volume,
+// kinetic energy, momentum direction, hadronic target, about 70 bytes) and the tracks dominate
+int64_t EstimateEventBytes(const vector<unique_ptr<TRestGeant4Event>>& events) {
+    constexpr int64_t kBytesPerEvent = 1024, kBytesPerHit = 80, kBytesPerTrack = 200;
+    int64_t bytes = 0;
+    for (const auto& event : events) {
+        const auto hits = static_cast<int64_t>(event->fEventData.hitsStorage.x.size());
+        const auto tracks = static_cast<int64_t>(event->GetNumberOfTracks());
+        bytes += kBytesPerEvent + kBytesPerHit * hits + kBytesPerTrack * tracks;
+    }
+    return bytes;
 }
 }  // namespace
 
@@ -136,6 +133,13 @@ void SimulationManager::BeginOfRunAction() {
     if (fTimeStartUnix == 0) fTimeStartUnix = chrono::steady_clock::now().time_since_epoch().count();
     // The counters of the threads were taken at the end of the previous run
     fNumberOfProcessedEvents = 0;
+    fRequestedEntriesReached = false;
+    {
+        lock_guard<mutex> writeGuard(fWriteMutex);
+        lock_guard<mutex> guard(fSimulationManagerMutex);
+        fTakenEntries = fNumberOfStoredEvents;  // nothing pending: the previous run was flushed
+        fUnwrittenBytes = 0;
+    }
     fNumberOfEventsInRun = G4RunManager::GetRunManager()->GetNumberOfEventsToBeProcessed();
     fPeriodicPrintThreadEndFlag = false;
 #ifndef GEANT4_WITHOUT_G4RunManagerFactory
@@ -194,9 +198,68 @@ SimulationManager::~SimulationManager() {
 }
 
 void SimulationManager::InsertEvents(int eventID, vector<unique_ptr<TRestGeant4Event>>& events) {
+    const int64_t bytes = EstimateEventBytes(events);
+    int64_t finishedEntries = 0;
+    {
+        lock_guard<mutex> guard(fSimulationManagerMutex);
+        fUnwrittenBytes += bytes;
+        fPendingEntries += static_cast<int64_t>(events.size());
+        fPendingEvents[eventID] = std::move(events);
+        events.clear();
+        // The entries of the events finished: written, in the batch being written or pending (the writing
+        // is in event ID order, it may lag behind the simulation)
+        finishedEntries = fTakenEntries + fPendingEntries;
+    }
+    const auto nRequestedEntries = GetRestMetadata()->GetNumberOfRequestedEntries();
+    if (nRequestedEntries > 0 && finishedEntries >= nRequestedEntries) StopAtRequestedEntries();
+}
+
+void SimulationManager::ReleaseUnwrittenBytes(int64_t bytes) {
+    {
+        lock_guard<mutex> guard(fSimulationManagerMutex);
+        fUnwrittenBytes -= bytes;
+    }
+    fWritingDone.notify_all();
+}
+
+void SimulationManager::WaitForWriting() {
+    while (true) {
+        {
+            lock_guard<mutex> guard(fSimulationManagerMutex);
+            if (fUnwrittenBytes <= kMaxUnwrittenBytes || fAbortFlag) return;
+        }
+        // Writes what is ready (another thread may be writing: then it waits for the lock), so no event
+        // stays pending while every worker waits
+        WriteEvents(true);
+        unique_lock<mutex> lock(fSimulationManagerMutex);
+        if (fUnwrittenBytes <= kMaxUnwrittenBytes || fAbortFlag) return;
+        // Woken when events are written, or after a while to try the writing again
+        fWritingDone.wait_for(lock, chrono::milliseconds(100));
+    }
+}
+
+string SimulationManager::GetWritingWait() {
     lock_guard<mutex> guard(fSimulationManagerMutex);
-    fPendingEvents[eventID] = std::move(events);
-    events.clear();
+    // The simulation waits for the writing: the events finished and not written reach the memory limit
+    const string memoryLimit =
+        fUnwrittenBytes > kMaxUnwrittenBytes ? ", the simulation waits (memory limit)" : "";
+    const int writing = fWritingEventID;
+    if (writing >= 0) {
+        return " | writing event " + to_string(writing) + " (" + to_string(fPendingEvents.size()) +
+               " events finished after the batch" + memoryLimit + ")";
+    }
+    if (fPendingEvents.empty()) return "";
+    return " | writing waits for event " + to_string(fNextEventID) + " (" + to_string(fPendingEvents.size()) +
+           " events finished after it" + memoryLimit + ")";
+}
+
+void SimulationManager::StopAtRequestedEntries() {
+    if (fAbortFlag) return;
+    if (fRequestedEntriesReached.exchange(true)) return;  // once
+    G4cout << "Stopping Run! The events finished reach the requested entries ("
+           << GetRestMetadata()->GetNumberOfRequestedEntries()
+           << "): the events running are finished and every event is written" << G4endl;
+    StopSimulation();
 }
 
 void SimulationManager::WriteEvents(bool blocking, bool flush) {
@@ -213,22 +276,28 @@ void SimulationManager::WriteEvents(bool blocking, bool flush) {
     // consecutive Geant4 events from the next ID: an event waits for the events of lower IDs
     while (true) {
         // The events (sub-events, possibly none) of each Geant4 event taken, in event ID order
-        vector<vector<unique_ptr<TRestGeant4Event>>> batch;
+        vector<pair<int, vector<unique_ptr<TRestGeant4Event>>>> batch;
         {
             lock_guard<mutex> guard(fSimulationManagerMutex);
             while (!fPendingEvents.empty() && (flush || fPendingEvents.begin()->first == fNextEventID)) {
                 auto first = fPendingEvents.begin();
-                batch.push_back(std::move(first->second));
+                fPendingEntries -= static_cast<int64_t>(first->second.size());
+                fTakenEntries += static_cast<int64_t>(first->second.size());
+                batch.emplace_back(first->first, std::move(first->second));
                 fNextEventID = first->first + 1;
                 fPendingEvents.erase(first);
             }
             if (flush) fNextEventID = 0;  // the event IDs of the next run start again from 0
         }
         if (batch.empty()) {
+            fWritingEventID = -1;
             break;
         }
 
-        for (auto& events : batch) {
+        for (auto& [eventID, events] : batch) {
+            fWritingEventID = eventID;
+            // Released once written: the workers waiting for the writing go on
+            const int64_t bytes = EstimateEventBytes(events);
             // The file reached maxFileSize: the next subrun, before the first event written in it
             if (fSubRunFull && !events.empty()) OpenNextSubRun();
             fEventsInSubRun++;
@@ -243,6 +312,9 @@ void SimulationManager::WriteEvents(bool blocking, bool flush) {
 
                 fRestRun->Fill();
             }
+            ReleaseUnwrittenBytes(bytes);
+            // Per event, not per batch: the progress follows the writing of a long batch
+            fNumberOfStoredEvents = static_cast<int>(fEntriesOfClosedSubRuns + fRestRun->GetSavedEntries());
             // The bytes written in the file so far (without asking the filesystem), as restDAQ
             if (fMaxFileSize > 0 && !events.empty() && fRestRun->GetOutputFile() &&
                 static_cast<uint64_t>(fRestRun->GetOutputFile()->GetEND()) >= fMaxFileSize) {
@@ -259,13 +331,6 @@ void SimulationManager::WriteEvents(bool blocking, bool flush) {
         if (elapsed - fLastAutoSaveTime > kAutoSaveSeconds && !fRestRun->HasNullOutput()) {
             fRestRun->AutoSave();
             fLastAutoSaveTime = elapsed;
-        }
-
-        const auto nRequestedEntries = GetRestMetadata()->GetNumberOfRequestedEntries();
-        if (nRequestedEntries > 0 && !fAbortFlag && fNumberOfStoredEvents >= nRequestedEntries) {
-            G4cout << "Stopping Run! We have reached the number of requested entries (" << nRequestedEntries
-                   << ")" << endl;
-            StopSimulation();
         }
     }
 }
@@ -464,11 +529,7 @@ bool OutputManager::IsVolumeIDStoredInEvent(int volumeID) const {
 
 void OutputManager::BeginOfEventAction() {
     // This should only be executed once at BeginOfEventAction
-    UpdateEvent();
-    fProcessedEventsCounter++;
-    fBiasingKilledSecondaries.clear();
-    fBiasingSequence = 0;
-
+    fGeant4EventStart = std::chrono::steady_clock::now();
     if (gInterruptRequested && !fSimulationManager->GetAbortFlag()) {
         G4cout << "Stopping Run! Program was manually stopped by user (CTRL+C), a second CTRL+C ends it "
                   "at once"
@@ -478,6 +539,10 @@ void OutputManager::BeginOfEventAction() {
     if (fSimulationManager->GetAbortFlag()) {
         G4RunManager::GetRunManager()->AbortRun(true);
     }
+    UpdateEvent();
+    fProcessedEventsCounter++;
+    fBiasingKilledSecondaries.clear();
+    fBiasingSequence = 0;
 
     // activeVolumes chance: the hits of each active volume are stored in this event with its probability
     // (legacy semantics; the Geant4 random engine of the thread, reproducible with the seed)
@@ -604,8 +669,29 @@ void OutputManager::FinishAndSubmitEvent() {
 
 void OutputManager::EndOfEventAction(int eventID) {
     FinishAndSubmitEvent();
+    // A slow event delays the writing of the events after it (event ID order): named, with its first
+    // primary, to find what takes long
+    const double seconds =
+        std::chrono::duration<double>(std::chrono::steady_clock::now() - fGeant4EventStart).count();
+    if (seconds > kSlowEventSeconds) {
+        std::string primary;
+        const G4Event* event = G4EventManager::GetEventManager()->GetConstCurrentEvent();
+        const G4PrimaryVertex* vertex = event ? event->GetPrimaryVertex() : nullptr;
+        if (vertex) {
+            const G4PrimaryParticle* particle = vertex->GetPrimary();
+            const auto position = vertex->GetPosition() / CLHEP::mm;
+            const auto* definition = particle ? particle->GetParticleDefinition() : nullptr;
+            primary = ", primary " + std::string(definition ? definition->GetParticleName() : "?") + " at " +
+                      TRestTools::Format("(%.2f, %.2f, %.2f) mm", position.x(), position.y(), position.z());
+        }
+        G4cout << "Warning: the Geant4 event " << eventID << " took " << TRestTools::Format("%.0f", seconds)
+               << " s" << primary << "; the events after it wait for it to be written in event ID order"
+               << G4endl;
+    }
     fSimulationManager->InsertEvents(eventID, fSubmittedEvents);
     fSimulationManager->WriteEvents(false);
+    // The memory of the events not written is bounded: this worker waits before its next event
+    fSimulationManager->WaitForWriting();
 }
 
 void OutputManager::RecordTrack(const G4Track* track) {
