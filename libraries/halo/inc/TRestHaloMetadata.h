@@ -36,17 +36,17 @@
 class TRestHaloMetadata : public TRestMetadata {
    public:
     /// Time of each spectrum (YAML `integrationTime`, us)
-    TRestWithUnits fIntegrationTime = 0;
+    TRestWithUnits<REST_Units::Time> fIntegrationTime = 0;
     /// FFT frames averaged in a spectrum (YAML `framesPerSpectrum`)
     int fFramesPerSpectrum = 0;
     /// Resolution bandwidth of the spectrum analyser (YAML `resolutionBandwidth`, MHz)
-    TRestWithUnits fResolutionBandwidth = 0;
+    TRestWithUnits<REST_Units::Frequency> fResolutionBandwidth = 0;
     /// Reference power (YAML `referencePower`, dBm)
     double fReferencePower = 0;
     /// Whether the preamplifier was on (YAML `preamplifier`)
     bool fPreamplifier = false;
     /// Center frequency of the acquisition (YAML `centerFrequency`, MHz)
-    TRestWithUnits fCenterFrequency = 0;
+    TRestWithUnits<REST_Units::Frequency> fCenterFrequency = 0;
     /// Attenuation (YAML `attenuation`, dB)
     double fAttenuation = 0;
     /// Calibration file of the run (YAML `calibrationFile`)

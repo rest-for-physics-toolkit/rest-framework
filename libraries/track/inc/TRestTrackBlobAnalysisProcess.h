@@ -46,7 +46,7 @@ class TRestTrackBlobAnalysisProcess : public TRestEventProcess {
     double fHitsToCheckFraction = 0.2;
 
     /// Radii of the spheres around the blobs, one entry of the Q observables per radius
-    std::vector<TRestWithUnits> fRadii = {};
+    std::vector<TRestWithUnits<REST_Units::Length>> fRadii = {};
 
     /// \brief Default constructor, with the default parameters.
     TRestTrackBlobAnalysisProcess();

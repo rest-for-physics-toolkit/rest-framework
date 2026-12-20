@@ -130,7 +130,7 @@ YAML::Node ReadMetadataStore(const std::string& fileName);
 YAML::Node ReadMetadataHistory(TFile* file);
 
 /// \brief Parameter `key` of the node, or the default if it is not given. Unlike ReadParamOrDefault the
-/// node is not modified. T = TRestWithUnits for a number with units (e.g. "300 V").
+/// node is not modified. T = TRestWithUnits<quantity> for a number with units (e.g. "300 V").
 template <typename T>
 T GetParam(const YAML::Node& node, const std::string& key, const T& defaultValue = T()) {
     return node[key] ? node[key].as<T>() : defaultValue;

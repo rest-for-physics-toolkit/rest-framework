@@ -5,13 +5,17 @@
 #include <TMath.h>
 #include <yaml-cpp/yaml.h>
 
+#include <array>
 #include <cctype>
 #include <cmath>
+#include <cstdint>
 #include <iomanip>
 #include <map>
 #include <optional>
 #include <sstream>
 #include <string>
+#include <utility>
+#include <vector>
 
 #include "TRestLogManager.h"
 
@@ -112,8 +116,91 @@ inline std::map<std::string, std::pair<Physical_Unit, double>> REST_Units_Map = 
     {"MBq", {Frequency, 1.}},
 };
 
-/// \brief Factor to REST units of a units expression (e.g. "kV/cm", "keV^2"); 1 if empty. Throws
-/// std::invalid_argument if a unit is unknown or the expression is not valid.
+/// Dimension of a units expression: the exponent of each base quantity (indexed by Physical_Unit, from Energy
+/// to Angle); a frequency is a time^-1 (MHz = 1/us), e.g. "V/mm" is Voltage^1 Length^-1
+using Dimension = std::array<int, Frequency>;
+
+/// Factor to REST units and dimension of a units expression
+struct Units {
+    double factor = 1;      ///< Factor to REST units
+    Dimension dimension{};  ///< Exponent of each base quantity
+};
+
+/// \brief Factor to REST units and dimension of a units expression (e.g. "kV/cm", "keV^2"); 1 and no
+/// dimension if empty. Throws std::invalid_argument if a unit is unknown or the expression is not valid.
+Units ParseUnits(const std::string& UnitsExpr);
+
+/// A physical quantity, as the dimension of its units packed in an integer (7 bits per exponent), so that
+/// it can be a template argument (TRestWithUnits; C++17 has no class template arguments). A base quantity
+/// of Physical_Unit converts to it (ToQuantity; Frequency is Time^-1) and quantities combine with * and /,
+/// e.g. Voltage / Length / Pressure for a reduced field
+enum class Quantity : std::uint64_t {};
+
+/// \brief The dimension of a quantity
+constexpr Dimension GetDimension(Quantity quantity) {
+    Dimension dimension{};
+    const auto code = static_cast<std::uint64_t>(quantity);
+    for (size_t i = 0; i < dimension.size(); i++) {
+        const int exponent = static_cast<int>((code >> (7 * i)) & 0x7F);
+        dimension[i] = exponent < 64 ? exponent : exponent - 128;
+    }
+    return dimension;
+}
+/// \brief The quantity of a dimension (exponents from -64 to 63)
+constexpr Quantity MakeQuantity(const Dimension& dimension) {
+    std::uint64_t code = 0;
+    for (size_t i = 0; i < dimension.size(); i++) {
+        code |= (static_cast<std::uint64_t>(dimension[i]) & 0x7F) << (7 * i);
+    }
+    return static_cast<Quantity>(code);
+}
+
+/// \brief A base quantity (NOT_A_UNIT: without dimension)
+constexpr Quantity ToQuantity(Physical_Unit unit) {
+    Dimension dimension{};
+    if (unit == Frequency) {
+        dimension[Time] = -1;
+    } else if (unit != NOT_A_UNIT) {
+        dimension[unit] = 1;
+    }
+    return MakeQuantity(dimension);
+}
+/// \brief The quantity itself
+constexpr Quantity ToQuantity(Quantity quantity) { return quantity; }
+
+/// \brief The product of two quantities (the sum of their dimensions)
+constexpr Quantity operator*(Quantity a, Quantity b) {
+    Dimension dimension = GetDimension(a);
+    const Dimension other = GetDimension(b);
+    for (size_t i = 0; i < dimension.size(); i++) dimension[i] += other[i];
+    return MakeQuantity(dimension);
+}
+/// \brief The quotient of two quantities (the difference of their dimensions)
+constexpr Quantity operator/(Quantity a, Quantity b) {
+    Dimension dimension = GetDimension(a);
+    const Dimension other = GetDimension(b);
+    for (size_t i = 0; i < dimension.size(); i++) dimension[i] -= other[i];
+    return MakeQuantity(dimension);
+}
+// With a base quantity: a Quantity (not the integer arithmetic of the enumeration)
+constexpr Quantity operator*(Physical_Unit a, Physical_Unit b) { return ToQuantity(a) * ToQuantity(b); }
+constexpr Quantity operator/(Physical_Unit a, Physical_Unit b) { return ToQuantity(a) / ToQuantity(b); }
+constexpr Quantity operator*(Quantity a, Physical_Unit b) { return a * ToQuantity(b); }
+constexpr Quantity operator/(Quantity a, Physical_Unit b) { return a / ToQuantity(b); }
+constexpr Quantity operator*(Physical_Unit a, Quantity b) { return ToQuantity(a) * b; }
+constexpr Quantity operator/(Physical_Unit a, Quantity b) { return ToQuantity(a) / b; }
+
+inline constexpr Quantity Dimensionless{};                   ///< A number without dimension (a direction)
+inline constexpr Quantity Velocity = Length / Time;          ///< mm/us
+inline constexpr Quantity ElectricField = Voltage / Length;  ///< V/mm
+/// Units of any quantity, not checked (e.g. a range of an observable); not combined with others
+inline constexpr Quantity AnyQuantity = static_cast<Quantity>(std::uint64_t{1} << 63);
+
+/// \brief The REST units of a quantity, e.g. "V/mm", "mm/us", "MHz" (Time^-1); "" without dimension, "any
+/// units" for AnyQuantity
+std::string GetRESTUnits(Quantity quantity);
+
+/// \brief Factor to REST units of a units expression (ParseUnits)
 double ParseUnit(const std::string& UnitsExpr);
 
 /// \brief A value in REST units written in the SI unit of the quantity (eV, s, m, g, V, T, bar, rad, Hz) with
@@ -214,55 +301,68 @@ bool SetGeoManagerDefaultUnits();
 /// (ParseUnit), e.g. "5 apples".
 std::optional<double> ParseValueWithUnits(const std::string& text);
 
+/// \brief Throws std::invalid_argument if a number with units (e.g. "1 kV") is not of the expected quantity
+/// (e.g. Voltage / Length). A plain number (in REST units), a text that is not a number, invalid units (an
+/// error of the conversion) and AnyQuantity are not checked.
+void CheckDimension(const std::string& text, Quantity expected);
+
 }  // namespace REST_Units
 
-// ============================================================================
-// TRestWithUnits Wrapper (Acts transparently as a double in C++)
-// ============================================================================
-/// \brief A number read from the configuration with optional units, e.g. `energy: "5.9 keV"` or
-/// `voltage: 300`, stored in REST units (REST_Units::ParseValueWithUnits); it converts to and from double.
-/// The YAML written back (UpdateYAMLFromParams) is the plain number in REST units. Reading a text that is
-/// not a number with valid units throws (YAML::TypedBadConversion).
-struct TRestWithUnits {
+namespace REST_Units {
+/// \brief A number of a quantity read from the configuration with optional units, stored in REST units
+/// (ParseValueWithUnits); it converts to and from double. Used through TRestWithUnits.
+template <Quantity Q>
+struct WithUnits {
     double value = 0.0;  ///< Value in REST units
 
-    TRestWithUnits() = default;
+    WithUnits() = default;
     /// \brief A value already in REST units
-    TRestWithUnits(double v) : value(v) {}
+    WithUnits(double v) : value(v) {}
 
     /// \brief The value, usable as a double
     operator double&() { return value; }
     /// \brief The value, usable as a double
     operator const double&() const { return value; }
     /// \brief Sets the value (in REST units)
-    TRestWithUnits& operator=(double v) {
+    WithUnits& operator=(double v) {
         value = v;
         return *this;
     }
 };
+}  // namespace REST_Units
 
-// ============================================================================
-// yaml-cpp Specialization for TRestWithUnits
-// ============================================================================
+/// \brief A number of a quantity read from the configuration with optional units, e.g. `energy: "5.9 keV"` or
+/// `energy: 5.9` (REST units) for a TRestWithUnits<REST_Units::Energy>, stored in REST units; it converts to
+/// and from double. The quantity is a base one (REST_Units::Time), a combination (Velocity, Length / Time,
+/// ElectricField / Pressure, Dimensionless for a direction) or AnyQuantity. Units of another quantity are an
+/// error ("'5 mm' is not in units of keV"). The YAML written back (UpdateYAMLFromParams) is the plain number.
+template <auto Q>
+using TRestWithUnits = REST_Units::WithUnits<REST_Units::ToQuantity(Q)>;
+/// A pair (e.g. a range) of numbers with units of a quantity
+template <auto Q>
+using TRestPairWithUnits = std::pair<TRestWithUnits<Q>, TRestWithUnits<Q>>;
+
 namespace YAML {
-/// \brief yaml-cpp conversion of TRestWithUnits: decode parses the units and replaces the node by the plain
-/// number in REST units; encode writes the plain number
-template <>
-struct convert<TRestWithUnits> {
+/// \brief yaml-cpp conversion of a number with units: decode checks the quantity of the units, parses them
+/// and replaces the node by the plain number in REST units; encode writes the plain number
+template <REST_Units::Quantity Q>
+struct convert<REST_Units::WithUnits<Q>> {
     /// \brief Node with the value in REST units
-    static Node encode(const TRestWithUnits& rhs) {
+    static Node encode(const REST_Units::WithUnits<Q>& rhs) {
         Node node;
         node = rhs.value;  // Writes back as a clean plain double to the .root file
         return node;
     }
 
     /// \brief Value of a scalar with optional units; false (yaml-cpp throws) if it is not a number with
-    /// valid units
-    static bool decode(const Node& node, TRestWithUnits& rhs) {
+    /// valid units. Throws std::invalid_argument if the units are of another quantity.
+    static bool decode(const Node& node, REST_Units::WithUnits<Q>& rhs) {
         if (!node || !node.IsScalar()) return false;
 
+        const std::string text = node.as<std::string>();
+        REST_Units::CheckDimension(text, Q);
         // Not a number with valid units: false, yaml-cpp throws (TypedBadConversion)
-        const auto parsed = REST_Units::ParseValueWithUnits(node.as<std::string>());
+        const auto parsed = REST_Units::ParseValueWithUnits(text);
         if (!parsed) return false;
         const double val = *parsed;
         rhs.value = val;

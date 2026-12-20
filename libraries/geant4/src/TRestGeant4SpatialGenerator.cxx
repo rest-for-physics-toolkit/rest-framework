@@ -50,7 +50,10 @@ static const bool TRestGeant4SpatialGenerator_FieldsRegistered = []() {
 
 namespace {
 
-XYZVector ToVector(const array<TRestWithUnits, 3>& values) { return {values[0], values[1], values[2]}; }
+template <typename T>
+XYZVector ToVector(const array<T, 3>& values) {
+    return {values[0], values[1], values[2]};
+}
 
 }  // namespace
 

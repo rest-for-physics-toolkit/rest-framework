@@ -146,11 +146,11 @@ void TRestDetectorDriftResponse::LoadConfig() {
     UpdateYAMLFromParams<TRestDetectorDriftResponse>(fNode);
 }
 
-std::pair<TRestWithUnits, TRestWithUnits>& TRestDetectorDriftResponse::Range(int axis) {
+TRestPairWithUnits<REST_Units::Length>& TRestDetectorDriftResponse::Range(int axis) {
     return axis == 0 ? fXRange : (axis == 1 ? fYRange : fZRange);
 }
 
-const std::pair<TRestWithUnits, TRestWithUnits>& TRestDetectorDriftResponse::Range(int axis) const {
+const TRestPairWithUnits<REST_Units::Length>& TRestDetectorDriftResponse::Range(int axis) const {
     return axis == 0 ? fXRange : (axis == 1 ? fYRange : fZRange);
 }
 
@@ -188,7 +188,7 @@ XYZVector TRestDetectorDriftResponse::GetNodePosition(size_t index) const {
     const int i = index % fGridNodes[0];
     const int j = (index / fGridNodes[0]) % fGridNodes[1];
     const int k = index / (static_cast<size_t>(fGridNodes[0]) * fGridNodes[1]);
-    auto coordinate = [](const std::pair<TRestWithUnits, TRestWithUnits>& range, int n, int node) {
+    auto coordinate = [](const TRestPairWithUnits<REST_Units::Length>& range, int n, int node) {
         return range.first + (range.second - range.first) * node / (n - 1);
     };
     return {coordinate(fXRange, fGridNodes[0], i), coordinate(fYRange, fGridNodes[1], j),
@@ -240,7 +240,7 @@ bool TRestDetectorDriftResponse::Neighbours(const XYZVector& position, std::arra
                                             std::array<double, 8>& weights) const {
     if (GetNumberOfNodes() == 0 || fNodes.size() != GetNumberOfNodes()) return false;
     const double coordinates[3] = {position.X(), position.Y(), position.Z()};
-    const std::pair<TRestWithUnits, TRestWithUnits>* ranges[3] = {&fXRange, &fYRange, &fZRange};
+    const TRestPairWithUnits<REST_Units::Length>* ranges[3] = {&fXRange, &fYRange, &fZRange};
     int first[3];
     double fraction[3];
     for (int axis = 0; axis < 3; axis++) {

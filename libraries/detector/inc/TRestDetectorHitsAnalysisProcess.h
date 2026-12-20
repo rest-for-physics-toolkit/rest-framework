@@ -60,17 +60,17 @@ class TRestDetectorHitsAnalysisProcess : public TRestEventProcess {
     bool fGaussFit = false;
     /// Gaussian fits along X, Y and Z: 0, strips (of width the smallest distance between positions); > 0,
     /// a continuous coordinate with this resolution of each position, as the drift (0.1 mm by default)
-    std::array<TRestWithUnits, 3> fGaussResolution = {0.0, 0.0, 0.1};
+    std::array<TRestWithUnits<REST_Units::Length>, 3> fGaussResolution = {0.0, 0.0, 0.1};
 
     /// Fiducial cylinder for FiducialEnergy: center, axis direction, radius (0: none) and length along the
     /// axis, centered on the center (0: infinite)
-    std::array<TRestWithUnits, 3> fFiducialCenter = {0.0, 0.0, 0.0};
+    std::array<TRestWithUnits<REST_Units::Length>, 3> fFiducialCenter = {0.0, 0.0, 0.0};
     /// Direction of the axis of the fiducial cylinder (any length)
     std::array<double, 3> fFiducialAxis = {0, 0, 1};
     /// Radius of the fiducial cylinder (0: no FiducialEnergy)
-    TRestWithUnits fFiducialRadius = 0;
+    TRestWithUnits<REST_Units::Length> fFiducialRadius = 0;
     /// Length of the fiducial cylinder along its axis, centred on fiducialCenter (0: infinite)
-    TRestWithUnits fFiducialLength = 0;
+    TRestWithUnits<REST_Units::Length> fFiducialLength = 0;
 
     /// \brief Default constructor (no configuration).
     TRestDetectorHitsAnalysisProcess();

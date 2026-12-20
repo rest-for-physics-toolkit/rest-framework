@@ -13,8 +13,11 @@
 
 namespace REST_Units {
 
-double ParseUnit(const std::string& UnitsExpr) {
-    if (UnitsExpr.empty()) return 1.0;
+/// The factor is the product of the factors of the units, each to its exponent (divided after a '/'), and the
+/// dimension the sum of their dimensions (a frequency unit counts as time^-1)
+Units ParseUnits(const std::string& UnitsExpr) {
+    Units units;
+    if (UnitsExpr.empty()) return units;
 
     std::string cleanExpr = TRestTools::CleanExpression(UnitsExpr);
 
@@ -73,12 +76,24 @@ double ParseUnit(const std::string& UnitsExpr) {
         } else {
             totalFactor /= unitFactor;
         }
+        const int power = currentMultiply ? exp : -exp;
+        if (it->second.first == Frequency) {
+            units.dimension[Time] -= power;
+        } else {
+            units.dimension[it->second.first] += power;
+        }
     }
 
-    return totalFactor;
+    units.factor = totalFactor;
+    return units;
 }
 
-std::optional<double> ParseValueWithUnits(const std::string& text) {
+double ParseUnit(const std::string& UnitsExpr) { return ParseUnits(UnitsExpr).factor; }
+
+namespace {
+/// The number at the start of a text (in its units) and the text after it, trimmed; nullopt if the text
+/// does not start with a number
+std::optional<std::pair<double, std::string>> SplitNumber(const std::string& text) {
     // The longest number at the start: "10eV" is 10 and "eV" (an incomplete exponent is not part of the
     // number), which a stream (>> double) fails to read. Read without the locale (classic). Not
     // std::from_chars: the libc++ of Xcode 16 has no floating point from_chars
@@ -110,15 +125,58 @@ std::optional<double> ParseValueWithUnits(const std::string& text) {
     number.imbue(std::locale::classic());
     double value = 0;
     if (!(number >> value)) return std::nullopt;
-    const std::string units = TRestTools::Trim(std::string(rest, end));
-    if (!units.empty()) {
+    return std::make_pair(value, TRestTools::Trim(std::string(rest, end)));
+}
+}  // namespace
+
+std::optional<double> ParseValueWithUnits(const std::string& text) {
+    const auto split = SplitNumber(text);
+    if (!split) return std::nullopt;
+    double value = split->first;
+    if (!split->second.empty()) {
         try {
-            value *= ParseUnit(units);
+            value *= ParseUnit(split->second);
         } catch (const std::invalid_argument&) {
             return std::nullopt;
         }
     }
     return value;
+}
+
+std::string GetRESTUnits(Quantity quantity) {
+    // The REST unit of each base quantity, in the order of Physical_Unit
+    static const std::array<std::string, Frequency> kSymbols = {"keV", "us", "mm",  "kg",
+                                                                "V",   "T",  "bar", "rad"};
+    if (quantity == AnyQuantity) return "any units";
+    const Dimension dimension = GetDimension(quantity);
+    auto power = [](const std::string& symbol, int exponent) {
+        return exponent == 1 ? symbol : symbol + "^" + std::to_string(exponent);
+    };
+    std::string numerator, denominator;
+    for (size_t i = 0; i < dimension.size(); i++) {
+        if (dimension[i] > 0) numerator += (numerator.empty() ? "" : "*") + power(kSymbols[i], dimension[i]);
+        if (dimension[i] < 0) denominator += "/" + power(kSymbols[i], -dimension[i]);
+    }
+    if (numerator.empty() && denominator == "/us") return "MHz";
+    if (numerator.empty() && !denominator.empty()) numerator = "1";
+    return numerator + denominator;
+}
+
+void CheckDimension(const std::string& text, Quantity expected) {
+    if (expected == AnyQuantity) return;
+    const auto split = SplitNumber(text);
+    if (!split || split->second.empty()) return;
+    Dimension given{};
+    try {
+        given = ParseUnits(split->second).dimension;
+    } catch (const std::invalid_argument&) {
+        return;  // Not valid units: the conversion throws
+    }
+    if (given != GetDimension(expected)) {
+        const std::string units = GetRESTUnits(expected);
+        const std::string what = units.empty() ? "a number without dimension" : "in units of " + units;
+        throw std::invalid_argument("'" + TRestTools::Trim(text) + "' is not " + what);
+    }
 }
 
 bool SetGeoManagerDefaultUnits() {

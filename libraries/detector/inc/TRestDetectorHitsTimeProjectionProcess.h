@@ -31,7 +31,7 @@ class TRestDetectorHitsTimeProjectionProcess : public TRestEventProcess {
     std::string fMediumName = "";
     /// Drift velocity (position units per time unit). If > 0 it overrides the one of the medium (e.g. an
     /// effective velocity tuned with data); written with the one used.
-    TRestWithUnits fDriftVelocity = 0;  // mm/us
+    TRestWithUnits<REST_Units::Velocity> fDriftVelocity = 0;  // mm/us
 
     /// \brief Default constructor (no configuration).
     TRestDetectorHitsTimeProjectionProcess();

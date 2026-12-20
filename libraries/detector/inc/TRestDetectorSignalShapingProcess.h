@@ -32,7 +32,7 @@ class TRestDetectorSignalShapingProcess : public TRestEventProcess {
     /// Response type: gaus, exponential, shaper or shaperSin (TRestPulseShapeAnalysis::ShapingFunction)
     std::string fShapingType = "shaperSin";
     /// Width of the response (sigma for gaus, time constant otherwise)
-    TRestWithUnits fShapingTime = 1;  // us
+    TRestWithUnits<REST_Units::Time> fShapingTime = 1;  // us
     /// Height of the pulse of an isolated charge per unit of charge
     double fGain = 1;
 

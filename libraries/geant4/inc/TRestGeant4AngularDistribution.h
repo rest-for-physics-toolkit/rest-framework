@@ -100,7 +100,7 @@ class TRestGeant4AngularDistributionFlux : public TRestGeant4AngularDistribution
 class TRestGeant4AngularDistributionIsotropic : public TRestGeant4AngularDistribution {
    public:
     /// `isotropicConeHalfAngle` (rad, in [0, pi]); 0: uniform in 4 pi
-    TRestWithUnits fIsotropicConeHalfAngle = 0.0;
+    TRestWithUnits<REST_Units::Angle> fIsotropicConeHalfAngle = 0.0;
 
     TRestGeant4AngularDistributionIsotropic() = default;
     /// \brief Configured from the `angular` section.
@@ -123,7 +123,7 @@ class TRestGeant4AngularDistributionFormula : public TRestGeant4AngularDistribut
    public:
     /// `formula`: Cos2, Cos3 or Sin2theta (TRestGeant4PrimaryGeneratorTypes::AngularDistributionFormulas)
     std::string fFormula;
-    std::pair<TRestWithUnits, TRestWithUnits> fRange = {0.0, TMath::Pi()};  ///< `range` (rad)
+    TRestPairWithUnits<REST_Units::Angle> fRange = {0.0, TMath::Pi()};  ///< `range` (rad)
     size_t fFormulaNPoints = 500;  ///< `formulaNPoints`: points of the TF1 used to sample
 
     TRestGeant4AngularDistributionFormula() = default;
@@ -151,7 +151,7 @@ class TRestGeant4AngularDistributionTH1D : public TRestGeant4AngularDistribution
    public:
     std::string fFilename;    ///< `filename`: ROOT file with the histogram
     std::string fNameInFile;  ///< `nameInFile`: name of the TH1D in the file
-    std::pair<TRestWithUnits, TRestWithUnits> fRange = {0.0, TMath::Pi()};  ///< `range` (rad)
+    TRestPairWithUnits<REST_Units::Angle> fRange = {0.0, TMath::Pi()};  ///< `range` (rad)
 
     TRestGeant4AngularDistributionTH1D() = default;
     /// \brief Configured from the `angular` section.
@@ -181,7 +181,7 @@ class TRestGeant4AngularDistributionJoint : public TRestGeant4AngularDistributio
     std::string fFormula;     ///< `formula` (formula2): CosmicMuons
     std::string fFilename;    ///< `filename` (TH2D, cosmic)
     std::string fNameInFile;  ///< `nameInFile` (TH2D: histogram; cosmic: particle key)
-    std::pair<TRestWithUnits, TRestWithUnits> fRange = {0.0, TMath::Pi()};  ///< `range` of the angle (rad)
+    TRestPairWithUnits<REST_Units::Angle> fRange = {0.0, TMath::Pi()};  ///< `range` of the angle (rad)
     size_t fFormulaNPoints = 500;  ///< `formulaNPoints` of the angle axis (formula2)
 
     TRestGeant4AngularDistributionJoint() = default;

@@ -41,9 +41,9 @@ class TRestDetectorAvalancheProcess : public TRestEventProcess {
 
    public:
     /// Voltage across the amplification gap
-    TRestWithUnits fAmplificationVoltage = 0;  // V
+    TRestWithUnits<REST_Units::Voltage> fAmplificationVoltage = 0;  // V
     /// Amplification gap (uniform field amplificationVoltage / gap)
-    TRestWithUnits fGap = 0;  // mm
+    TRestWithUnits<REST_Units::Length> fGap = 0;  // mm
     /// Name of the TRestDetectorMedium (with `charge`). Empty: the only medium with `charge`.
     std::string fMediumName = "";
     /// Key of the amplification table. Only needed if the medium has several with the gap
@@ -70,7 +70,7 @@ class TRestDetectorAvalancheProcess : public TRestEventProcess {
     /// responseFile: given (>= 0), used instead of the one of the response
     /// (TRestDetectorAmplificationResponse::GetSharingSigma); negative (default), the one of the response.
     /// Written with the value used (0 with a gain table)
-    TRestWithUnits fSharingSigma = -1;
+    TRestWithUnits<REST_Units::Length> fSharingSigma = -1;
 
     /// \brief Default constructor (no configuration).
     TRestDetectorAvalancheProcess();

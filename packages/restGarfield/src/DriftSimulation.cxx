@@ -296,8 +296,8 @@ void RunDriftResponse(const TRestDetectorMedium& medium, TRestDetectorDriftRespo
     RESTInfo << "restGarfield: computing the drift response " << fileName << " ("
              << response.GetNumberOfNodes() << " nodes, " << response.fElectrons << " electrons each)"
              << RESTendl;
-    const std::pair<TRestWithUnits, TRestWithUnits>* ranges[3] = {&response.fXRange, &response.fYRange,
-                                                                  &response.fZRange};
+    const TRestPairWithUnits<REST_Units::Length>* ranges[3] = {&response.fXRange, &response.fYRange,
+                                                               &response.fZRange};
     for (int axis = 0; axis < 3; axis++) {
         RESTInfo << "    " << "xyz"[axis] << ": [" << ranges[axis]->first << ", " << ranges[axis]->second
                  << "] mm, " << response.fGridNodes[axis] << " nodes" << RESTendl;

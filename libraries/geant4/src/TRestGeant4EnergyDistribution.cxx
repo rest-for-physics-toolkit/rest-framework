@@ -42,7 +42,7 @@ static const bool TRestGeant4EnergyDistribution_FieldsRegistered = []() {
 namespace {
 
 /// A range with 0 <= min < max
-void CheckRange(const pair<TRestWithUnits, TRestWithUnits>& range, const string& className) {
+void CheckRange(const TRestPairWithUnits<REST_Units::Energy>& range, const string& className) {
     if (range.first < 0 || range.first >= range.second) {
         throw runtime_error(className + ": 'range' must be [min, max] with 0 <= min < max");
     }

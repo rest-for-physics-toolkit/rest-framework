@@ -35,7 +35,7 @@ namespace {
 class TestMetadata : public TRestMetadata {
    public:
     int fCount = 1;
-    TRestWithUnits fEnergy = 2.;
+    TRestWithUnits<REST_Units::Energy> fEnergy = 2.;
     std::string fLabel = "default";
     std::vector<std::string> fNames;
     std::map<std::string, double> fWeights;
@@ -185,6 +185,13 @@ TEST(Metadata, InvalidValuesThrow) {
     const std::string message = ErrorOf([] { TestMetadata("myTest", YAML::Load("count: many")); });
     EXPECT_NE(message.find("myTest"), std::string::npos) << message;
     EXPECT_NE(message.find("count"), std::string::npos) << message;
+
+    // Units of another quantity than those of the field: an error; a plain number is in REST units
+    const std::string units = ErrorOf([] { TestMetadata("myTest", YAML::Load("energy: 5 mm")); });
+    EXPECT_NE(units.find("'energy'"), std::string::npos) << units;
+    EXPECT_NE(units.find("keV"), std::string::npos) << units;
+    EXPECT_DOUBLE_EQ(TestMetadata("test", YAML::Load("energy: 5 MeV")).fEnergy, 5000.);
+    EXPECT_DOUBLE_EQ(TestMetadata("test", YAML::Load("energy: 5")).fEnergy, 5.);
 }
 
 TEST(Metadata, NameAndVerbose) {

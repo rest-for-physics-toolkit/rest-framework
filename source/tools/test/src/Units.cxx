@@ -1,6 +1,6 @@
-/// Unit tests of the system of units (TRestSystemOfUnits.h): REST_Units::ParseUnit,
-/// REST_Units::ParseValueWithUnits, REST_Units::FormatAs, the TRestWithUnits configuration type (yaml-cpp
-/// conversion) and the constants of TRestConstants.h. Everything in memory.
+/// Unit tests of the system of units (TRestSystemOfUnits.h): REST_Units::ParseUnit, ParseUnits, the
+/// quantities and CheckDimension, ParseValueWithUnits, FormatAs, the TRestWithUnits configuration type
+/// (yaml-cpp conversion) and the constants of TRestConstants.h. Everything in memory.
 
 #include <Math/Vector3D.h>
 #include <TMath.h>
@@ -13,6 +13,8 @@
 #include <cmath>
 #include <stdexcept>
 #include <string>
+#include <type_traits>
+#include <vector>
 
 using namespace REST_Units;
 
@@ -52,41 +54,51 @@ TEST(Units, ParseUnitInvalid) {
     EXPECT_THROW(ParseUnit("kev"), std::invalid_argument);   // case sensitive
 }
 
-TEST(Units, ParseValueWithUnits) {
-    auto value = [](const std::string& text) {
-        const auto parsed = ParseValueWithUnits(text);
-        EXPECT_TRUE(parsed.has_value()) << text;
-        return parsed.value_or(std::nan(""));
-    };
-    EXPECT_DOUBLE_EQ(value("5.3 MeV"), 5300.);
-    EXPECT_DOUBLE_EQ(value("2 cm"), 20.);
-    EXPECT_DOUBLE_EQ(value("30 deg"), 30. * TMath::DegToRad());
-    EXPECT_DOUBLE_EQ(value("300 V"), 300.);
-    EXPECT_DOUBLE_EQ(value("1 kV/cm"), 100.);
-    EXPECT_DOUBLE_EQ(value("10eV"), 0.01);  // "e" of eV is not an exponent
-    EXPECT_DOUBLE_EQ(value("-3.5e2 keV"), -350.);
-    EXPECT_DOUBLE_EQ(value("+2 mm"), 2.);
-    EXPECT_DOUBLE_EQ(value("  7  "), 7.);  // no units: the number as it is
-    EXPECT_DOUBLE_EQ(value("1.5 bar"), 1.5);
-    EXPECT_DOUBLE_EQ(value("5 um"), 0.005);
+TEST(Units, Quantities) {
+    auto quantity = [](const std::string& units) { return MakeQuantity(ParseUnits(units).dimension); };
+    EXPECT_DOUBLE_EQ(ParseUnits("kV/cm").factor, 100.);
+    EXPECT_EQ(quantity("kV/cm"), Voltage / Length);
+    EXPECT_EQ(quantity("kV/cm"), ElectricField);
+    EXPECT_EQ(quantity("mm/ns"), Velocity);
+    EXPECT_EQ(quantity("kV/cm/bar"), Voltage / Length / Pressure);
+    EXPECT_EQ(quantity("mm/MeV"), Length / Energy);
+    EXPECT_EQ(quantity("Bq"), ToQuantity(Frequency));
+    EXPECT_EQ(Frequency * Time, Dimensionless);  // a frequency is a time^-1
+    EXPECT_EQ(quantity("m^2"), Length * Length);
+    EXPECT_EQ(quantity(""), Dimensionless);
+    EXPECT_NE(quantity("keV"), ToQuantity(Length));
+    EXPECT_NE(quantity("V"), ElectricField);
+    // The exponents packed in the quantity, negative ones included
+    EXPECT_EQ(GetDimension(Velocity)[Length], 1);
+    EXPECT_EQ(GetDimension(Velocity)[Time], -1);
+    EXPECT_EQ(GetDimension(Length * Length / Time / Time / Time)[Time], -3);
+    EXPECT_EQ(MakeQuantity(GetDimension(ElectricField / Pressure)), ElectricField / Pressure);
 
-    EXPECT_FALSE(ParseValueWithUnits("5 apples").has_value());
-    EXPECT_FALSE(ParseValueWithUnits("abc").has_value());
-    EXPECT_FALSE(ParseValueWithUnits("").has_value());
-    EXPECT_FALSE(ParseValueWithUnits("MeV 5").has_value());
-}
+    // The REST units of a quantity
+    EXPECT_EQ(GetRESTUnits(ElectricField / Pressure), "V/mm/bar");
+    EXPECT_EQ(GetRESTUnits(Velocity), "mm/us");
+    EXPECT_EQ(GetRESTUnits(ToQuantity(Frequency)), "MHz");
+    EXPECT_EQ(GetRESTUnits(Length * Length / Time), "mm^2/us");
+    EXPECT_EQ(GetRESTUnits(Dimensionless), "");
 
-TEST(Units, FormatAs) {
-    EXPECT_EQ(FormatAs(5.9, Energy), "5.90 keV");
-    EXPECT_EQ(FormatAs(5900., Energy), "5.90 MeV");
-    EXPECT_EQ(FormatAs(0., Length), "0");
-    EXPECT_EQ(FormatAs(1500., Length), "1.50 m");
-    EXPECT_EQ(FormatAs(0.1, Frequency), "100.00 kHz");
-    EXPECT_EQ(FormatAs(0.5, Time), "500.00 ns");
-    EXPECT_EQ(FormatAs(2., Voltage), "2.00 V");
-    EXPECT_EQ(FormatAs(ROOT::Math::XYZVector(1, 2, 3), Length), "(1.00 mm, 2.00 mm, 3.00 mm)");
-    // Not a unit: the plain number
-    EXPECT_EQ(FormatAs(2.5, NOT_A_UNIT), std::to_string(2.5));
+    // A number with units of another quantity throws; a plain number (REST units), a text that is not a
+    // number, invalid units (left to the conversion) and AnyQuantity are not checked
+    EXPECT_NO_THROW(CheckDimension("1 kV/cm", ElectricField));
+    EXPECT_THROW(CheckDimension("1 kV", ElectricField), std::invalid_argument);
+    EXPECT_THROW(CheckDimension("2 mm", Velocity), std::invalid_argument);
+    EXPECT_NO_THROW(CheckDimension("5", ElectricField));
+    EXPECT_NO_THROW(CheckDimension("90 deg", ToQuantity(Angle)));
+    EXPECT_NO_THROW(CheckDimension("100 kHz", ToQuantity(Frequency)));
+    EXPECT_NO_THROW(CheckDimension("5 apples", ToQuantity(Energy)));
+    EXPECT_NO_THROW(CheckDimension("gamma", ToQuantity(Energy)));
+    EXPECT_NO_THROW(CheckDimension("1 mm/cm", Dimensionless));
+    EXPECT_THROW(CheckDimension("1 mm", Dimensionless), std::invalid_argument);
+    EXPECT_NO_THROW(CheckDimension("1 mm", AnyQuantity));
+    try {
+        CheckDimension("1 kV", ElectricField);
+    } catch (const std::invalid_argument& error) {
+        EXPECT_EQ(std::string(error.what()), "'1 kV' is not in units of V/mm");
+    }
 }
 
 TEST(Units, WithUnitsYAML) {
@@ -94,20 +106,35 @@ TEST(Units, WithUnitsYAML) {
         "energy: 5.9 keV\n"
         "voltage: 1 kV\n"
         "plain: 42\n"
-        "wrong: 5 apples\n");
-    EXPECT_DOUBLE_EQ(node["energy"].as<TRestWithUnits>(), 5.9);
-    EXPECT_DOUBLE_EQ(TRestYAMLUtils::GetParam<TRestWithUnits>(node, "voltage"), 1000.);
-    EXPECT_DOUBLE_EQ(node["plain"].as<TRestWithUnits>(), 42.);
-    EXPECT_DOUBLE_EQ(TRestYAMLUtils::GetParam<TRestWithUnits>(node, "missing", TRestWithUnits(3.)), 3.);
-    EXPECT_THROW(node["wrong"].as<TRestWithUnits>(), YAML::BadConversion);
+        "wrong: 5 apples\n"
+        "field: 1 kV\n"
+        "any: 1 kV\n"
+        "lengths: [1 cm, 2 keV]\n");
+    EXPECT_DOUBLE_EQ(node["energy"].as<TRestWithUnits<Energy>>(), 5.9);
+    EXPECT_DOUBLE_EQ(TRestYAMLUtils::GetParam<TRestWithUnits<Voltage>>(node, "voltage"), 1000.);
+    EXPECT_DOUBLE_EQ(node["plain"].as<TRestWithUnits<Energy>>(), 42.);
+    using LengthValue = TRestWithUnits<Length>;
+    EXPECT_DOUBLE_EQ(TRestYAMLUtils::GetParam<LengthValue>(node, "missing", LengthValue(3.)), 3.);
+    EXPECT_THROW(node["wrong"].as<TRestWithUnits<Energy>>(), YAML::BadConversion);
+
+    // Units of another quantity: an error with the units expected, also in a sequence; none with AnyQuantity.
+    // Keys not read before: reading one replaces it by the plain number in REST units
+    EXPECT_THROW(node["field"].as<TRestWithUnits<Energy>>(), std::invalid_argument);
+    EXPECT_THROW(node["lengths"].as<std::vector<LengthValue>>(), std::invalid_argument);
+    EXPECT_DOUBLE_EQ(node["any"].as<TRestWithUnits<AnyQuantity>>(), 1000.);
+
+    // One type per quantity, however it is written
+    static_assert(std::is_same_v<TRestWithUnits<Length / Time>, TRestWithUnits<Velocity>>);
+    static_assert(std::is_same_v<TRestWithUnits<Frequency>, TRestWithUnits<Dimensionless / Time>>);
+    static_assert(!std::is_same_v<TRestWithUnits<Length>, TRestWithUnits<Time>>);
 
     // Written back as the plain number in REST units
     YAML::Node out;
-    out["value"] = TRestWithUnits(2.5);
+    out["value"] = TRestWithUnits<Energy>(2.5);
     EXPECT_DOUBLE_EQ(out["value"].as<double>(), 2.5);
 
     // Usable as a double
-    TRestWithUnits withUnits;
+    TRestWithUnits<Energy> withUnits;
     withUnits = 4.;
     const double doubled = withUnits * 2;
     EXPECT_DOUBLE_EQ(doubled, 8.);

@@ -143,7 +143,8 @@ configuration (and geometry), not the parameters.
 - **Units**: the REST units are those of legacy (keV, us, mm, V, T, bar, rad...), but the unit is written in
   the value (`subEventTimeDelay: 100 us`, `driftField: 1 kV/cm`) instead of a `units="us"` attribute. In a
   list each element has its own unit (`energyRangeStored: [0, 20 MeV]`); a number without unit is in REST
-  units. An unknown unit or a non-number in a value with units is an error (legacy gave 0 or factor 1).
+  units. An unknown unit, a non-number in a value with units or a unit of another quantity than that of the
+  field (`driftField: 1 kV`) is an error (legacy gave 0 or factor 1, or converted any unit).
 - **Booleans** are YAML booleans (`true`/`false`).
 - **Text options** with a fixed set of values (`baselineOption`, `method`, `triggerMode`, `state`,
   `projections`, `peakModel`...) are case insensitive and normalised to their documented spelling, also in
@@ -780,8 +781,13 @@ Rules:
   `class`, `name` and `verbose` are accepted besides the registered fields of the class and its bases. A
   class reading a section shared with another object declares the other keys in `GetSharedNodeKeys`.
   Metadata read from a file written by REST are not checked.
-- **Units**: a member with units is a `TRestWithUnits` (a double in REST units, read from `"5.9 keV"`);
-  inside pairs and vectors too (`std::pair<TRestWithUnits, TRestWithUnits>`).
+- **Units**: a member with units is a `TRestWithUnits` of its quantity (a double in REST units, read from
+  `"5.9 keV"`), e.g. `TRestWithUnits<REST_Units::Energy>`; inside arrays and vectors too, and
+  `TRestPairWithUnits<REST_Units::Time>` for a pair. The quantity is a base one (`Energy`, `Time`, `Length`,
+  `Voltage`, `Pressure`, `Angle`, `Frequency`...) or a combination with `*` and `/`, e.g.
+  `TRestWithUnits<REST_Units::Voltage / REST_Units::Length>` (`ElectricField`, `Velocity` and
+  `Dimensionless` are defined). It is registered as any field; a value with units of another quantity is
+  an error when it is read.
 - **Options**: normalise text options between `UpdateParamsFromYAML` and `UpdateYAMLFromParams` with
   `fOption = TRestTools::NormalizeOption("key", fOption, kOptions)` and compare with the canonical
   spelling.
@@ -821,9 +827,9 @@ class TRestDetectorHitsSmearingProcess : public TRestEventProcess {
 ```cpp
 // restv2
 class TRestDetectorHitsSmearingProcess : public TRestEventProcess {
-    TRandom3 fRandom;                                  //!
+    TRandom3 fRandom;  //!
    public:
-    TRestWithUnits fEnergyReference = 5.9;             // registered as "energyReference"
+    TRestWithUnits<REST_Units::Energy> fEnergyReference = 5.9;  // registered as "energyReference"
     double fResolutionReference = 15;
     unsigned long fSeed = 0;
 

@@ -15,11 +15,11 @@ class TRestFibreFamily : public TRestMetadata {
     /// `axis`: direction of the fibres, "X", "Y" or "Z"
     std::string fAxis = "Z";
     /// `pitch`: distance between neighbour fibres, the same along both transverse axes
-    TRestWithUnits fPitch = 0;
+    TRestWithUnits<REST_Units::Length> fPitch = 0;
     /// `offset`: position of the first fibre along the two transverse axes (in cyclic order after the axis:
     /// X: Y and Z; Y: Z and X; Z: X and Y), from the lower corner of the box of the readout; in [0, size]
     /// (otherwise the family has no fibres and the configuration throws)
-    std::array<TRestWithUnits, 2> fOffset = {0.0, 0.0};
+    std::array<TRestWithUnits<REST_Units::Length>, 2> fOffset = {0.0, 0.0};
     /// `volume`: logical volume of the fibre in the GDML of the simulation (the placements written by
     /// TRestFibreReadout::WriteGDMLPlacements)
     std::string fVolume = "";
@@ -63,10 +63,10 @@ class TRestFibreFamily : public TRestMetadata {
 class TRestFibreReadoutParameters : public TRestMetadata {
    public:
     /// `size`: size of the box filled with fibres (the scintillator), along X, Y and Z
-    std::array<TRestWithUnits, 3> fSize = {0.0, 0.0, 0.0};
+    std::array<TRestWithUnits<REST_Units::Length>, 3> fSize = {0.0, 0.0, 0.0};
     /// `position`: centre of the box in the global frame (the placement of the scintillator volume, not
     /// rotated)
-    std::array<TRestWithUnits, 3> fPosition = {0.0, 0.0, 0.0};
+    std::array<TRestWithUnits<REST_Units::Length>, 3> fPosition = {0.0, 0.0, 0.0};
     /// `fibres`: the fibre families
     std::vector<TRestFibreFamily> fFibres;
 

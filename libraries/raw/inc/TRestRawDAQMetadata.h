@@ -49,11 +49,11 @@ class TRestRawDAQMetadata : public TRestMetadata {
     /// Events of a run, 0: no limit (YAML `nEvents`)
     int fNEvents = 0;
     /// Duration of a run, 0: no limit (YAML `time`)
-    TRestWithUnits fTime = 0;  // us
+    TRestWithUnits<REST_Units::Time> fTime = 0;  // us
     /// Size of a file that starts a new subrun (YAML `maxFileSize`, see TRestTools::ParseSizeToBytes)
     std::string fMaxFileSize = "1GB";
     /// Period of the rate printout and Prometheus update, at least 1 s (YAML `updateRate`)
-    TRestWithUnits fUpdateRate = 5e6;  // us
+    TRestWithUnits<REST_Units::Time> fUpdateRate = 5e6;  // us
     /// Address of the Prometheus exporter (YAML `prometheusAddress`)
     std::string fPrometheusAddress = "0.0.0.0:8080";
 

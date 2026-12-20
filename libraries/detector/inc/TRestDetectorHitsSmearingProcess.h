@@ -26,7 +26,7 @@ class TRestDetectorHitsSmearingProcess : public TRestEventProcess {
 
    public:
     /// Energy at which the resolution is known
-    TRestWithUnits fEnergyReference = 5.9;  // keV
+    TRestWithUnits<REST_Units::Energy> fEnergyReference = 5.9;  // keV
     /// Resolution (FWHM, in %) at fEnergyReference
     double fResolutionReference = 15;
     /// Only smear with the resolution not explained by the Fano factor of the medium (already applied by

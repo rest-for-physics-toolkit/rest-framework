@@ -61,8 +61,10 @@ const bool kRegistered = []() {
 
 using XYZVector = ROOT::Math::XYZVector;
 
-XYZVector ToVector(const std::array<TRestWithUnits, 3>& v) { return {v[0], v[1], v[2]}; }
-XYZVector ToVector(const std::array<double, 3>& v) { return {v[0], v[1], v[2]}; }
+template <typename T>
+XYZVector ToVector(const std::array<T, 3>& v) {
+    return {v[0], v[1], v[2]};
+}
 }  // namespace
 
 TRestDetectorHitsTransformationProcess::TRestDetectorHitsTransformationProcess() : TRestEventProcess() {

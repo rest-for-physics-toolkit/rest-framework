@@ -46,7 +46,7 @@ class TRestDetectorSignalPeaksFinderProcess : public TRestEventProcess {
     double fThreshold = 100;
 
     /// Minimum time between two peaks of the same signal
-    TRestWithUnits fDistance = 2;  // us
+    TRestWithUnits<REST_Units::Time> fDistance = 2;  // us
 
     /// Half of the number of points of the moving average used to find the peaks
     int fHalfWindow = 5;
@@ -62,7 +62,7 @@ class TRestDetectorSignalPeaksFinderProcess : public TRestEventProcess {
 
     /// A coincidence window starts at the earliest peak not yet in a window and contains all the peaks up to
     /// window after it
-    TRestWithUnits fWindow = 1;  // us
+    TRestWithUnits<REST_Units::Time> fWindow = 1;  // us
 
     /// \brief Default constructor (no configuration).
     TRestDetectorSignalPeaksFinderProcess();

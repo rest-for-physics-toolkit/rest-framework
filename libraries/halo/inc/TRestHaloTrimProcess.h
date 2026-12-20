@@ -31,7 +31,7 @@ class TRestHaloTrimProcess : public TRestEventProcess {
     /// Bins removed at each end of the spectrum (YAML `trimBins`)
     int fTrimBins = 0;
     /// Frequencies kept, MHz (YAML `frequencyRange`; not used if the second is not larger than the first)
-    std::pair<TRestWithUnits, TRestWithUnits> fFrequencyRange = {0, 0};
+    TRestPairWithUnits<REST_Units::Frequency> fFrequencyRange = {0, 0};
 
     /// \brief Default constructor (no configuration).
     TRestHaloTrimProcess();

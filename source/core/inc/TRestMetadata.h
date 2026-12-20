@@ -350,7 +350,8 @@ class TRestMetadataFieldRegistry {
     }
 
     /// \brief A member of a type convertible from YAML (YAML::convert), including YAML::Node for structured
-    /// configurations read by the class itself
+    /// configurations read by the class itself; a number with units is a TRestWithUnits of its quantity
+    /// (e.g. TRestWithUnits<REST_Units::Energy>, or a pair, array or vector of them)
     template <typename Class, typename MemberClass, typename T>
     void RegisterField(const std::string& yamlKey, T MemberClass::* memberPtr) {
         auto readFunc = [yamlKey, memberPtr](TRestMetadata* base, const YAML::Node& n) {

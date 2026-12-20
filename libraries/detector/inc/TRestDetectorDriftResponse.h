@@ -31,35 +31,35 @@ class TRestDetectorDriftResponse : public TRestMetadata {
     /// `fieldMap`: ASCII export of the field by CST Studio Suite (restGarfield LoadCSTFieldMap)
     std::string fFieldMap = "";
     /// `fieldMapOffset`: position (mm) of the origin of the CST frame in the detector frame
-    std::vector<TRestWithUnits> fFieldMapOffset = {0, 0, 0};
+    std::vector<TRestWithUnits<REST_Units::Length>> fFieldMapOffset = {0, 0, 0};
     /// `readouts`: YAML file with the TRestDetectorReadoutManager of the readout
     std::string fReadoutsFile = "";
     /// `readout`: name of the readout (empty: the data readout of the manager)
     std::string fReadoutName = "";
     /// `boundary`: distance (mm) from the readout to the plane where the drift ends (above the mesh, where
     /// the amplification response starts)
-    TRestWithUnits fBoundary = 0;
+    TRestWithUnits<REST_Units::Length> fBoundary = 0;
     /// `transportTable`: key of the transport table of the medium file (empty: the only one)
     std::string fTransportTable = "";
     /// `xRange`, `yRange`, `zRange`: grid of start points (mm, detector frame); a range not given ([0, 0])
     /// along an axis of the readout plane is the extent of the readout channels plus `margin` (set by
     /// restGarfield with SetRange)
-    std::pair<TRestWithUnits, TRestWithUnits> fXRange = {0, 0};
+    TRestPairWithUnits<REST_Units::Length> fXRange = {0, 0};
     /// `yRange` of the grid (mm)
-    std::pair<TRestWithUnits, TRestWithUnits> fYRange = {0, 0};
+    TRestPairWithUnits<REST_Units::Length> fYRange = {0, 0};
     /// `zRange` of the grid (mm)
-    std::pair<TRestWithUnits, TRestWithUnits> fZRange = {0, 0};
+    TRestPairWithUnits<REST_Units::Length> fZRange = {0, 0};
     /// `gridStep`: largest spacing (mm) of the nodes along x, y and z: each range is divided into the fewest
     /// equal steps not larger than it (at least 2 nodes per axis)
-    std::vector<TRestWithUnits> fGridStep = {};
+    std::vector<TRestWithUnits<REST_Units::Length>> fGridStep = {};
     /// `margin`: added on each side of the extent of the readout channels for a range not given (mm)
-    TRestWithUnits fMargin = 5;
+    TRestWithUnits<REST_Units::Length> fMargin = 5;
     /// `electrons`: primary electrons drifted from each node (at most 65535: 16-bit counts in the file)
     int fElectrons = 1000;
     /// `seed` of the drift (each node seeded from it and its index); 0: random
     long fSeed = 0;
     /// `stepSize`: distance step of the drift (mm, Garfield++ AvalancheMC)
-    TRestWithUnits fStepSize = 1;
+    TRestWithUnits<REST_Units::Length> fStepSize = 1;
     /// `positionBins`: bins per axis of the 2D histogram of the arrival position of each node
     int fPositionBins = 20;
     /// `timeBins`: bins of the histogram of the drift time of each node
@@ -160,8 +160,8 @@ class TRestDetectorDriftResponse : public TRestMetadata {
 
    private:
     /// The range of an axis (0: x, 1: y, 2: z)
-    std::pair<TRestWithUnits, TRestWithUnits>& Range(int axis);
-    const std::pair<TRestWithUnits, TRestWithUnits>& Range(int axis) const;
+    TRestPairWithUnits<REST_Units::Length>& Range(int axis);
+    const TRestPairWithUnits<REST_Units::Length>& Range(int axis) const;
     /// The nodes of the grid along each axis from its range and gridStep
     void UpdateGrid();
     /// The 8 neighbouring nodes of a position and their interpolation weights; false outside the grid

@@ -35,11 +35,13 @@
 /// \author JuanAn García <juanangp@unizar.es>
 class TRestGeant4BiasingVolume : public TRestMetadata {
    public:
-    std::array<TRestWithUnits, 3> fVolumePosition = {0.0, 0.0, 0.0};  ///< `position`: center (mm)
-    TRestWithUnits fVolumeSize = 0.0;  ///< `size`: side of the box or radius of the sphere (mm)
-    double fBiasingFactor = 1.0;       ///< `biasingFactor`
+    /// `position`: center (mm)
+    std::array<TRestWithUnits<REST_Units::Length>, 3> fVolumePosition = {0.0, 0.0, 0.0};
+    /// `size`: side of the box or radius of the sphere (mm)
+    TRestWithUnits<REST_Units::Length> fVolumeSize = 0.0;
+    double fBiasingFactor = 1.0;  ///< `biasingFactor`
     /// `energyRange` (keV) of the particles to bias
-    std::pair<TRestWithUnits, TRestWithUnits> fEnergyRange = {0.0, 1.0E20};
+    TRestPairWithUnits<REST_Units::Energy> fEnergyRange = {0.0, 1.0E20};
     std::string fVolumeType = "virtualBox";  ///< `type`: virtualBox or virtualSphere
 
     // --- Getters ---

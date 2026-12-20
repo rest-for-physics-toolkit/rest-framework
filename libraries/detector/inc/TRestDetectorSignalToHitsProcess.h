@@ -46,7 +46,7 @@ class TRestDetectorSignalToHitsProcess : public TRestEventProcess {
     int fSmoothingPoints = 5;
 
     /// Time window to integrate when method is intWindow
-    TRestWithUnits fIntWindow = 5;
+    TRestWithUnits<REST_Units::Time> fIntWindow = 5;
 
     /// Minimum mean value of the points of a window to create a hit when method is intWindow (the energy of
     /// the hit is that mean)

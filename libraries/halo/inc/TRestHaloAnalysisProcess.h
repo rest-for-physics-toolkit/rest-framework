@@ -62,7 +62,7 @@ class TRestHaloAnalysisProcess : public TRestEventProcess {
    public:
     /// Frequencies of the statistics, MHz (YAML `frequencyRange`; the whole spectrum if the second is not
     /// larger than the first)
-    std::pair<TRestWithUnits, TRestWithUnits> fFrequencyRange = {0, 0};
+    TRestPairWithUnits<REST_Units::Frequency> fFrequencyRange = {0, 0};
 
     /// \brief Default constructor (no configuration).
     TRestHaloAnalysisProcess();

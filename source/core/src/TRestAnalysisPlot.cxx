@@ -296,7 +296,7 @@ void TRestAnalysisPlot::ReadPanels() {
         CheckKeys(node, {"enabled", "textSize", "precision", "cuts", "labels"}, context);
         if (!GetParam<bool>(node, "enabled", true)) continue;
         Panel panel;
-        panel.textSize = GetParam<TRestWithUnits>(node, "textSize", panel.textSize);
+        panel.textSize = GetParam<double>(node, "textSize", panel.textSize);
         panel.precision = GetParam<int>(node, "precision", panel.precision);
         panel.cuts = GetList(node, "cuts");
         if (node["labels"]) {
@@ -347,13 +347,13 @@ void TRestAnalysisPlot::ReadPlots() {
         plot.gridY = GetParam<bool>(node, "gridY", plot.gridY);
         plot.legend = GetParam<bool>(node, "legend", plot.legend);
         plot.timeDisplay = GetParam<bool>(node, "timeDisplay", plot.timeDisplay);
-        plot.normalize = GetParam<TRestWithUnits>(node, "normalize", plot.normalize);
+        plot.normalize = GetParam<double>(node, "normalize", plot.normalize);
         plot.scale = GetParam<std::string>(node, "scale");
         plot.stackOption = GetParam<std::string>(node, "stackOption", plot.stackOption);
-        plot.marginLeft = GetParam<TRestWithUnits>(node, "marginLeft", plot.marginLeft);
-        plot.marginRight = GetParam<TRestWithUnits>(node, "marginRight", plot.marginRight);
-        plot.marginTop = GetParam<TRestWithUnits>(node, "marginTop", plot.marginTop);
-        plot.marginBottom = GetParam<TRestWithUnits>(node, "marginBottom", plot.marginBottom);
+        plot.marginLeft = GetParam<double>(node, "marginLeft", plot.marginLeft);
+        plot.marginRight = GetParam<double>(node, "marginRight", plot.marginRight);
+        plot.marginTop = GetParam<double>(node, "marginTop", plot.marginTop);
+        plot.marginBottom = GetParam<double>(node, "marginBottom", plot.marginBottom);
         plot.save = GetParam<std::string>(node, "save");
 
         auto readHisto = [&](const YAML::Node& histoNode) {
@@ -380,8 +380,8 @@ void TRestAnalysisPlot::ReadPlots() {
                             throw std::runtime_error("TRestAnalysisPlot '" + fName +
                                                      "': range needs [min, max]");
                         }
-                        variable.min = range[0].as<TRestWithUnits>();
-                        variable.max = range[1].as<TRestWithUnits>();
+                        variable.min = range[0].as<TRestWithUnits<REST_Units::AnyQuantity>>();
+                        variable.max = range[1].as<TRestWithUnits<REST_Units::AnyQuantity>>();
                     }
                     histo.variables.push_back(variable);
                 }

@@ -43,7 +43,7 @@ static const bool TRestGeant4AngularDistribution_FieldsRegistered = []() {
 namespace {
 
 /// An angle range within [0, pi] with min < max
-void CheckAngleRange(const pair<TRestWithUnits, TRestWithUnits>& range, const string& className) {
+void CheckAngleRange(const TRestPairWithUnits<REST_Units::Angle>& range, const string& className) {
     if (range.first < 0 || range.first >= range.second || range.second > TMath::Pi() + 1e-9) {
         throw runtime_error(className + ": 'range' must be [min, max] within [0, 180 deg] with min < max");
     }

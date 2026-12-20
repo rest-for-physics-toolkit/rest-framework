@@ -70,7 +70,7 @@ class TRestGeant4SpatialGenerator : public TRestMetadata {
 /// \brief `type: "point"`: all the primaries start at `position`.
 class TRestGeant4SpatialGeneratorPoint : public TRestGeant4SpatialGenerator {
    public:
-    std::array<TRestWithUnits, 3> fPosition = {0.0, 0.0, 0.0};  ///< `position` (mm)
+    std::array<TRestWithUnits<REST_Units::Length>, 3> fPosition = {0.0, 0.0, 0.0};  ///< `position` (mm)
 
     TRestGeant4SpatialGeneratorPoint() = default;
     /// \brief Configured from the `generator` section.
@@ -95,10 +95,13 @@ class TRestGeant4SpatialGeneratorShape : public TRestGeant4SpatialGenerator {
    public:
     std::string fFrom;   ///< `from`: GDML physical (or logical) volume; if given, no shape
     std::string fShape;  ///< `shape` (lower case), see the derived classes
-    std::array<TRestWithUnits, 3> fSize = {0.0, 0.0, 0.0};          ///< `size` (mm)
-    std::array<TRestWithUnits, 3> fPosition = {0.0, 0.0, 0.0};      ///< `position`: center (mm)
-    std::array<TRestWithUnits, 3> fRotationAxis = {0.0, 0.0, 1.0};  ///< `rotationAxis`
-    TRestWithUnits fRotationValue = 0.0;                            ///< `rotationValue` (rad)
+    std::array<TRestWithUnits<REST_Units::Length>, 3> fSize = {0.0, 0.0, 0.0};  ///< `size` (mm)
+    /// `position`: center (mm)
+    std::array<TRestWithUnits<REST_Units::Length>, 3> fPosition = {0.0, 0.0, 0.0};
+    /// `rotationAxis`
+    std::array<TRestWithUnits<REST_Units::Dimensionless>, 3> fRotationAxis = {0.0, 0.0, 1.0};
+    /// `rotationValue` (rad)
+    TRestWithUnits<REST_Units::Angle> fRotationValue = 0.0;
 
     TRestGeant4SpatialGeneratorShape() = default;
     /// \brief Keeps the node; the derived classes read their fields from it.
@@ -184,8 +187,8 @@ class TRestGeant4SpatialGeneratorSurface : public TRestGeant4SpatialGeneratorSha
 /// (TRestGeant4Metadata::GetCosmicExposureTime).
 class TRestGeant4SpatialGeneratorCosmic : public TRestGeant4SpatialGenerator {
    public:
-    TRestWithUnits fRadius = 0.0;  ///< `radius` (mm, 0: the world one, set by restG4)
-    double fFlux = 0;              ///< `flux`: of the source (counts / s / cm2), written when it is loaded
+    TRestWithUnits<REST_Units::Length> fRadius = 0.0;  ///< `radius` (mm, 0: the world one, set by restG4)
+    double fFlux = 0;  ///< `flux`: of the source (counts / s / cm2), written when it is loaded
 
     TRestGeant4SpatialGeneratorCosmic() = default;
     /// \brief Configured from the `generator` section.
@@ -242,13 +245,16 @@ class TRestGeant4CRYEngine {
 /// particles left are skipped (they count in the exposure of CRY, not in the events of Geant4).
 class TRestGeant4SpatialGeneratorCRY : public TRestGeant4SpatialGenerator {
    public:
-    std::array<TRestWithUnits, 3> fPosition = {0.0, 0.0, 0.0};      ///< `position`: CRY plane center (mm)
-    std::array<TRestWithUnits, 3> fVerticalAxis = {0.0, 1.0, 0.0};  ///< `verticalAxis`: the CRY +Z (up)
+    /// `position`: CRY plane center (mm)
+    std::array<TRestWithUnits<REST_Units::Length>, 3> fPosition = {0.0, 0.0, 0.0};
+    /// `verticalAxis`: the CRY +Z (up)
+    std::array<TRestWithUnits<REST_Units::Dimensionless>, 3> fVerticalAxis = {0.0, 1.0, 0.0};
 
     /// Results, written at the end of the simulation: showers simulated and their exposure (time simulated
     /// by CRY), to normalize to a rate
     int64_t fShowersUsed = 0;
-    TRestWithUnits fExposureTime = 0.0;  ///< `exposureTime`: exposure of the showers used (us)
+    /// `exposureTime`: exposure of the showers used (us)
+    TRestWithUnits<REST_Units::Time> fExposureTime = 0.0;
 
     /// The engine of CRY for a configuration (CRYSetup string, GetCRYSetup) and a seed
     using EngineFactory = std::function<std::unique_ptr<TRestGeant4CRYEngine>(const std::string&, long)>;

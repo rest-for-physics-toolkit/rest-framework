@@ -42,7 +42,7 @@ class TRestGeant4ActiveVolumeMetadata : public TRestMetadata {
     double fChance = 1.0;     ///< `chance`: probability (0 to 1) to store the hits of an event in the volume
     /// `maxStep`: Geant4 maximum step of every charged particle (electrons, muons, hadrons, alphas, ions) in
     /// the volume (mm, 0: no limit)
-    TRestWithUnits fMaxStep = 0.0;
+    TRestWithUnits<REST_Units::Length> fMaxStep = 0.0;
     /// If true, the volume is also sensitive (it triggers the event storage)
     bool fSensitive = false;
 
@@ -170,7 +170,7 @@ class TRestGeant4Metadata : public TRestMetadata {
     std::map<std::string, std::string> fProcessTypesMap;  ///< `processTypesMap`: process name -> type
 
     /// A pair storing the energy range, in keV, to decide if a particular event should be written to disk
-    std::pair<TRestWithUnits, TRestWithUnits> fEnergyRangeStored = {0.0, 1.0E20};
+    TRestPairWithUnits<REST_Units::Energy> fEnergyRangeStored = {0.0, 1.0E20};
 
     /// A vector to store the names of the active volumes
     std::vector<TRestGeant4ActiveVolumeMetadata> fActiveVolumesMetadata;
@@ -182,7 +182,7 @@ class TRestGeant4Metadata : public TRestMetadata {
     std::vector<double> fChance;
 
     /// A vector to store the maximum step size at a particular volume
-    std::vector<TRestWithUnits> fMaxStepSize;
+    std::vector<TRestWithUnits<REST_Units::Length>> fMaxStepSize;
 
     /// A vector containing the biasing volume properties (`biasingVolumes`), from the outermost to the
     /// innermost
@@ -200,7 +200,7 @@ class TRestGeant4Metadata : public TRestMetadata {
 
     /// Mean lifetime (PDG) of an unstable nucleus, in us, above which its decay starts a new sub-event (full
     /// chain) or is not simulated (as legacy: the lifetime of the nucleus, not the time of the hits)
-    TRestWithUnits fSubEventTimeDelay = 100.0;
+    TRestWithUnits<REST_Units::Time> fSubEventTimeDelay = 100.0;
 
     /// Defines if a radioactive isotope decay is simulated in full chain (true) or just a single decay
     /// (false)
@@ -276,7 +276,7 @@ class TRestGeant4Metadata : public TRestMetadata {
 
     /// The world magnetic field (`magneticField`) in Tesla: uniform, set by restG4 in every thread, none when
     /// it is zero
-    std::array<TRestWithUnits, 3> fMagneticField = {0.0, 0.0, 0.0};
+    std::array<TRestWithUnits<REST_Units::MagneticField>, 3> fMagneticField = {0.0, 0.0, 0.0};
 
     /// Index of each active volume in fActiveVolumes, for the lookups by name (non-persisted)
     std::map<std::string, int> fActiveVolumeIndex = {};  //!

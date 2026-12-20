@@ -64,7 +64,7 @@ class TRestGeant4EnergyDistribution : public TRestMetadata {
 /// \brief `type: "mono"`: `energy`.
 class TRestGeant4EnergyDistributionMono : public TRestGeant4EnergyDistribution {
    public:
-    TRestWithUnits fEnergy =
+    TRestWithUnits<REST_Units::Energy> fEnergy =
         0.0;  ///< `energy` (keV), 0 for a particle at rest (e.g. an ion that decays), not negative
 
     TRestGeant4EnergyDistributionMono() = default;
@@ -85,7 +85,7 @@ class TRestGeant4EnergyDistributionMono : public TRestGeant4EnergyDistribution {
 /// \brief `type: "flat"`: uniform in `range`.
 class TRestGeant4EnergyDistributionFlat : public TRestGeant4EnergyDistribution {
    public:
-    std::pair<TRestWithUnits, TRestWithUnits> fRange = {0.0, 0.0};  ///< `range` (keV)
+    TRestPairWithUnits<REST_Units::Energy> fRange = {0.0, 0.0};  ///< `range` (keV)
 
     TRestGeant4EnergyDistributionFlat() = default;
     /// \brief Configured from the `energy` section.
@@ -105,7 +105,7 @@ class TRestGeant4EnergyDistributionFlat : public TRestGeant4EnergyDistribution {
 /// \brief `type: "log"`: uniform in log(E) in `range` (minimum > 0).
 class TRestGeant4EnergyDistributionLog : public TRestGeant4EnergyDistribution {
    public:
-    std::pair<TRestWithUnits, TRestWithUnits> fRange = {0.0, 0.0};  ///< `range` (keV), minimum > 0
+    TRestPairWithUnits<REST_Units::Energy> fRange = {0.0, 0.0};  ///< `range` (keV), minimum > 0
 
     TRestGeant4EnergyDistributionLog() = default;
     /// \brief Configured from the `energy` section.
@@ -128,7 +128,7 @@ class TRestGeant4EnergyDistributionFormula : public TRestGeant4EnergyDistributio
    public:
     /// `formula`: CosmicNeutrons, FissionNeutronsU238, EnvironmentalGammas or EnvironmentalNeutrons
     std::string fFormula;
-    std::pair<TRestWithUnits, TRestWithUnits> fRange = {0.0, 1.0E20};  ///< `range` (keV)
+    TRestPairWithUnits<REST_Units::Energy> fRange = {0.0, 1.0E20};  ///< `range` (keV)
     size_t fFormulaNPoints = 5000;  ///< `formulaNPoints`: points of the TF1 used to sample
 
     TRestGeant4EnergyDistributionFormula() = default;
@@ -159,7 +159,7 @@ class TRestGeant4EnergyDistributionTH1D : public TRestGeant4EnergyDistribution {
    public:
     std::string fFilename;    ///< `filename`: ROOT file with the histogram
     std::string fNameInFile;  ///< `nameInFile`: name of the TH1D in the file
-    std::pair<TRestWithUnits, TRestWithUnits> fRange = {0.0, 1.0E20};  ///< `range` (keV)
+    TRestPairWithUnits<REST_Units::Energy> fRange = {0.0, 1.0E20};  ///< `range` (keV)
 
     TRestGeant4EnergyDistributionTH1D() = default;
     /// \brief Configured from the `energy` section.
@@ -190,7 +190,7 @@ class TRestGeant4EnergyDistributionJoint : public TRestGeant4EnergyDistribution 
     std::string fFormula;     ///< `formula` (formula2): CosmicMuons
     std::string fFilename;    ///< `filename` (TH2D, cosmic)
     std::string fNameInFile;  ///< `nameInFile` (TH2D: histogram; cosmic: particle key)
-    std::pair<TRestWithUnits, TRestWithUnits> fRange = {0.0, 1.0E20};  ///< `range` of the energy (keV)
+    TRestPairWithUnits<REST_Units::Energy> fRange = {0.0, 1.0E20};  ///< `range` of the energy (keV)
     size_t fFormulaNPoints = 5000;  ///< `formulaNPoints` of the energy axis (formula2)
 
     TRestGeant4EnergyDistributionJoint() = default;
