@@ -72,7 +72,8 @@ string Pick(const string& energyValue, const string& angularValue, const string&
 
 /// Reads a Decay0 file, in the format of bxdecay0 ("@nevents=", "@event_start" blocks) or in the old one of
 /// Decay0 (header "First event and full number of events:", then for each event its number, time and number
-/// of particles, and for each particle its Geant3 ID, momentum (MeV/c) and time), as legacy
+/// of particles, and for each particle its Geant3 ID, momentum (MeV/c) and time), as legacy. A file with less
+/// events than its header or cut in a particle is an error
 vector<vector<TRestGeant4ParticleState>> ReadDecay0(const string& fileName) {
     const string error = "TRestGeant4ParticleSource: Decay0 file '" + fileName + "': ";
     ifstream input(TRestTools::GetFullPath(fileName));
@@ -148,6 +149,11 @@ vector<vector<TRestGeant4ParticleState>> ReadDecay0(const string& fileName) {
             } else {
                 string name;
                 input >> id >> time >> px >> py >> pz >> name;
+            }
+            // Checked before the ID: a failed read leaves it 0, not a missing particle
+            if (!input) {
+                throw runtime_error(error + "truncated in its event " + to_string(event) + " (particle " +
+                                    to_string(i) + " of " + to_string(nParticles) + ")");
             }
             eventParticles.push_back(readParticle(id, px, py, pz));
         }

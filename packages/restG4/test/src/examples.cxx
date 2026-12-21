@@ -6,6 +6,7 @@
 #include <TFile.h>
 #include <TGraph.h>
 #include <TH2D.h>
+#include <TROOT.h>
 #include <TRestGeant4Event.h>
 #include <TRestGeant4Metadata.h>
 #include <TRestGeant4Track.h>
@@ -20,12 +21,15 @@
 #include <fstream>
 #include <functional>
 #include <limits>
+#include <map>
 #include <set>
 #include <sstream>
 #include <string>
 #include <tuple>
 #include <utility>
 #include <vector>
+
+#include "REST_Geant4_ListIsotopes.C"
 
 namespace fs = std::filesystem;
 using ROOT::Math::XYZVector;
@@ -73,6 +77,21 @@ bool RestManager(const std::string& example, const std::string& config, const st
 
 std::string Path(const std::string& example, const std::string& file) {
     return (Examples() / example / file).string();
+}
+
+/// Writes `output`, a copy of the configuration `config` of an example with `added` after the line
+/// `anchor`; false if the configuration has no such line
+bool WriteConfigWith(const std::string& example, const std::string& config, const std::string& output,
+                     const std::string& anchor, const std::string& added) {
+    std::ifstream input(Path(example, config));
+    std::stringstream text;
+    text << input.rdbuf();
+    std::string content = text.str();
+    const auto position = content.find(anchor);
+    if (position == std::string::npos) return false;
+    content.insert(position + anchor.size(), added);
+    std::ofstream(Path(example, output)) << content;
+    return true;
 }
 
 /// A restG4 output: its run, metadata and event
@@ -273,6 +292,56 @@ TEST(restG4Examples, MuonsFromPointInMagneticField) {
     EXPECT_LT(meanY, -20) << meanY;
 }
 
+// MuonsFromPoint with the upper detector a kill volume, or with a storage chance of 0.5. Killed: every muon
+// stops where it enters it, with a hit of the kill process and no energy there. Chance: its hits are stored
+// in about half of the events. The lower (sensitive) detector, crossed first, has energy in every event
+TEST(restG4Examples, KillVolumesAndChance) {
+    const std::string example = "04.MuonScan";
+    ASSERT_TRUE(WriteConfigWith(example, "MuonsFromPoint.yaml", "Kill.yaml", "    saveAllEvents: false\n",
+                                "    killVolumes: [\"det_up_01\"]\n"));
+    ASSERT_TRUE(WriteConfigWith(example, "MuonsFromPoint.yaml", "Chance.yaml",
+                                "      - name: \"det_up_01\"\n", "        chance: 0.5\n"));
+    constexpr int events = 200;
+    for (const std::string config : {"Kill", "Chance"}) {
+        ASSERT_TRUE(RestG4(example, config + ".yaml",
+                           "-n " + std::to_string(events) + " -o " + config + ".root -t 2"));
+    }
+
+    Simulation kill(Path(example, "Kill.root"));
+    ASSERT_NE(kill.metadata, nullptr);
+    EXPECT_TRUE(kill.metadata->IsKillVolume("det_up_01"));
+    EXPECT_EQ(kill.run.GetEntries(), events);
+    const int killID = kill.metadata->GetGeant4GeometryInfo().GetIDFromVolume("det_up_01");
+    ASSERT_GE(killID, 0);
+    int killedMuons = 0;
+    kill.ForEachEvent([&](const TRestGeant4Event& event) {
+        EXPECT_GT(event.GetSensitiveVolumeEnergy(), 0);
+        EXPECT_DOUBLE_EQ(event.GetEnergyInVolume(killID), 0);
+        for (const auto& track : event.GetTracks()) {
+            if (track.GetParentID() != 0 || track.GetNumberOfHits() == 0) continue;
+            const size_t last = track.GetNumberOfHits() - 1;
+            if (track.GetHitVolumeID(last) == killID &&
+                track.GetLastProcessName() == "REST-for-physics-kill") {
+                killedMuons++;
+            }
+        }
+    });
+    EXPECT_EQ(killedMuons, events);
+
+    Simulation chance(Path(example, "Chance.root"));
+    ASSERT_NE(chance.metadata, nullptr);
+    EXPECT_DOUBLE_EQ(chance.metadata->GetStorageChance("det_up_01"), 0.5);
+    EXPECT_EQ(chance.run.GetEntries(), events);
+    const int chanceID = chance.metadata->GetGeant4GeometryInfo().GetIDFromVolume("det_up_01");
+    ASSERT_GE(chanceID, 0);
+    double stored = 0;
+    chance.ForEachEvent([&](const TRestGeant4Event& event) {
+        EXPECT_GT(event.GetSensitiveVolumeEnergy(), 0);
+        if (event.GetEnergyInVolume(chanceID) > 0) stored += 1.0 / events;
+    });
+    EXPECT_NEAR(stored, 0.5, 0.15);
+}
+
 TEST(restG4Examples, CosmicMuonsFromWall) {
     ASSERT_TRUE(RestG4("04.MuonScan", "CosmicMuonsFromWall.yaml", "-o wall.root"));
     Simulation simulation(Path("04.MuonScan", "wall.root"));
@@ -429,6 +498,38 @@ TEST(restG4Examples, FullChainDecay) {
     EXPECT_GE(chain.size(), 14u) << found;
     EXPECT_LE(chain.size(), 18u) << found;
 
+    // REST_Geant4_ListIsotopes: the particles but e-, e+ and gamma, as counted here from the tracks, by
+    // decreasing count and equal counts by name (the isotopes of the main chain, once per chain)
+    std::map<std::string, long long> counts;
+    fullChain.ForEachEvent([&](const TRestGeant4Event& event) {
+        for (const auto& track : event.GetTracks()) {
+            const std::string particle = track.GetParticleName();
+            if (particle != "gamma" && particle != "e-" && particle != "e+") counts[particle]++;
+        }
+    });
+    gROOT->SetBatch(true);
+    const std::string list = Path("07.FullChainDecay", "isotopes.txt");
+    ASSERT_EQ(REST_Geant4_ListIsotopes(Path("07.FullChainDecay", "fullChain.root"), list), 0);
+    std::ifstream listed(list);
+    std::vector<std::pair<std::string, long long>> lines;
+    std::string particle;
+    long long count = 0;
+    while (listed >> particle >> count) lines.emplace_back(particle, count);
+    ASSERT_EQ(lines.size(), counts.size());
+    bool ties = false;
+    for (size_t i = 0; i < lines.size(); i++) {
+        const auto counted = counts.find(lines[i].first);
+        ASSERT_NE(counted, counts.end()) << lines[i].first;
+        EXPECT_EQ(lines[i].second, counted->second) << lines[i].first;
+        if (i == 0) continue;
+        EXPECT_GE(lines[i - 1].second, lines[i].second) << lines[i].first;
+        if (lines[i - 1].second == lines[i].second) {
+            ties = true;
+            EXPECT_LT(lines[i - 1].first, lines[i].first);
+        }
+    }
+    EXPECT_TRUE(ties);
+
     ASSERT_TRUE(RestG4("07.FullChainDecay", "singleDecay.yaml", "-n 1000 -o singleDecay.root"));
     Simulation singleDecay(Path("07.FullChainDecay", "singleDecay.root"));
     EXPECT_EQ(DecayingIsotopes(singleDecay), (std::set<std::string>{"U238"}));
@@ -438,6 +539,37 @@ TEST(restG4Examples, FullChainDecay) {
     Simulation be7(Path("07.FullChainDecay", "Be7.root"));
     EXPECT_EQ(be7.run.GetRunTag(), "Be7");
     EXPECT_EQ(DecayingIsotopes(be7), (std::set<std::string>{"Be7"}));
+}
+
+// resetGlobalTime (default true): the products of the decay of U238 (mean life 6.4e9 years, a global time
+// beyond the precision of 1 us) start at time 0 with the time of the decay as their offset; without it,
+// their global time is the one of the decay and there is no offset
+TEST(restG4Examples, ResetGlobalTime) {
+    const std::string example = "07.FullChainDecay";
+    ASSERT_TRUE(WriteConfigWith(example, "singleDecay.yaml", "noReset.yaml", "    fullChain: false\n",
+                                "    resetGlobalTime: false\n"));
+    ASSERT_TRUE(RestG4(example, "singleDecay.yaml", "-n 100 -o reset.root"));
+    ASSERT_TRUE(RestG4(example, "noReset.yaml", "-n 100 -o noReset.root"));
+    for (const bool reset : {true, false}) {
+        Simulation simulation(Path(example, reset ? "reset.root" : "noReset.root"));
+        ASSERT_NE(simulation.metadata, nullptr);
+        EXPECT_EQ(simulation.metadata->isGlobalTimeReset(), reset);
+        ASSERT_GT(simulation.run.GetEntries(), 0);
+        double maxTime = 0, maxOffset = 0;  // us
+        simulation.ForEachEvent([&](const TRestGeant4Event& event) {
+            for (const auto& track : event.GetTracks()) {
+                maxTime = std::max(maxTime, track.GetGlobalTime());
+                maxOffset = std::max(maxOffset, track.GetTimeOffset());
+            }
+        });
+        if (reset) {
+            EXPECT_LT(maxTime, 1e6) << maxTime;
+            EXPECT_GT(maxOffset, 1e12) << maxOffset;
+        } else {
+            EXPECT_GT(maxTime, 1e12) << maxTime;
+            EXPECT_DOUBLE_EQ(maxOffset, 0);
+        }
+    }
 }
 
 // --- 08.Alphas: alphas from a foil (energy and thickness as parameters), analysis and plots ---
@@ -769,6 +901,31 @@ TEST(restG4Examples, IsotropicWithRange) {
     EXPECT_NEAR(primaries.energyMax, 10000, 1e-6);
 }
 
+#ifdef REST_CRY
+// The cry generator (restG4 built with CRY): showers of CRY over the 15 cm square, their particles from
+// where they enter the world (a box of 200 mm), the showers used and their exposure stored
+TEST(restG4Examples, CRYSimulation) {
+    constexpr int showers = 200;
+    ASSERT_TRUE(
+        RestG4("12.Generators", "CRYSimulation.yaml", "-n " + std::to_string(showers) + " -o cry.root"));
+    Simulation simulation(Path("12.Generators", "cry.root"));
+    ASSERT_NE(simulation.metadata, nullptr);
+    EXPECT_TRUE(simulation.metadata->GetGeant4PrimaryGeneratorInfo().IsCRY());
+    EXPECT_GE(simulation.metadata->GetCRYShowersUsed(), showers);
+    // Some seconds of showers on 225 cm2, far from maxExposureTime (1 day)
+    EXPECT_GT(simulation.metadata->GetCRYExposureTime(), 0);
+    EXPECT_LT(simulation.metadata->GetCRYExposureTime(), 86400e6);
+    EXPECT_GT(simulation.run.GetEntries(), 0);
+    simulation.ForEachEvent([](const TRestGeant4Event& event) {
+        EXPECT_GT(event.GetSensitiveVolumeEnergy(), 0);
+        ASSERT_GT(event.GetNumberOfPrimaries(), 0u);
+        const auto position = event.GetPrimaryPosition();
+        EXPECT_LE(std::max({std::abs(position.X()), std::abs(position.Y()), std::abs(position.Z())}),
+                  100 + 1e-6);
+    });
+}
+#endif
+
 // --- 13.IAXO: cosmic neutrons and muons on the IAXO-D1 geometry ---
 TEST(restG4Examples, IAXO) {
     for (const std::string config : {"Neutrons", "Muons"}) {
@@ -849,6 +1006,33 @@ TEST(restG4Examples, OpticalResponse) {
         const YAML::Node metadata = TRestMetadata::ReadMetadata(&file, "fibreVolume");
         EXPECT_EQ(metadata["response"].as<std::string>(), "fibre");
         EXPECT_DOUBLE_EQ(metadata["geometry"]["radius"].as<double>(), 0.5);
+    }
+
+    // The same capture with 2 threads (seeds per event), in another response file
+    {
+        std::ifstream input(Path(example, "FibreCapture.yaml"));
+        std::stringstream text;
+        text << input.rdbuf();
+        std::string config = text.str();
+        const std::string file = "responseFile: \"FibreCapture.root\"";
+        const auto position = config.find(file);
+        ASSERT_NE(position, std::string::npos);
+        config.replace(position, file.size(), "responseFile: \"FibreThreads.root\"");
+        std::ofstream(Path(example, "FibreThreads.yaml")) << config;
+    }
+    ASSERT_TRUE(RestG4Optics(example, "FibreThreads.yaml", "--set photons=500 --threads 2"));
+    {
+        TFile serialFile(Path(example, "FibreCapture.root").c_str());
+        TFile threadsFile(Path(example, "FibreThreads.root").c_str());
+        const auto* serial = serialFile.Get<TGraph>("fibreVolume");
+        const auto* threads = threadsFile.Get<TGraph>("fibreVolume");
+        ASSERT_NE(serial, nullptr);
+        ASSERT_NE(threads, nullptr);
+        ASSERT_EQ(serial->GetN(), threads->GetN());
+        for (int i = 0; i < serial->GetN(); i++) {
+            EXPECT_DOUBLE_EQ(serial->GetX()[i], threads->GetX()[i]) << i;
+            EXPECT_DOUBLE_EQ(serial->GetY()[i], threads->GetY()[i]) << i;
+        }
     }
 
     // NaI crystal: the same response serial and with 2 threads (seeds per event)

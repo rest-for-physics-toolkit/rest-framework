@@ -4,7 +4,7 @@
 /// detector library; a CST field map (LoadCSTFieldMap) and several with a dielectric and periodicity
 /// (LoadCSTFieldMaps), the Garfield gas of a transport table (CreateGasFromTable), the drift response in a
 /// uniform field map (ComputeDriftResponse) and the amplification response in a periodic cell
-/// (RunAmplificationResponse).
+/// (RunAmplificationResponse); the restGarfield executable (arguments, --set, tables already computed).
 
 #include <TFile.h>
 #include <TRestDetectorAmplificationResponse.h>
@@ -15,11 +15,15 @@
 #include <gtest/gtest.h>
 #include <yaml-cpp/yaml.h>
 
+#include <algorithm>
 #include <array>
 #include <cmath>
+#include <cstdlib>
 #include <filesystem>
 #include <fstream>
+#include <iostream>
 #include <memory>
+#include <set>
 #include <stdexcept>
 #include <string>
 #include <vector>
@@ -198,6 +202,32 @@ TEST(RestGarfield, GainTableOfFewAvalanches) {
     EXPECT_EQ(repeated.fGain, table.fGain);
     EXPECT_EQ(repeated.fTheta, table.fTheta);
     EXPECT_EQ(repeated.fTransparency, table.fTransparency);
+    file.reset();
+
+    // With Penning transfer: a table of its own (its rate in the key), the rate stored; the transparency is
+    // a fraction of the 20 avalanches
+    TRestDetectorGainTable penning(
+        "gain", YAML::Load("{gap: 128 um, reducedFieldRange: [10 kV/cm/bar, 12 kV/cm/bar], fieldNodes: 2, "
+                           "avalanches: 20, seed: 1, usePenning: true, penningRate: 0.4}"));
+    RunGainSimulation(medium, penning, false);
+    file.reset(TFile::Open(fileName.c_str(), "READ"));
+    ASSERT_TRUE(file && !file->IsZombie());
+    const YAML::Node both = TRestDetectorGainTable::GetTables(file.get(), "ArIso");
+    ASSERT_EQ(both.size(), 2u);
+    std::string penningKey;
+    for (const auto& entry : both) {
+        if (entry["key"].as<std::string>() != key) penningKey = entry["key"].as<std::string>();
+    }
+    EXPECT_NE(penningKey.find("Penning"), std::string::npos) << penningKey;
+    const auto withPenning = TRestDetectorGainTable::Read(file.get(), "ArIso", penningKey);
+    EXPECT_DOUBLE_EQ(withPenning.fPenning, 0.4);
+    EXPECT_DOUBLE_EQ(table.fPenning, 0);
+    ASSERT_EQ(withPenning.fGain.size(), 2u);
+    for (size_t i = 0; i < 2; i++) {
+        EXPECT_GE(withPenning.fGain[i], 1) << i;
+        const double collected = withPenning.fTransparency[i] * 20;
+        EXPECT_NEAR(collected, std::round(collected), 1e-9) << i;
+    }
 
     // Only gases
     const auto solid = MakeMedium("{name: Si, state: solid, components: {Si: 1}}", MediumFile("Si"));
@@ -618,4 +648,69 @@ TEST(RestGarfield, DriftResponseInAUniformField) {
     TRestDetectorDriftResponse noZ("drift", YAML::Load("{fieldMap: f.txt, responseFile: r.root, "
                                                        "gridStep: [3 mm, 3 mm, 5 mm]}"));
     EXPECT_THROW(SetGridOnReadout(noZ, channels), std::runtime_error);
+}
+
+// The executable: --version, the usage errors (no configuration, an unknown argument, --jobs not a number of
+// at least 1, a --set parameter not used); the tables of a configuration with a parameter, another table
+// with --set, and a table already in the medium file not computed again (the file is not written)
+TEST(RestGarfield, Executable) {
+    const fs::path directory = fs::path(TESTS_WORK_DIR) / "Executable";
+    fs::remove_all(directory);
+    fs::create_directories(directory);
+    const std::string mediumFile = (directory / "Si.root").string();
+    std::ofstream(directory / "Si.yaml") << "parameters:\n"
+                                            "  maxField: 1000 V/cm\n"
+                                            "transportManager:\n"
+                                            "  class: TRestDetectorTransportManager\n"
+                                            "  medium:\n"
+                                            "    class: TRestDetectorMedium\n"
+                                            "    name: Si\n"
+                                            "    state: solid\n"
+                                            "    components: {Si: 1}\n"
+                                            "    mediumFile: "
+                                         << mediumFile
+                                         << "\n"
+                                            "  transport:\n"
+                                            "    fieldRange: [100 V/cm, \"${PARAM:maxField}\"]\n"
+                                            "    fieldNodes: 3\n";
+    const auto run = [&](const std::string& arguments) {
+        const std::string line =
+            "cd '" + directory.string() + "' && " + std::string(RESTGARFIELD_EXECUTABLE) + " " + arguments;
+        std::cout << "Running: " << line << std::endl;
+        return std::system(line.c_str()) == 0;
+    };
+
+    EXPECT_TRUE(run("--version"));
+    EXPECT_FALSE(run(""));
+    EXPECT_FALSE(run("--set maxField=2000"));
+    EXPECT_FALSE(run("Si.yaml --unknown"));
+    EXPECT_FALSE(run("Si.yaml --jobs 0"));
+    EXPECT_FALSE(run("Si.yaml --jobs x"));
+    EXPECT_FALSE(run("Si.yaml --set notUsed=1"));
+    EXPECT_FALSE(run("missing.yaml"));
+    EXPECT_FALSE(fs::exists(mediumFile));
+
+    const auto keys = [&]() {
+        std::set<std::string> found;
+        std::unique_ptr<TFile> file(TFile::Open(mediumFile.c_str(), "READ"));
+        if (!file || file->IsZombie()) return found;
+        for (const auto& table : TRestDetectorTransportTable::GetTables(file.get(), "Si")) {
+            found.insert(table["key"].as<std::string>());
+        }
+        return found;
+    };
+    ASSERT_TRUE(run("Si.yaml"));
+    auto tables = keys();
+    ASSERT_EQ(tables.size(), 1u);
+    EXPECT_NE(tables.begin()->find("-1000Vcm"), std::string::npos) << *tables.begin();
+    ASSERT_TRUE(run("Si.yaml --set \"maxField=2000 V/cm\""));
+    tables = keys();
+    ASSERT_EQ(tables.size(), 2u);
+    EXPECT_EQ(std::count_if(tables.begin(), tables.end(),
+                            [](const std::string& key) { return key.find("-2000Vcm") != std::string::npos; }),
+              1);
+    const auto written = fs::last_write_time(mediumFile);
+    ASSERT_TRUE(run("Si.yaml --jobs 2"));
+    EXPECT_EQ(fs::last_write_time(mediumFile), written);
+    EXPECT_EQ(keys().size(), 2u);
 }

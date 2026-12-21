@@ -233,7 +233,7 @@ requests.
     3D viewer checks that the event is a TRestGeant4Event. restG4 records the first point of each track in
     its tracking action (no stepping verbose, Geant4 without G4VERBOSE works), has no `-i/--interactive`
     option (never implemented) and does not install its headers (generic names such as `Application.h`).
-- Tests of the code review (the code changes only for the bugs found by them, in raw):
+- Tests of the code review (the code changes only for the bugs found by them, in raw and geant4):
   - Core: the event pipeline with a toy event and toy processes (Pipeline.cxx): the routing between
     the stages, `outputEventStorage` and `inputEventStorage`, events rejected by a process and by a cut
     (TRestSelectionProcess), a generator read until its end, the history of repeated section names and
@@ -261,6 +261,18 @@ requests.
   - Track: cyclic and heuristic paths of the path minimization, k-means on a reduced track, projections
     of the blob, line and track analyses, a main track without energy. The blob of an end is the first
     of its nodes of equal energy (documented).
+  - Geant4: Decay0 files in both formats (the particles of the Geant3 IDs, truncated files), the
+    joint sampling of formula2 (CosmicMuons) against the formula, the cylinder, circle and wall surfaces
+    against their distributions, the origin of the cosmic generator on the disk normal to the direction.
+    Fixed: a Decay0 file cut in a particle was read as a particle of ID 0 (a misleading error), an alpha
+    without momentum or accepted; it is now an error naming the event.
+  - Connectors: TRestGeant4ToDetectorHitsProcess (volume selection, times relative to the first deposit,
+    TimeOffset), the integralThreshold trigger of TRestDetectorSignalToRawSignalProcess.
+  - restG4: killVolumes, a storage chance below 1, resetGlobalTime, the cry generator (built with CRY), the
+    fibre response of restG4Optics with 2 threads equal to the serial one, the order of
+    REST_Geant4_ListIsotopes on a full chain.
+  - restGarfield: the executable (arguments, `--set`, tables already computed), a gain table with Penning
+    transfer.
 
 ## 3.3.0 (2026-12-19)
 
