@@ -16,7 +16,8 @@ class TGraph;
 ///
 /// The input file is the `inputFileName` of the TRestRun. Its graphs whose name starts with
 /// `graphPrefix` are read in the order of the number after the prefix (e.g. SpectrumSumFile_0,
-/// SpectrumSumFile_1, ...; by name if it is not a number): the event ID is that number (or the order) and
+/// SpectrumSumFile_1, ...; by name if it is not a number, or with a warning if it is out of the range of
+/// int or repeated, e.g. _007 and _7): the event ID is that number (or the order) and
 /// the subevent tag the name of the graph. A graph with error bars (TGraphErrors) gives the uncertainties.
 ///
 /// - The x values are frequencies in `frequencyUnits` (Hz by default), uniformly spaced (it throws
@@ -26,7 +27,9 @@ class TGraph;
 ///   "W": `impedance: 0.125` gives those values.
 /// - `uncertainties`: "graph" (the error bars of a TGraphErrors, none for a TGraph) or "stdDev" (every
 ///   bin the standard deviation of the values of its spectrum, as the StdDev of the legacy metadata),
-///   needed to combine spectra (TRestHaloCombine).
+///   needed to combine spectra (TRestHaloCombine). The standard deviation of the whole spectrum includes
+///   the edges of the band of the receiver: with TRestHaloTrimProcess, `uncertainties: stdDev` there
+///   computes it from the bins kept.
 ///
 /// The spectra have no time: the event time is the start time of the run (`startTime` of the TRestRun)
 /// plus the order of the spectrum times the `integrationTime` of the TRestHaloMetadata of the manager (if

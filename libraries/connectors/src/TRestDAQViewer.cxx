@@ -14,6 +14,7 @@
 #include <TTimer.h>
 #include <TTree.h>
 
+#include <algorithm>
 #include <chrono>
 #include <fstream>
 #include <iostream>
@@ -61,7 +62,9 @@ TRestDAQViewer::TRestDAQViewer(const std::string& configFile, const std::string&
     leftFrame->AddFrame(fStatusLabel, labL);
 
     leftFrame->AddFrame(new TGLabel(leftFrame, "Step Size"), labL);
-    fStepSize = new TGNumberEntry(leftFrame, 100, 5, -1, TGNumberFormat::kNESInteger);
+    // At least one event per step (0 would freeze the live mode)
+    fStepSize = new TGNumberEntry(leftFrame, 100, 5, -1, TGNumberFormat::kNESInteger,
+                                  TGNumberFormat::kNEAPositive, TGNumberFormat::kNELLimitMin, 1);
     leftFrame->AddFrame(fStepSize, btnL);
 
     fCheckNextRun = new TGCheckButton(leftFrame, "Auto-load Next Run");
@@ -140,14 +143,32 @@ void TRestDAQViewer::LoadSettings(std::string& dataPath, std::string& configPath
     std::ifstream cfg(GetSettingsFileName());
     if (!cfg.is_open()) return;
 
+    // An integer setting; a line that is not one is ignored with a warning (the default kept)
+    auto readInteger = [](const std::string& line, const std::string& setting, int& value) {
+        try {
+            size_t end = 0;
+            const int read = std::stoi(line, &end);
+            if (line.find_first_not_of(" \t\r", end) == std::string::npos) {
+                value = read;
+                return true;
+            }
+        } catch (const std::exception&) {
+        }
+        std::cout << "TRestDAQViewer: warning: the " << setting << " '" << line << "' of the settings file "
+                  << GetSettingsFileName() << " is not an integer, ignored" << std::endl;
+        return false;
+    };
+
     std::string line;
-    if (std::getline(cfg, line) && !line.empty())
-        fCheckNextRun->SetState(std::stoi(line) ? kButtonDown : kButtonUp);
+    int value = 0;
+    if (std::getline(cfg, line) && !line.empty() && readInteger(line, "auto-load next run", value))
+        fCheckNextRun->SetState(value ? kButtonDown : kButtonUp);
 
     std::getline(cfg, dataPath);
     std::getline(cfg, configPath);
 
-    if (std::getline(cfg, line) && !line.empty()) fStepSize->SetNumber(std::stoi(line));
+    if (std::getline(cfg, line) && !line.empty() && readInteger(line, "step size", value))
+        fStepSize->SetNumber(std::max(1, value));
 }
 
 void TRestDAQViewer::LoadConfigFile(const char* path) {
@@ -276,7 +297,7 @@ void TRestDAQViewer::NextEvent() {
         return;
     }
 
-    const int stepSize = fStepSize->GetNumber();
+    const int stepSize = std::max(1, static_cast<int>(fStepSize->GetNumber()));
 
     int eventsToProcess = (fIsRunning) ? stepSize : 1;
     if (fEntry + eventsToProcess >= totalEntries) eventsToProcess = totalEntries - fEntry;

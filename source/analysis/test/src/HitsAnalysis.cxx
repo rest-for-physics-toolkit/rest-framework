@@ -119,6 +119,13 @@ TEST(HitsAnalysis, KMeansClustering) {
     EXPECT_DOUBLE_EQ(nodes[1].energy, 6);
     EXPECT_NEAR(nodes[0].sigma.X(), std::sqrt(2. / 3), 1e-9);
     EXPECT_NEAR(nodes[0].sigma.Y(), 0, 1e-12);
+    // The sigmas of the points (e.g. already nodes) added to the spread
+    const std::vector<XYZVector> sigmas(points.size(), XYZVector(1, 0.5, 0));
+    const auto withSigmas =
+        HA::KMeansClustering(points, energies, {{2, 0, 0}, {8, 0, 0}}, 100, false, sigmas);
+    ASSERT_EQ(withSigmas.size(), 2u);
+    EXPECT_NEAR(withSigmas[0].sigma.X(), std::sqrt(2. / 3 + 1), 1e-9);
+    EXPECT_NEAR(withSigmas[0].sigma.Y(), 0.5, 1e-9);
 
     // A node without points is removed
     const auto withEmpty = HA::KMeansClustering(points, energies, {{0, 0, 0}, {10, 0, 0}, {100, 0, 0}});

@@ -14,7 +14,9 @@
 /// The shaped signal is a waveform evaluated on a fine grid (multiples of shapingTime / 10) covering the
 /// response of each point, only on the union of their supports: between groups of points far apart in time
 /// (e.g. Geant4 delayed decays) there are no grid points (the response is negligible at the ends of its
-/// support). The sampling of the electronics is given only in TRestDetectorSignalToRawSignalProcess, in
+/// support). A response that starts with a jump (exponential) has its maximum at the time of its charge,
+/// not at a grid point: the grid then has a point at the time of each charge too, so the height is gain * q
+/// for it too. The sampling of the electronics is given only in TRestDetectorSignalToRawSignalProcess, in
 /// `sample` mode, which interpolates the waveform.
 ///
 /// Difference with TRestRawSignalShapingProcess (for data, in bins): the raw response is normalized so that
@@ -113,6 +115,7 @@ void TRestDetectorSignalShapingProcess::InitProcess() {
                                  "' has no positive maximum");
     }
     fNormalization = fGain / maximum;
+    fJumpAtStart = fResponse.front() >= maximum;
 }
 
 double TRestDetectorSignalShapingProcess::Response(double u) const {
@@ -165,8 +168,7 @@ bool TRestDetectorSignalShapingProcess::ProcessEvent(const TRestEvent& input, TR
             // the points of the group)
             const auto u = [&](double t, size_t i) { return (t - points[i].first) / fShapingTime; };
             size_t low = begin, high = begin;
-            for (long k = first; k <= last; k++) {
-                const double t = k * step;
+            auto evaluate = [&](double t) {
                 while (low < end && u(t, low) > fSupport.second) low++;
                 high = std::max(high, low);
                 while (high < end && u(t, high) >= fSupport.first) high++;
@@ -174,6 +176,16 @@ bool TRestDetectorSignalShapingProcess::ProcessEvent(const TRestEvent& input, TR
                 for (size_t i = low; i < high; i++) value += points[i].second * Response(u(t, i));
                 times.push_back(t);
                 values.push_back(fNormalization * value);
+            };
+            // With a jump at the start of the response, a point at each charge time between the grid
+            // points (its maximum); the times stay increasing
+            size_t next = begin;
+            for (long k = first; k <= last; k++) {
+                const double t = k * step;
+                for (; fJumpAtStart && next < end && points[next].first < t; next++) {
+                    if (times.empty() || points[next].first > times.back()) evaluate(points[next].first);
+                }
+                evaluate(t);
             }
             begin = end;
         }

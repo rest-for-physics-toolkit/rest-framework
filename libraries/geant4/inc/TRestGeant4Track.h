@@ -14,6 +14,7 @@
 
 class TRestGeant4Event;
 class TRestGeant4Metadata;
+struct TRestGeant4EventData;
 
 /// \class TRestGeant4Track
 /// \brief A light view of one track of a TRestGeant4Event (the event and the track index): the data is in
@@ -21,6 +22,11 @@ class TRestGeant4Metadata;
 ///
 /// The hit indices of the methods are relative to the track (0 to GetNumberOfHits() - 1). Units: keV, mm,
 /// us. The names need the TRestGeant4Metadata of the event (GetGeant4Metadata).
+///
+/// A track not valid (without event, or its index out of the track vectors of the event) gives 0 or empty
+/// in the counts, sums and lists (GetNumberOfHits, GetHits, GetEnergyInVolume, GetSecondaryTracks...); the
+/// accessors of one value (GetTrackID, GetGlobalTime, GetHitPosition...) throw std::out_of_range, as a hit
+/// index not below GetNumberOfHits().
 ///
 /// \author Javier Galán <javier.galan@unizar.es>
 /// \author JuanAn García <juanangp@unizar.es>
@@ -37,6 +43,11 @@ class TRestGeant4Track {
     std::size_t GetHitStart() const;
     /// \brief Number of hits of the track (0 if not valid)
     std::size_t GetHitCount() const;
+    /// \brief The data of the event (throws std::out_of_range if the track is not valid)
+    const TRestGeant4EventData& Data() const;
+    /// \brief Index in the hit vectors of the event of the hit `hit` of the track (throws
+    /// std::out_of_range if the track is not valid or `hit` is not below GetHitCount())
+    std::size_t HitIndex(std::size_t hit) const;
 
    public:
     /// \brief Track not attached to an event.

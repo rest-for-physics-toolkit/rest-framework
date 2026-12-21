@@ -123,6 +123,8 @@ double TRestPulseShapeAnalysis::ShapingFunction(const std::string& type, double 
 
 std::pair<double, double> TRestPulseShapeAnalysis::ShapingSupport(const std::string& type) {
     if (type == "gaus") return {-3.5, 3.5};
+    // exp(-5) is 0.7 % of the integral of the exponential, the shapers fall faster
+    if (type == "exponential") return {0, 10};
     return {0, 5};
 }
 

@@ -40,7 +40,8 @@ the sections are free, their `class` identifies them):
 - a `TRestGeant4Metadata`: the geometry (`gdmlFilename`, `geometryPath`), `nEvents`, `seed`, the `generator`
   (sources, energy and angular distributions, `cry`...), the `activeVolumes` (`sensitive`, `maxStep`: maximum
   step of every charged particle in the volume, `chance`: probability to store the hits of the volume in an
-  event), `activateAllVolumes` (all the volumes active), `killVolumes`, `energyRangeStored`, `saveAllEvents`,
+  event; the time origin of the analysis, the first stored deposit, moves in the events that store them),
+  `activateAllVolumes` (all the volumes active), `killVolumes`, `energyRangeStored`, `saveAllEvents`,
   `storeTracks`, `registerEmptyTracks` (false: the tracks without hits in the stored volumes are not stored),
   `subEventTimeDelay`, `fullChain`, `biasingVolumes` (see Volume biasing), `magneticField` (uniform field
   of the world in T, in every thread; none when it is zero), `maxFileSize` (see Output file size)... A
@@ -143,7 +144,8 @@ The CLI interface allows to set a few different parameters without having to mod
   `nEvents` in the configuration). The scientific notation is accepted (`-n 1e6` or `-n 1E6`). At most
   2146483647 (the limit of `int` in Geant4 less a margin: Geant4 11.0 aborts a run near the limit at its end),
   also the number simulated when only `-e` or `--time` end the simulation.
-- `restG4 simulation.yaml -g geometry.gdml` to specify the geometry file.
+- `restG4 simulation.yaml -g geometry.gdml` to specify the geometry file: from the launch directory if it is
+  there (as `-o`), otherwise from the directory of the configuration, then in `geometryPath`.
 - `restG4 simulation.yaml -s 12345` to set the random seed (a positive number).
 - `restG4 simulation.yaml --runNumber 10` to set the run number.
 - `restG4 simulation.yaml --set energy=2 --set foil=1` to change parameters of the `parameters` section for this
@@ -358,7 +360,8 @@ optics:
 - **Volumes**: regular expressions searched in the paths of the volumes, as the `volume` and `readoutVolume`
   of a `TRestGDMLReadout` (e.g. `"scintillator$"`); exactly one match, and for `readoutVolume` exactly one in
   the parent volume of `volume`.
-- **Detection**: a photon is counted, and stopped, when a step from inside the fibre ends on one of its end
+- **Detection**: a photon is counted, and stopped, when a step from inside the fibre (in its volume, not
+  starting on an end face: a photon of the medium reflected on the face is not counted) ends on one of its end
   faces (`fibre`), or when it enters the readout volume or a volume inside it (`scintillator`); its arrival
   time includes the re-emission delays of the wavelength shifters. The cell of a fibre must be short compared
   with the attenuation length of the fibre (that attenuation is the `wls` response, not part of the capture).

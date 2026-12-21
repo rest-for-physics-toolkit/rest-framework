@@ -105,7 +105,8 @@ inline double AgetShape(double u, bool withSine = true) {
 /// unknown type.
 double ShapingFunction(const std::string& type, double u);
 
-/// \brief Range of u where the response of a type is computed: [-3.5, 3.5] for gaus, [0, 5] otherwise
+/// \brief Range of u where the response of a type is computed: [-3.5, 3.5] for gaus, [0, 10] for
+/// exponential, [0, 5] for shaper and shaperSin
 std::pair<double, double> ShapingSupport(const std::string& type);
 
 /// \brief Response of a type sampled in bins (shapingTime in bins), normalized so that its samples add up to

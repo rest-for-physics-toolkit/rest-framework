@@ -112,7 +112,8 @@ class TRestDetectorChargeResponse : public TRestMetadata {
 
     /// \brief Whether there are transport tables (otherwise the fixed parameters are used)
     inline bool HasTransportTables() const { return !fTransportTables.empty(); }
-    /// \brief Transport table for a field (V/mm), nullptr without tables (see class description)
+    /// \brief Transport table for a field (V/mm), nullptr without tables (see class description); throws
+    /// with tables if the field is not positive
     const TRestDetectorTransportTable* GetTransportTable(double field) const;
 
     /// Parameters of a carrier at a field (V/mm) and the pressure of the medium. Without tables, the fixed

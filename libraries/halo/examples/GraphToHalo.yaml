@@ -5,7 +5,7 @@
 #       --set output=Halo_20241115-161219.root --set startTime=1731683539
 # startTime (unix time of the first spectrum) and integrationTime give the time of each spectrum (the graphs
 # have none). The spectra of the output are combined (weighted average of each bin, it needs uncertainties:
-# `uncertainties: stdDev` below) with:
+# `uncertainties: stdDev` of trim below, the standard deviation of the bins kept) with:
 #   restRoot -l -b -q -e 'REST_Halo_CombineSpectra("Halo_20241115-161219.root", "Combined.root")'
 
 parameters:
@@ -54,12 +54,13 @@ manager:
       inputUnit: "V_RMS"
       outputUnit: "W"
       impedance: "${PARAM:impedance}"
-      uncertainties: "stdDev"         # graph: the error bars of a TGraphErrors (none for a TGraph)
+      uncertainties: "graph"          # the error bars of a TGraphErrors (none for a TGraph), or stdDev
 
     trim:
       class: "TRestHaloTrimProcess"
       trimBins: "${PARAM:trimBins}"   # removed at each end
       # frequencyRange: [8.40 GHz, 8.41 GHz]
+      uncertainties: "stdDev"         # of the bins kept (not the edges of the band)
 
     haloAna:
       class: "TRestHaloAnalysisProcess"

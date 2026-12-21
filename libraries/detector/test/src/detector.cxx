@@ -738,19 +738,25 @@ TEST(DetectorReadout, AddDecodingToAFile) {
         std::unique_ptr<TFile> file(TFile::Open(fileName.c_str(), "RECREATE"));
         ASSERT_TRUE(readout->Export(file.get(), "mmTest", "nominal"));
     }
-    // Another decoding (DAQ channel = 200 + physical ID), and one with a physical ID of no strip
+    // Another decoding (DAQ channel = 200 + physical ID), written on Windows (CRLF) with comments and blank
+    // lines indented by tabs, and one with a physical ID of no strip
     const std::string other = std::string(TESTS_WORK_DIR) + "/detector_test_other.dec";
     const std::string wrong = std::string(TESTS_WORK_DIR) + "/detector_test_wrong.dec";
     {
-        std::ofstream out(other);
+        std::ofstream out(other, std::ios::binary);
+        out << "\t# daqChannel physicalID\r\n \t\r\n";
         for (int physicalID = 0; physicalID < 2 * kNChannels; physicalID++) {
-            out << 200 + physicalID << "\t" << physicalID << "\n";
+            out << 200 + physicalID << "\t" << physicalID << "\r\n";
         }
         std::ofstream(wrong) << "300\t" << 2 * kNChannels << "\n";
     }
     {
         std::unique_ptr<TFile> file(TFile::Open(fileName.c_str(), "UPDATE"));
+        // No line of the decoding is taken as malformed
+        ::testing::internal::CaptureStdout();
         EXPECT_TRUE(TRestDetectorReadout::AddDecoding(file.get(), "mmTest", "other", other));
+        const std::string output = ::testing::internal::GetCapturedStdout();
+        EXPECT_EQ(output.find("malformed"), std::string::npos) << output;
         EXPECT_FALSE(TRestDetectorReadout::AddDecoding(file.get(), "mmTest", "wrong", wrong));
         EXPECT_FALSE(TRestDetectorReadout::AddDecoding(file.get(), "missing", "other", other));
     }
@@ -1203,6 +1209,13 @@ TEST(DetectorHitsDriftProcess, ElectronsWithoutFluctuations) {
     EXPECT_EQ(analysis.Get<int>("drift_NHitsOutside"), 0);  // reset at each event
     EXPECT_EQ(bigOutput.GetNumberOfHits(), 1000u);
     EXPECT_NEAR(TotalEnergy(bigOutput), 100, 1e-2);
+    // maxHits counts only the energy drifted: the hit beyond the cathode does not halve the electrons
+    big.AddHit(0, 0, 60, 100);
+    TRestDetectorHitsEvent partlyOutside;
+    ASSERT_TRUE(drift.ProcessEvent(big, partlyOutside));
+    EXPECT_EQ(analysis.Get<int>("drift_NHitsOutside"), 1);
+    EXPECT_EQ(partlyOutside.GetNumberOfHits(), 1000u);
+    EXPECT_NEAR(TotalEnergy(partlyOutside), 100, 1e-2);
 
     // Only hits outside the drift volume: rejected
     TRestDetectorHitsEvent outside, outsideOutput;
@@ -1847,6 +1860,33 @@ TEST(DetectorSignalShapingProcess, GaussianResponse) {
     EXPECT_THROW(bad.Initialize(), std::runtime_error);
 }
 
+TEST(DetectorSignalShapingProcess, ExponentialResponse) {
+    // An instantaneous rise: its maximum is at the time of the charge, between the grid points (steps of
+    // 0.1 us), and the response is computed up to 10 shaping times
+    TRestDetectorSignalShapingProcess process(
+        "shaping", YAML::Load("{shapingType: exponential, shapingTime: 1 us, gain: 2}"));
+    process.Initialize();
+    TRestDetectorSignalEvent input, output;
+    input.AddSignal(3, {{10.03, 3}, {12.37, 1}});
+    ASSERT_TRUE(process.ProcessEvent(input, output));
+    ASSERT_EQ(output.GetNumberOfSignals(), 1);
+    const auto& signal = output.GetSignal(0);
+
+    double previousTime = -1, maximum = 0, valueAt12_37 = -1, lastTime = 0;
+    for (int i = 0; i < signal.GetNPoints(); i++) {
+        const auto [time, value] = signal.GetPoint(i);
+        EXPECT_GT(time, previousTime);
+        previousTime = time;
+        maximum = std::max(maximum, value);
+        if (std::abs(time - 12.37) < 1e-9) valueAt12_37 = value;
+        lastTime = time;
+    }
+    EXPECT_NEAR(maximum, 6, 1e-3);
+    // The second charge on the tail of the first one
+    EXPECT_NEAR(valueAt12_37, 6 * std::exp(-2.34) + 2, 1e-3);
+    EXPECT_GE(lastTime, 22.37 - 1e-9);
+}
+
 TEST(DetectorSignalPeaksFinderProcess, PeaksAndWindows) {
     AnalysisTree analysis;
     TRestDetectorSignalPeaksFinderProcess process(
@@ -1869,7 +1909,10 @@ TEST(DetectorSignalPeaksFinderProcess, PeaksAndWindows) {
     };
     TRestDetectorSignalEvent input, output;
     input.AddSignal(1, pulses({5, 20}));
-    input.AddSignal(2, pulses({5.3}));
+    // The points of a signal in any order: sorted in time before looking for its peaks
+    auto reversed = pulses({5.3});
+    std::reverse(reversed.begin(), reversed.end());
+    input.AddSignal(2, reversed);
     ASSERT_TRUE(process.ProcessEvent(input, output));
     EXPECT_EQ(output.GetNumberOfSignals(), 2);  // copied unchanged
 
@@ -2141,11 +2184,26 @@ TEST(DetectorTransportTable, SeveralMediaInAFile) {
             TRestDetectorTransportTable::Read(file.get(), name, tables[0]["key"].as<std::string>());
         EXPECT_DOUBLE_EQ(table.GetDriftVelocity(5., 1.), velocity);
     }
+
+    // A medium with these tables: a field out of the range takes the closest table, a field that is not
+    // positive throws (no table can be chosen in log(E))
+    const YAML::Node config =
+        YAML::Load("name: Ar99_iC4H10_1\nmediumFile: \"" + fileName + "\"\ncharge: {wValue: 26.2 eV}\n");
+    TRestDetectorMedium medium("medium", config);
+    const auto& charge = medium.GetChargeResponse("test");
+    ASSERT_TRUE(charge.HasTransportTables());
+    ASSERT_NE(charge.GetTransportTable(5.), nullptr);
+    EXPECT_EQ(charge.GetTransportTable(100.), charge.GetTransportTable(5.));
+    EXPECT_DOUBLE_EQ(charge.GetDriftVelocity(5.), 10.);
+    for (const double field : {0., -1., std::numeric_limits<double>::quiet_NaN()}) {
+        EXPECT_THROW(charge.GetTransportTable(field), std::runtime_error) << field;
+        EXPECT_THROW(charge.GetDriftVelocity(field), std::runtime_error) << field;
+    }
 }
 
 TEST(DetectorAvalancheProcess, PolyaGainFromTheTable) {
     // Gain table of a 128 um gap at 1 bar and 293.15 K: gain 100 -> 1000 and theta 0.5 -> 1.5 from 2000 to
-    // 4000 V/mm
+    // 4000 V/mm, transparency 1; the same with a 200 um gap and transparency 0.5
     const std::string fileName = std::string(TESTS_WORK_DIR) + "/detector_test_gain.root";
     {
         std::unique_ptr<TFile> file(TFile::Open(fileName.c_str(), "RECREATE"));
@@ -2155,7 +2213,14 @@ TEST(DetectorAvalancheProcess, PolyaGainFromTheTable) {
         table.fFields = {2000., 4000.};
         table.fGain = {100., 1000.};
         table.fTheta = {0.5, 1.5};
-        table.Write(file.get(), YAML::Load("{name: ArIsoGain, state: gas}"), YAML::Load("{}"), {});
+        table.fTransparency = {1., 1.};
+        const YAML::Node medium = YAML::Load("{name: ArIsoGain, state: gas}"), generator = YAML::Load("{}");
+        table.Write(file.get(), medium, generator, {});
+        table.fTableGap = 0.2;
+        table.fTransparency = {0.5, 0.5};
+        table.Write(file.get(), medium, generator, {});
+        table.fTransparency.clear();
+        EXPECT_THROW(table.Write(file.get(), medium, generator, {}), std::runtime_error);
     }
     const auto manager =
         std::make_unique<TRestManager>("manager", YAML::Load("class: TRestManager\n"
@@ -2179,6 +2244,7 @@ TEST(DetectorAvalancheProcess, PolyaGainFromTheTable) {
     EXPECT_EQ(avalanche->fTable, "1bar_293.15K_gap128um_E20000-40000Vcm");
     EXPECT_NEAR(avalanche->fGain, std::sqrt(100. * 1000.), 1e-6);
     EXPECT_NEAR(avalanche->fTheta, 1, 1e-9);
+    EXPECT_DOUBLE_EQ(avalanche->fTransparency, 1);
 
     // One electron per hit: Polya gains, mean G and relative variance 1 / (theta + 1)
     const double wValue = 0.0262, gain = avalanche->fGain;
@@ -2211,6 +2277,27 @@ TEST(DetectorAvalancheProcess, PolyaGainFromTheTable) {
     EXPECT_NEAR(first.GetX(0), 1, 1e-6);
     EXPECT_NEAR(first.GetTime(0), 0.5, 1e-9);
 
+    // Transparency 0.5 (600 V / 200 um = 3000 V/mm): half of the one electron hits are removed, the others
+    // with the gain of the table; a hit of 1000 electrons with half of its gain
+    auto halfTransparent = makeAvalanche("{amplificationVoltage: 600 V, gap: 200 um, seed: 5}");
+    halfTransparent->Initialize();
+    EXPECT_NEAR(halfTransparent->fTransparency, 0.5, 1e-9);
+    int amplified = 0;
+    double amplifiedSum = 0;
+    for (int i = 0; i < n; i++) {
+        TRestDetectorHitsEvent single, output;
+        single.SetID(i);
+        single.AddHit(1, 2, 3, wValue, 0.5);
+        if (!halfTransparent->ProcessEvent(single, output)) continue;
+        amplified++;
+        amplifiedSum += output.GetEnergy(0) / wValue / gain;
+    }
+    EXPECT_NEAR(amplified / static_cast<double>(n), 0.5, 0.02);
+    EXPECT_NEAR(amplifiedSum / amplified, 1, 0.03);
+    TRestDetectorHitsEvent half;
+    ASSERT_TRUE(halfTransparent->ProcessEvent(input, half));
+    EXPECT_NEAR(half.GetEnergy(0) / (1000 * wValue * gain), 0.5, 0.05);
+
     // Given gain or theta: used instead of the table (both: no table needed, e.g. a legacy detectorGain)
     auto givenGain = makeAvalanche("{amplificationVoltage: 384 V, gap: 128 um, gain: 2000}");
     givenGain->Initialize();
@@ -2221,10 +2308,17 @@ TEST(DetectorAvalancheProcess, PolyaGainFromTheTable) {
     EXPECT_DOUBLE_EQ(noTable->fGain, 2000);
     EXPECT_DOUBLE_EQ(noTable->fTheta, 0.5);
     EXPECT_DOUBLE_EQ(noTable->fTransparency, 1);
-    // A configuration written by a run (transparency 1, sharingSigma 0 with a table) is accepted
+    // A configuration written by a run (sharingSigma 0 with a table) is accepted; a given transparency is
+    // used instead of the one of the table
     makeAvalanche("{gain: 2000, theta: 0.5, transparency: 1, sharingSigma: 0}")->Initialize();
+    auto givenTransparency = makeAvalanche("{gain: 2000, theta: 0.5, transparency: 0.5}");
+    givenTransparency->Initialize();
+    EXPECT_DOUBLE_EQ(givenTransparency->fTransparency, 0.5);
+    auto tableTransparency = makeAvalanche("{amplificationVoltage: 384 V, gap: 128 um, transparency: 0.8}");
+    tableTransparency->Initialize();
+    EXPECT_DOUBLE_EQ(tableTransparency->fTransparency, 0.8);
     EXPECT_THROW(makeAvalanche("{gain: 0, theta: 0.5}")->Initialize(), std::runtime_error);
-    EXPECT_THROW(makeAvalanche("{gain: 2000, theta: 0.5, transparency: 0.5}")->Initialize(),
+    EXPECT_THROW(makeAvalanche("{gain: 2000, theta: 0.5, sharingSigma: 0.1}")->Initialize(),
                  std::runtime_error);  // only with responseFile
 
     // Errors: field out of the range of the table, no table with the gap, no voltage, no manager

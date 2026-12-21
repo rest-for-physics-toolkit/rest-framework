@@ -57,6 +57,77 @@ requests.
     return no result (they read out of the energies); `GetTwist` with `m` beyond the points stops at the last.
   - TRestDataSetTMVA: a reader per slot of the data frame (it took the global thread pool); TRestDataSetTMVA
     and TRestDataSetCalibration no longer leak the ROC curve and the linear fit read from a file.
+- Small fixes of the detector library:
+  - `TRestDetectorChargeResponse::GetTransportTable` with a field that is not positive (or NaN) throws; it
+    crashed when the transport tables were loaded.
+  - Decoding files: comments and blank lines indented by tabs, and lines ending in `\r` (files written on
+    Windows), are skipped; they were reported as malformed.
+  - Views of a TRestFibreReadout read at both ends: a signal at the second read end highlights its fibre
+    too (only the first end did).
+  - TRestDetectorSignalShapingProcess with the `exponential` response (instantaneous rise): the waveform has
+    a point at the time of each charge, so an isolated charge q gives a pulse of height gain * q (the grid
+    of steps of shapingTime / 10 missed the maximum by up to 10 %), and the response is computed up to 10
+    shaping times (5 lost 0.7 % of its integral). gaus, shaper and shaperSin are unchanged.
+  - TRestDetectorLightCollectionProcess: a `captureProbability` or `collectionProbability` graph read from a
+    file (restG4Optics) is constant beyond its points, as a histogram; it was extrapolated with the slope of
+    its first or last segment (e.g. the veto responses of restG4Optics start at about 90 mm from the
+    readout).
+  - TRestDetectorHitsDriftProcess: `maxHits` counts only the energy of the hits drifted; a hit removed by
+    the cuts (behind the readout, beyond the cathode, out of the grid of the drift response) left fewer
+    electrons than maxHits to the others. The class documents the macro-electrons of maxHits.
+  - TRestDetectorSignalPeaksFinderProcess sorts the points of each signal in time before looking for its
+    peaks (a signal may hold them in any order).
+- Small fixes of the raw and track libraries:
+  - TRestRawMultiFEMINOSToSignalProcess (.aqs): in a built event, a card with another event count than the
+    first one (cards out of sync) gives a warning and the event keeps the header of the first card; that
+    count was taken as the header of the next event, which then had a wrong ID and time. Channels after the
+    End of Event in a frame, outside a built event, give a warning. Both are counted at the end of the run.
+  - TRestRawFemDAQToSignalProcess with `setRunStartEndFromEvents` and no event read keeps the times of the
+    file (the run started at DBL_MAX and ended at 0); it and TRestRawFeminosRootToSignalProcess start over
+    when initialised again (the times and the entry of the previous initialisation were kept).
+  - TRestRawSignalAnalysisProcess: `Width` is the width of the highest peak in `integralRange` (it took the
+    whole signal, e.g. the first bin of the FEMDAQ files of IAXO-D1, which is not a sample); a fitted maximum
+    outside the signal (set to 0) is left out of MinPeakAmplitude, MinPeakTime, MaxPeakAmplitude,
+    MaxPeakTime and AveragePeakTime (it gave 0 to the minima).
+  - TRestTrackReductionProcess with `kMeans`: the sigmas of the input hits (e.g. tracks already reduced) stay
+    in the sigmas of the nodes, as without kMeans (`TRestHitsAnalysis::KMeansClustering` takes them).
+  - TRestTrackLineAnalysisProcess takes a track without energy as the main track (the event was rejected),
+    as `TRestTrackEvent::GetMaxEnergyTrack`.
+  - TRestTrackAnalysisProcess: a projection without tracks gives NaN in MaxTrack_P_Mean, Sigma and
+    GaussSigma (0, as a track at 0), and in SigmaBalance.
+  - TRestTrackPathMinimizationProcess, `Branches`: the median step leaves out the steps of 0 (coincident
+    nodes made it 0 and every other step a jump), and a `cyclic` path counts its step back to the first hit.
+- Small fixes of the geant4 library, restG4, restG4Optics and restGarfield:
+  - TRestGeant4Track: a track not valid (without event, or its index out of the tracks of the event) throws
+    std::out_of_range in the accessors of one value, as a hit index out of the track; the hit accessors read
+    the hits of other tracks and the others dereferenced a null event. The counts, sums and lists stay 0 or
+    empty.
+  - TRestGeant4Event: every lookup of a track ID, also `GetTrackIDToTrackIndex() const`, rebuilds the index
+    if its size differs from the tracks (the const getter never did). `GetFirstDepositTime` documents that
+    an active volume with `chance` < 1 moves the time origin in the events that store its hits.
+  - restG4 `resetGlobalTime`: only the products of the decay step get the global time 0; every secondary of
+    the decaying ion not yet tracked did (e.g. its delta electrons in flight, then placed at the time of
+    the decay).
+  - restG4: a world that is not a box (a tube, a sphere) is accepted; the cosmic sphere and the CRY world
+    use the box around it (it crashed). `-g/--geometry`: a file found from the launch directory is used
+    from it (as `-o`), otherwise from the directory of the configuration, then `geometryPath` (it was only
+    searched from the directory of the configuration). DetectorConstruction members initialised.
+  - restG4Optics, `fibre`: a photon is detected only by a step starting inside the fibre volume and not on
+    an end face; a photon of the surrounding medium reflected on an end face could be counted. The fibre
+    responses of the projects can be computed again (`overwrite: true`).
+  - restGarfield gain tables: the transparency (fraction of the avalanches with electrons at the anode) is
+    a new graph of the table, and the mean gain and theta are those of these avalanches (the avalanches of
+    size 0 lowered both, theta could be negative), as the amplification responses.
+    TRestDetectorAvalancheProcess amplifies each electron with that transparency (`transparency` given:
+    used instead). The gain tables must be computed again (`overwrite: true`).
+- Small fixes of connectors and halo:
+  - REST_DAQViewer: the step is at least 1 (0 froze the live mode), and a setting of the settings file that
+    cannot be read is ignored with a warning (the viewer did not open).
+  - TRestHaloTrimProcess `uncertainties: stdDev`: the uncertainties from the standard deviation of the bins
+    kept; that of TRestHaloGraphToEventProcess includes the edges of the band, which inflated them and biased
+    the weights of TRestHaloCombine (GraphToHalo.yaml uses it in the trim).
+  - TRestHaloGraphToEventProcess: graph numbers out of the range of int or repeated (_007 and _7) give a
+    warning and the order of the names (they threw or gave the same event ID).
 - The `cuts` of a process on an observable of a later process are an error (they were evaluated before that
   process ran, on the value of the previous event).
 - `TRestHitsAnalysis::MergePoints` (TRestTrackReductionProcess) leaves out the points with a non-finite

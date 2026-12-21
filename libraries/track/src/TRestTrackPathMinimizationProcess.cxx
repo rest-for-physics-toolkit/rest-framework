@@ -14,8 +14,9 @@
 /// TRestTrackLineAnalysisProcess for the origin and end of a track).
 ///
 /// Observable Branches: the largest number of jumps of a track of the event, a jump being a step between
-/// consecutive hits of the ordered track longer than branchFactor times the median step of the track
-/// (0 for tracks with less than 2 steps or not ordered). 0 for a continuous track; more than 0 for gaps or
+/// consecutive hits of the ordered track (with cyclic, also from the last hit to the first) longer than
+/// branchFactor times the median of its steps longer than 0 (coincident hits left out) (0 for tracks with
+/// less than 2 steps or not ordered). 0 for a continuous track; more than 0 for gaps or
 /// branches, e.g. two particles or a fluorescence photon joined to the track.
 ///
 /// The output event holds one track per input track (parent ID = ID of the input track) with the same
@@ -78,12 +79,19 @@ const bool kRegistered = []() {
     return true;
 }();
 
-// Number of steps between consecutive points longer than factor times the median step
-int CountJumps(const std::vector<ROOT::Math::XYZVector>& points, double factor) {
+// Number of steps between consecutive points (and from the last to the first one of a closed path) longer
+// than factor times the median of the steps between distinct points (coincident nodes give steps of 0,
+// which would make the median 0 and every other step a jump)
+int CountJumps(const std::vector<ROOT::Math::XYZVector>& points, double factor, bool cyclic) {
     if (points.size() < 3) return 0;
     std::vector<double> steps;
     for (size_t n = 1; n < points.size(); n++) steps.push_back(std::sqrt((points[n] - points[n - 1]).Mag2()));
-    std::vector<double> sorted = steps;
+    if (cyclic) steps.push_back(std::sqrt((points.front() - points.back()).Mag2()));
+    std::vector<double> sorted;
+    for (const double step : steps) {
+        if (step > 0) sorted.push_back(step);
+    }
+    if (sorted.empty()) return 0;
     const size_t half = sorted.size() / 2;
     std::nth_element(sorted.begin(), sorted.begin() + half, sorted.end());
     double median = sorted[half];
@@ -182,7 +190,7 @@ bool TRestTrackPathMinimizationProcess::ProcessEvent(const TRestEvent& input, TR
             const auto points = hits.GetPoints();
             std::vector<ROOT::Math::XYZVector> ordered;
             for (size_t h : path) ordered.push_back(points[h]);
-            fBranches = std::max(fBranches, CountJumps(ordered, fBranchFactor));
+            fBranches = std::max(fBranches, CountJumps(ordered, fBranchFactor, fCyclic));
         }
     }
 

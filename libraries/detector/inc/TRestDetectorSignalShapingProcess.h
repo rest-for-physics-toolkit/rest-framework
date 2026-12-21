@@ -25,6 +25,8 @@ class TRestDetectorSignalShapingProcess : public TRestEventProcess {
     std::vector<double> fResponse;  //!
     /// Factor of the response: gain / maximum of the response
     double fNormalization = 0;  //!
+    /// Whether the response starts with a jump to its maximum (exponential): a grid point at each charge
+    bool fJumpAtStart = false;  //!
 
     double Response(double u) const;
 

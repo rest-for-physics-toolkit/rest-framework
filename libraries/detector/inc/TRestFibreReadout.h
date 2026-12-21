@@ -2,6 +2,7 @@
 #define TRESTFIBREREADOUT_H
 
 #include <array>
+#include <set>
 #include <string>
 #include <vector>
 
@@ -124,6 +125,11 @@ class TRestFibreReadout : public TRestDetectorReadout {
     double GetEndCoordinate(size_t family, int end) const;
     /// \brief Read end (-1 or +1) of the fibre i, j of a grid for its read end index e.
     static int GetFibreEnd(const Grid& grid, size_t e, int i, int j);
+
+   protected:
+    /// \brief The volumes of the fibres, those with a channel of activeIDs at any of their read ends
+    /// highlighted (a fibre is one node, numbered by the physical ID of its first read end).
+    void CollectViewItems(const std::set<int>& activeIDs, std::vector<ViewItem>& items) const override;
 
    public:
     /// \brief Constructor.

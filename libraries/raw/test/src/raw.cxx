@@ -21,6 +21,7 @@
 #include <TRestPulseShapeAnalysis.h>
 #include <TRestRawBaseLineCorrectionProcess.h>
 #include <TRestRawCommonNoiseReductionProcess.h>
+#include <TRestRawFemDAQToSignalProcess.h>
 #include <TRestRawFeminosRootToSignalProcess.h>
 #include <TRestRawMultiFEMINOSToSignalProcess.h>
 #include <TRestRawSignalAddNoiseProcess.h>
@@ -1219,6 +1220,24 @@ TEST(RawSignalAnalysis, ObservablesOfSyntheticPulse) {
     EXPECT_EQ(amplitudes[1], 0);  // no points over threshold
 }
 
+TEST(RawSignalAnalysis, WidthInTheIntegralRange) {
+    // A spike out of integralRange (bin 2, higher than the pulse, e.g. the first bin of the FEMDAQ files of
+    // IAXO-D1) does not give the width: that of the pulse at bin 200 (above 500 in bins 191-209)
+    auto process = MakeProcess<TRestRawSignalAnalysisProcess>(
+        "rawAna", "baselineRange: [5, 55]\nintegralRange: [10, 500]\nobservables: [Width, MaxPeakTime]");
+    ObservableRun obs;
+    obs.Init(*process);
+    auto signal = TrianglePulse();
+    signal[2] = 250 + 3000;
+    TRestRawSignalEvent input, output;
+    input.AddSignal(1, signal);
+    ASSERT_TRUE(process->ProcessEvent(input, output));
+    const auto& widths = obs.Get<std::vector<double>>("rawAna_Width");
+    ASSERT_EQ(widths.size(), 1u);
+    EXPECT_DOUBLE_EQ(widths[0], 20);
+    EXPECT_NEAR(obs.Get<double>("rawAna_MaxPeakTime"), 200, 1e-6);
+}
+
 TEST(RawSignalAnalysis, EmptyEventHasNeutralValues) {
     auto process = MakeProcess<TRestRawSignalAnalysisProcess>(
         "rawAna", "observables: [NSignals, MinPeakAmplitude, MinPeakTime, MinEventValue]");
@@ -1419,6 +1438,137 @@ TEST(EventProcessManager, Errors) {
     const YAML::Node analysis = YAML::Load("{rawAna: {class: TRestRawSignalAnalysisProcess}}");
     TRestEventProcessManager noRun("pipeline", analysis);
     EXPECT_THROW(noRun.Run(), std::runtime_error);
+}
+
+TEST(RawFemDAQToSignal, RunTimesFromTheEvents) {
+    // FEMDAQ files: the times of the file (startTime, endTime) and events with the given timestamps
+    auto writeFile = [](const std::string& name, const std::vector<double>& timestamps) {
+        const std::string path = std::string(TESTS_WORK_DIR) + "/femdaq_" + name + ".root";
+        TFile file(path.c_str(), "RECREATE");
+        TTree tree("SignalEvent", "SignalEvent");
+        double timestamp = 0;
+        int eventID = 0;
+        std::vector<int> ids = {1};
+        std::vector<short> pulses(512, 250);
+        tree.Branch("timestamp", &timestamp);
+        tree.Branch("eventID", &eventID);
+        tree.Branch("signalsID", &ids);
+        tree.Branch("pulses", &pulses);
+        for (const double t : timestamps) {
+            timestamp = t;
+            eventID++;
+            tree.Fill();
+        }
+        tree.Write();
+        TObjString("50").Write("startTime");
+        TObjString("60").Write("endTime");
+        return path;
+    };
+    const std::string first = writeFile("first", {100, 200});
+    const std::string second = writeFile("second", {300, 400});
+    const std::string empty = writeFile("empty", {});
+
+    TRestRun run;
+    TRestRawFemDAQToSignalProcess process(
+        "femdaq", YAML::Load("{inputFileName: \"" + first +
+                             "\", setRunStartEndFromEvents: true, useFeminosDaqRunInfo: false}"));
+    process.SetRunInfo(&run);
+    auto readAll = [&process](const std::string& path) {
+        process.fInputFileName = path;
+        process.Initialize();
+        TRestRawSignalEvent input, output;
+        int events = 0;
+        while (process.ProcessEvent(input, output)) events++;
+        process.EndProcess();
+        return events;
+    };
+    EXPECT_EQ(readAll(first), 2);
+    EXPECT_DOUBLE_EQ(run.GetStartTime(), 100);
+    EXPECT_DOUBLE_EQ(run.GetEndTime(), 200);
+    // Initialised again: only the times of the events of this file
+    EXPECT_EQ(readAll(second), 2);
+    EXPECT_DOUBLE_EQ(run.GetStartTime(), 300);
+    EXPECT_DOUBLE_EQ(run.GetEndTime(), 400);
+    // No event: the times of the file
+    EXPECT_EQ(readAll(empty), 0);
+    EXPECT_DOUBLE_EQ(run.GetStartTime(), 50);
+    EXPECT_DOUBLE_EQ(run.GetEndTime(), 60);
+}
+
+TEST(RawFeminosRootToSignal, InitialisedAgain) {
+    // A process initialised again reads the file from its first entry, with the times of its events
+    const std::string path = WriteFeminosFile(std::string(TESTS_WORK_DIR) + "/feminos_again.root");
+    TRestRun run;
+    run.SetInputFileName(path);
+    TRestRawFeminosRootToSignalProcess process("feminos", YAML::Load("{useFeminosDaqRunInfo: false}"));
+    process.SetRunInfo(&run);
+    for (int pass = 0; pass < 2; pass++) {
+        process.Initialize();
+        TRestRawSignalEvent input, output;
+        int events = 0;
+        while (process.ProcessEvent(input, output)) events++;
+        process.EndProcess();
+        EXPECT_EQ(events, 4) << pass;
+        EXPECT_DOUBLE_EQ(run.GetStartTime(), 1700000000.) << pass;
+        EXPECT_DOUBLE_EQ(run.GetEndTime(), 1700000003.) << pass;
+    }
+}
+
+TEST(RawMultiFEMINOSToSignal, CardsOutOfSyncAndLateChannels) {
+    const std::string path = std::string(TESTS_WORK_DIR) + "/multifeminos_out_of_sync.aqs";
+    {
+        std::ofstream file(path, std::ios::binary);
+        auto write = [&file](const std::vector<unsigned short>& words) {
+            file.write(reinterpret_cast<const char*>(words.data()), words.size() * sizeof(unsigned short));
+        };
+        write({0x0100});
+        const int startTime = 1700000000;
+        file.write(reinterpret_cast<const char*>(&startTime), sizeof(int));
+        // Built event: card 0 with the count 1 (channel 5), card 1 with the count 7 (out of sync, its channel
+        // 3 is the DAQ id 3 + 72 * 4 = 291)
+        write({0x0009});
+        write({0x0800, 26, 0x00F0, 0, 0, 0, 1, 0, 0xC005, 0x3064, 0x00E0, 0, 0x000F});
+        write({0x0800, 26, 0x00F0, 0, 0, 0, 7, 0, 0xC203, 0x3064, 0x00E0, 0, 0x000F});
+        write({0x0008});
+        // Next built event, count 2 for its card: its own header (not the count 7 of the previous one)
+        write({0x0009});
+        write({0x0800, 26, 0x00F0, 100, 0, 0, 2, 0, 0xC006, 0x3064, 0x00E0, 0, 0x000F});
+        write({0x0008});
+        // Outside a built event: channel 7 after the End of Event in the frame of the event 3
+        write({0x0800, 30, 0x00F0, 200, 0, 0, 3, 0, 0xC005, 0x3064, 0x00E0, 0, 0xC007, 0x3050, 0x000F});
+    }
+    TRestRun run;
+    run.SetInputFileName(path);
+    TRestRawMultiFEMINOSToSignalProcess process("feminos", YAML::Load("{verbose: warning}"));
+    process.SetRunInfo(&run);
+    process.Initialize();
+
+    TRestRawSignalEvent input, output;
+    ::testing::internal::CaptureStdout();
+    ASSERT_TRUE(process.ProcessEvent(input, output));
+    std::string warning = ::testing::internal::GetCapturedStdout();
+    EXPECT_NE(warning.find("built event 1 has a card with the event count 7"), std::string::npos) << warning;
+    EXPECT_EQ(output.GetID(), 1);
+    ASSERT_EQ(output.GetNumberOfSignals(), 2);
+    EXPECT_EQ(output.GetSignal(1).GetSignalID(), 291);
+
+    ASSERT_TRUE(process.ProcessEvent(input, output));
+    EXPECT_EQ(output.GetID(), 2);
+    EXPECT_GT(output.GetTime(), 1700000000.);  // its timestamp, not that of the card out of sync (0)
+
+    ::testing::internal::CaptureStdout();
+    ASSERT_TRUE(process.ProcessEvent(input, output));
+    warning = ::testing::internal::GetCapturedStdout();
+    EXPECT_NE(warning.find("event 3: channel 7 after the end of the event"), std::string::npos) << warning;
+    EXPECT_EQ(output.GetID(), 3);
+    EXPECT_EQ(output.GetNumberOfSignals(), 2);
+
+    EXPECT_FALSE(process.ProcessEvent(input, output));
+    ::testing::internal::CaptureStdout();
+    process.EndProcess();
+    warning = ::testing::internal::GetCapturedStdout();
+    EXPECT_NE(warning.find("1 built events with cards out of sync"), std::string::npos) << warning;
+    EXPECT_NE(warning.find("1 channels after the end of their event"), std::string::npos) << warning;
 }
 
 TEST(RawMultiFEMINOSToSignal, IncompleteEventAtTheEndOfTheFile) {

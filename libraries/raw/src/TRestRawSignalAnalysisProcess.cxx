@@ -3,9 +3,11 @@
 ///
 /// A signal is "good" (counted in NGoodSignals and used for the event-level sums, extrema and
 /// averages) when it has at least 2 points over threshold (legacy criterion). Signals without points
-/// over threshold get 0 peak time and amplitude; a maximum found outside the signal is also set to 0.
+/// over threshold get 0 peak time and amplitude; a maximum found outside the signal is also set to 0 and
+/// left out of the extrema and the average of the peaks of the event.
 /// Saturated uses the legacy flat-top criterion (TRestRawSignal::IsADCSaturation with 3 flat bins).
-/// Events without good signals get 0 in MinPeakAmplitude, MinEventValue and MinPeakTime, and ratios
+/// Events without good signals get 0 in MinPeakAmplitude, MinEventValue and MinPeakTime (without valid
+/// maxima, MinPeakAmplitude and MinPeakTime), and ratios
 /// with a null denominator (RateOfChangeAvg, IntegralBalance) are set to 0.
 ///
 /// For each signal, the baseline and its sigma are computed in `baselineRange` (with `baselineOption`)
@@ -36,7 +38,8 @@
 /// - **AmpSgnIntMethod**: sum of the points over threshold.
 /// - **PeakTime**: bin of the peak.
 /// - **RiseTime**, **RiseSlope**: rise time (bins) and slope of the points over threshold.
-/// - **Width**: full width at half maximum of the baseline-subtracted signal, in bins.
+/// - **Width**: full width at half maximum of the highest peak of the baseline-subtracted signal in
+///   integralRange, in bins.
 /// - **PointsOverThr**: number of points over threshold.
 /// - **Saturated**: ADC saturation flat top (TRestRawSignal::IsADCSaturation).
 ///
@@ -185,6 +188,8 @@ bool TRestRawSignalAnalysisProcess::ProcessEvent(const TRestEvent& input, TRestE
     fObs.MinPeakTime = std::numeric_limits<double>::max();
     fObs.MaxPeakTime = 0.0;
     fObs.AveragePeakTime = 0.0;
+    // Good signals with a valid maximum (a fit-based maximum outside the signal is not)
+    int nValidPeaks = 0;
 
     // A signal is considered "good" (legacy criterion) when it has at least 2 points over threshold
     constexpr size_t kMinGoodPoints = 2;
@@ -215,19 +220,26 @@ bool TRestRawSignalAnalysisProcess::ProcessEvent(const TRestEvent& input, TRestE
         // Neutral values when there are no points over threshold
         std::pair<double, double> maxPeak{0., 0.};
         std::pair<double, double> minVal{0., 0.};
+        bool validPeak = false;
         if (!pointsOverThr.empty()) {
             const std::string title = "Signal ID: " + std::to_string(sID);
             auto sGraph = GetGraphPair(pointsOverThr, title);
             maxPeak = GetMax(sGraph, fMaxOption);
             minVal = GetMin(sGraph);
             // A fit-based maximum can fall outside the signal: treat it as invalid
-            if (maxPeak.first < 0 || maxPeak.first >= signal.GetNPoints()) maxPeak = {0., 0.};
+            validPeak = maxPeak.first >= 0 && maxPeak.first < signal.GetNPoints();
+            if (!validPeak) maxPeak = {0., 0.};
         }
         const auto riseTime = GetRiseTime(pointsOverThr);
         const auto riseSlope = GetRiseSlope(pointsOverThr);
         const bool saturated = signal.IsADCSaturation();
-        // Full width at half maximum of the baseline-subtracted pulse, in bins
-        const double width = pointsOverThr.empty() ? 0. : GetMaxPeakWidth(data);
+        // Full width at half maximum of the baseline-subtracted pulse, in bins, of the highest peak in the
+        // integral range (as the points over threshold; range clamped to the signal)
+        double width = 0.;
+        if (!pointsOverThr.empty() && range.second > range.first) {
+            const std::vector<float> inRange(data.begin() + range.first, data.begin() + range.second);
+            width = GetMaxPeakWidth(inRange);
+        }
 
         fObs.SignalsID.push_back(sID);
         fObs.Baseline.push_back(baseline);
@@ -246,12 +258,14 @@ bool TRestRawSignalAnalysisProcess::ProcessEvent(const TRestEvent& input, TRestE
             fObs.ThresholdIntegralSum += thrIntegral;
             fObs.MaxIntegral += maxPeak.second;
             fObs.SlopeIntegral += GetSlopeIntegral(pointsOverThr);
-            if (maxPeak.second > fObs.MaxPeakAmplitude) fObs.MaxPeakAmplitude = maxPeak.second;
-            if (maxPeak.second < fObs.MinPeakAmplitude) fObs.MinPeakAmplitude = maxPeak.second;
-
-            fObs.AveragePeakTime += maxPeak.first;
-            if (maxPeak.first < fObs.MinPeakTime) fObs.MinPeakTime = maxPeak.first;
-            if (maxPeak.first > fObs.MaxPeakTime) fObs.MaxPeakTime = maxPeak.first;
+            if (validPeak) {
+                nValidPeaks++;
+                if (maxPeak.second > fObs.MaxPeakAmplitude) fObs.MaxPeakAmplitude = maxPeak.second;
+                if (maxPeak.second < fObs.MinPeakAmplitude) fObs.MinPeakAmplitude = maxPeak.second;
+                fObs.AveragePeakTime += maxPeak.first;
+                if (maxPeak.first < fObs.MinPeakTime) fObs.MinPeakTime = maxPeak.first;
+                if (maxPeak.first > fObs.MaxPeakTime) fObs.MaxPeakTime = maxPeak.first;
+            }
             if (minVal.second < fObs.MinEventValue) {
                 fObs.MinEventValue = minVal.second;
             }
@@ -299,14 +313,14 @@ bool TRestRawSignalAnalysisProcess::ProcessEvent(const TRestEvent& input, TRestE
     if (fObs.MaxPeakAmplitude > 0) fObs.AmplitudeRatio = fObs.MaxIntegral / fObs.MaxPeakAmplitude;
     fObs.PeakAmplitudeIntegral = fObs.MaxIntegral;
 
-    if (fObs.NGoodSignals > 0) {
-        fObs.AveragePeakTime /= fObs.NGoodSignals;
+    if (nValidPeaks > 0) {
+        fObs.AveragePeakTime /= nValidPeaks;
         fObs.MaxPeakTimeDelay = fObs.MaxPeakTime - fObs.MinPeakTime;
     } else {
         fObs.MinPeakAmplitude = 0.0;
-        fObs.MinEventValue = 0.0;
         fObs.MinPeakTime = 0.0;
     }
+    if (fObs.NGoodSignals <= 0) fObs.MinEventValue = 0.0;
 
     return true;
 }

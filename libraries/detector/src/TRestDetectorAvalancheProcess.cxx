@@ -3,11 +3,14 @@
 /// TRestDetectorHitsDriftProcess. The amplification field is E = amplificationVoltage / gap (uniform,
 /// parallel plates); the mean gain G and the Polya parameter theta at E come from the gain table of
 /// the TRestDetectorMedium with that gap at the pressure and temperature of the medium (`table`, its key,
-/// only if there are several; a field out of the range of the table is an error). The gain of one electron
-/// follows a Polya distribution; a hit with energy E_hit carries n = E_hit / W electrons (more than one with
-/// maxHits in hitsDrift), whose total gain, a sum of n Polya, is drawn from a Gamma(n (theta + 1), G / (theta
-/// + 1)). The energy of the hit is multiplied by its gain per electron (total gain / n), as legacy multiplied
-/// it by the gain. G and theta used are written to the metadata of the process.
+/// only if there are several; a field out of the range of the table is an error), with the transparency T
+/// of the table, the fraction of the electrons whose avalanche reaches the anode (G and theta are those of
+/// these avalanches). The gain of one electron follows a Polya distribution; a hit with energy E_hit
+/// carries n = E_hit / W electrons (more than one with maxHits in hitsDrift); with T < 1, Binomial(m, T)
+/// of its m electrons (n rounded, at least 1) are amplified, n' = n times that fraction (a hit with none is
+/// removed), with T = 1 all of them, n' = n. Their total gain, a sum of n' Polya, is drawn from a Gamma(n'
+/// (theta + 1), G / (theta + 1)). The energy of the hit is multiplied by the total gain over n, as legacy
+/// multiplied it by the gain. G, theta and T used are written to the metadata of the process.
 ///
 /// In a field map (special simulations, after TRestDetectorHitsDriftProcess with a drift response),
 /// `responseFile` is an amplification response computed by restGarfield in the field map of a unit cell
@@ -39,11 +42,11 @@
 /// (energyReference, resolutionReference: that is TRestDetectorHitsSmearingProcess, not to be used with
 /// this process).
 ///
-/// gain and theta: not given (negative, theta -1), those of the gain table at the field; given, used instead
-/// (both given: no table, amplificationVoltage and gap not needed, e.g. a gain measured in the data). With
-/// responseFile, transparency and sharingSigma (mm): not given (negative), those of the response; given,
-/// used instead (transparency not with the map of the cell); gain and theta are those of the response. All
-/// written with the values used.
+/// gain, theta and transparency: not given (negative, theta -1), those of the gain table at the field;
+/// given, used instead (gain and theta given: no table, amplificationVoltage and gap not needed, e.g. a gain
+/// measured in the data, with transparency 1 if not given). With responseFile, transparency and
+/// sharingSigma (mm): not given (negative), those of the response; given, used instead (transparency not
+/// with the map of the cell); gain and theta are those of the response. All written with the values used.
 ///
 /// Parameters: amplificationVoltage and gap, or responseFile; medium (empty: the only one with `charge`),
 /// table (""), readout (with a response with the map of the cell; empty: the data readout), seed (0:
@@ -170,11 +173,9 @@ void TRestDetectorAvalancheProcess::InitProcess() {
     if (gainGiven && fGain == 0) throw std::runtime_error(user + ": gain must be > 0");
     if (transparencyGiven && fTransparency > 1)
         throw std::runtime_error(user + ": transparency must be <= 1");
-    // Without a response the values used are 1 and 0 (also accepted, e.g. a configuration written)
-    const bool responseValues =
-        (transparencyGiven && fTransparency != 1) || (sharingGiven && fSharingSigma != 0);
-    if (fResponseFile.empty() && responseValues) {
-        throw std::runtime_error(user + ": transparency and sharingSigma are only used with responseFile");
+    // Without a response the value used is 0 (also accepted, e.g. a configuration written)
+    if (fResponseFile.empty() && sharingGiven && fSharingSigma != 0) {
+        throw std::runtime_error(user + ": sharingSigma is only used with responseFile");
     }
     const auto* medium = &TRestDetectorMedium::FindCharge(fManager, fMediumName, user);
     fCharge = &medium->GetChargeResponse(user);
@@ -231,17 +232,19 @@ void TRestDetectorAvalancheProcess::InitProcess() {
     fResponse.reset();
     fReadout = nullptr;
     fSharingSigma = 0;
-    fTransparency = 1;
+    if (!transparencyGiven) fTransparency = 1;
 
     if (tableNeeded) {
         const auto& table = fCharge->GetGainTable(fGap, fTable);
         const double field = fAmplificationVoltage / fGap;  // V/mm
         if (!gainGiven) fGain = table.GetGain(field);
         if (!thetaGiven) fTheta = table.GetTheta(field);
-        if (fGain <= 0 || fTheta <= -1) {
+        if (!transparencyGiven) fTransparency = table.GetTransparency(field);
+        if (fGain <= 0 || fTheta <= -1 || fTransparency <= 0) {
             throw std::runtime_error(user + ": table " + table.GetKey() + " gives gain " +
-                                     std::to_string(fGain) + " and theta " + std::to_string(fTheta) +
-                                     " (gain > 0 and theta > -1 needed)");
+                                     std::to_string(fGain) + ", theta " + std::to_string(fTheta) +
+                                     " and transparency " + std::to_string(fTransparency) +
+                                     " (gain > 0, theta > -1 and transparency > 0 needed)");
         }
         fTable = table.GetKey();
     }
@@ -329,8 +332,16 @@ bool TRestDetectorAvalancheProcess::ProcessEvent(const TRestEvent& input, TRestE
                                 inputEvent->GetParticleID(n));
             continue;
         }
-        // Sum of the Polya gains of the electrons of the hit
-        const double gain = Gamma(fRandom, electrons * (fTheta + 1), fGain / (fTheta + 1));
+        // The electrons that reach the anode (each one with the transparency) and the sum of their Polya
+        // gains
+        double amplified = electrons;
+        if (fTransparency < 1) {
+            const long count = std::max(1L, std::lround(electrons));
+            const int passed = fRandom.Binomial(static_cast<int>(count), fTransparency);
+            if (passed == 0) continue;
+            amplified = electrons * passed / count;
+        }
+        const double gain = Gamma(fRandom, amplified * (fTheta + 1), fGain / (fTheta + 1));
         outputEvent->AddHit(inputEvent->GetPosition(n), energy * gain / electrons, inputEvent->GetTime(n),
                             inputEvent->GetType(n), inputEvent->GetParticleID(n));
     }

@@ -35,7 +35,9 @@ class DetectorConstruction;
 /// `chance` (0 to 1, default 1): restG4 draws, for each Geant4 event, whether the hits in the volume are
 /// stored (the same for all its sub-events); when not, the volume is as a non active one for that event
 /// (e.g. `chance: 0.1` in a vessel stores its hits in 10% of the events, to save space). The sensitive
-/// energy, which decides if the event is stored, is not affected.
+/// energy, which decides if the event is stored, is not affected. The time origin of the processes that
+/// read the event (TRestGeant4Event::GetFirstDepositTime) is the first stored deposit: with `chance` < 1 an
+/// earlier deposit in the volume moves it only in the events that store its hits.
 class TRestGeant4ActiveVolumeMetadata : public TRestMetadata {
    public:
     std::string fVolumeName;  ///< `name`: regular expression of physical (or logical) volume names

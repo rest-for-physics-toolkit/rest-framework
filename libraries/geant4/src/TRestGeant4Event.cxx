@@ -49,6 +49,11 @@ void TRestGeant4Event::RebuildTrackIndex() const {
     }
 }
 
+std::map<int, int>& TRestGeant4Event::TrackIndex() const {
+    if (fTrackIDToTrackIndex.size() != fEventData.trackIDs.size()) RebuildTrackIndex();
+    return fTrackIDToTrackIndex;
+}
+
 void TRestGeant4Event::RebuildVolumeIndex() {
     fVolumeIndexMap.clear();
     const std::size_t n = std::min(fEventData.volumeIDs.size(), fEventData.volumeDepositedEnergy.size());
@@ -283,9 +288,7 @@ void TRestGeant4Event::MoveFrom(TRestGeant4Event&& source) {
     source.fCrossIndexMap.clear();
     source.fEventData.clear();
 
-    if (fTrackIDToTrackIndex.size() != fEventData.trackIDs.size()) {
-        RebuildTrackIndex();
-    }
+    TrackIndex();
 }
 
 void TRestGeant4Event::MoveFrom(TRestEvent* other) {
@@ -309,9 +312,7 @@ void TRestGeant4Event::MoveFrom(TRestEvent* other) {
     source->fCrossIndexMap.clear();
     source->fEventData.clear();
 
-    if (fTrackIDToTrackIndex.size() != fEventData.trackIDs.size()) {
-        RebuildTrackIndex();
-    }
+    TrackIndex();
 }
 
 TRestGeant4Track TRestGeant4Event::GetTrack(std::size_t n) {
@@ -349,12 +350,9 @@ std::vector<TRestGeant4Track> TRestGeant4Event::GetTracks() const {
 }
 
 TRestGeant4Track TRestGeant4Event::GetTrackByID(int id) {
-    if (fTrackIDToTrackIndex.size() != fEventData.trackIDs.size()) {
-        RebuildTrackIndex();
-    }
-
-    const auto it = fTrackIDToTrackIndex.find(id);
-    if (it == fTrackIDToTrackIndex.end()) {
+    const auto& index = TrackIndex();
+    const auto it = index.find(id);
+    if (it == index.end()) {
         throw std::runtime_error("Track ID not found: " + std::to_string(id));
     }
 

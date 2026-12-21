@@ -13,7 +13,8 @@ depend on Garfield++: the tables are read by `TRestDetectorMedium` (detector lib
   (the carriers available in the Garfield medium). Gases use Magboltz (`MediumMagboltz`, up to 6
   components); solids of a single component `Si`, `GaAs`, `GaN`, `CdTe` or `diamond` use the Garfield solid
   media.
-- **Gain tables** (`TRestDetectorGainTable`, gases only): mean gain, Polya theta and the avalanche size
+- **Gain tables** (`TRestDetectorGainTable`, gases only): transparency (fraction of the avalanches with
+  electrons at the anode), mean gain and Polya theta of those avalanches, and the avalanche size
   distributions, from microscopic avalanches of one electron in a uniform field across a gap (parallel
   plates).
 - **Drift responses in field maps** (`TRestDetectorDriftResponse`, gases only, special simulations with a

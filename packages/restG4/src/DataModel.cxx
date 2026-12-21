@@ -189,13 +189,15 @@ void EventBuilder::UpdateTrack(TRestGeant4Event& event, const G4Track* track) {
     if (!process) return;
 
     if (process->GetProcessName() == "RadioactiveDecay" && globalTime + precision == globalTime) {
-        const auto* secondaries = step->GetSecondary();
+        // Only the products of the decay (the last step of the track): the secondaries created before it
+        // (e.g. delta electrons of the ion in flight) keep their time
+        const auto* secondaries = step->GetSecondaryInCurrentStep();
 
         fGlobalTimeOffset += globalTime;
 
         if (secondaries != nullptr) {
-            for (auto* secondary : *secondaries) {
-                if (secondary) secondary->SetGlobalTime(0.);
+            for (const auto* secondary : *secondaries) {
+                if (secondary) const_cast<G4Track*>(secondary)->SetGlobalTime(0.);
             }
         }
     }

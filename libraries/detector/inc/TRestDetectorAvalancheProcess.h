@@ -62,9 +62,9 @@ class TRestDetectorAvalancheProcess : public TRestEventProcess {
     /// one of the table at the field. Written with the value used (with responseFile, the one of its
     /// avalanches)
     double fTheta = -1;
-    /// Transparency (fraction of the electrons amplified) with responseFile: given (0 to 1), used instead of
-    /// the one of the response (not with the map of the cell); negative (default), the one of the response.
-    /// Written with the value used (1 with a gain table)
+    /// Transparency (fraction of the electrons amplified): given (0 to 1), used instead of the one of the
+    /// gain table at the field or of the response (not with the map of the cell); negative (default), that
+    /// one (1 with gain and theta given). Written with the value used
     double fTransparency = -1;
     /// Sigma (mm) of the displacement of the hits in the readout plane from the charge sharing, with
     /// responseFile: given (>= 0), used instead of the one of the response

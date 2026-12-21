@@ -24,6 +24,14 @@
 /// kept between the readout plane and the cathode, as legacy. A readout without maximum distance (NaN, e.g.
 /// a Micromegas readout without gasThickness) has no cathode: no upper cut.
 ///
+/// `maxHits` bounds the electrons of an event (time and memory): if the energy of the hits drifted (those
+/// not removed by the cuts) over the W-value exceeds it, each simulated electron is a macro-electron carrying
+/// the charge of several (an effective W-value, energy / maxHits), as legacy. Each one is diffused and
+/// attached as a single electron: the mean shape of the cloud and the energy are kept, but the charge
+/// collected by each channel fluctuates as for maxHits electrons (e.g. with 2000 in argon, events above
+/// about 52 keV such as alphas and muons). TRestDetectorAvalancheProcess draws the gain of the n electrons of
+/// a hit (a sum of n Polya). `maxHits: 0` drifts every electron.
+///
 /// In a non-uniform field (special simulations), `responseFile` is a drift response computed by restGarfield
 /// in a field map (TRestDetectorDriftResponse, the `drift` key of a TRestDetectorTransportManager) and
 /// replaces the drift field of the medium (its transport is not used, only wValue and fanoFactor): each
@@ -221,15 +229,16 @@ bool TRestDetectorHitsDriftProcess::ProcessEvent(const TRestEvent& input, TRestE
     SeedRandom(*inputEvent);
     fNHitsOutside = 0;
 
+    // The hits drifted and their geometry: maxHits counts only their energy (a hit out of the drift volume
+    // or of the grid of the response would leave fewer electrons than maxHits to the others)
+    struct DriftedHit {
+        size_t n;
+        double distance;
+        double maxDistance;
+        XYZVector normal;
+    };
+    std::vector<DriftedHit> drifted;
     double totalEnergy = 0;
-    for (size_t n = 0; n < inputEvent->GetNumberOfHits(); n++) {
-        if (inputEvent->GetEnergy(n) > 0) totalEnergy += inputEvent->GetEnergy(n);
-    }
-    const double wValue = fCharge->GetWValue();
-    // Effective W-value: each electron carries the energy of several if there are more than fMaxHits
-    const double effectiveW =
-        fMaxHits > 0 && totalEnergy / wValue > fMaxHits ? totalEnergy / fMaxHits : wValue;
-
     for (size_t n = 0; n < inputEvent->GetNumberOfHits(); n++) {
         const double energy = inputEvent->GetEnergy(n);
         if (energy <= 0) continue;
@@ -254,6 +263,22 @@ bool TRestDetectorHitsDriftProcess::ProcessEvent(const TRestEvent& input, TRestE
             fNHitsOutside++;
             continue;
         }
+        drifted.push_back({n, distance, maxDistance, normal});
+        totalEnergy += energy;
+    }
+    const double wValue = fCharge->GetWValue();
+    // Effective W-value: each electron carries the energy of several if there are more than fMaxHits
+    const double effectiveW =
+        fMaxHits > 0 && totalEnergy / wValue > fMaxHits ? totalEnergy / fMaxHits : wValue;
+
+    for (const auto& hit : drifted) {
+        const size_t n = hit.n;
+        const double energy = inputEvent->GetEnergy(n);
+        const XYZVector position = inputEvent->GetPosition(n);
+        const double distance = hit.distance;
+        const double maxDistance = hit.maxDistance;
+        const bool hasCathode = !std::isnan(maxDistance);
+        const XYZVector& normal = hit.normal;
 
         double electrons = energy / wValue;
         if (fFluctuations == "fano") {

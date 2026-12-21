@@ -39,6 +39,24 @@ std::size_t TRestGeant4Track::GetHitCount() const {
     return static_cast<std::size_t>(fEvent->fEventData.trackNHits.at(fTrackIndex));
 }
 
+const TRestGeant4EventData& TRestGeant4Track::Data() const {
+    if (!IsValid()) {
+        throw std::out_of_range("TRestGeant4Track: track not valid (without event or index " +
+                                std::to_string(fTrackIndex) + " out of the tracks of the event)");
+    }
+    return fEvent->fEventData;
+}
+
+std::size_t TRestGeant4Track::HitIndex(std::size_t hit) const {
+    const auto& data = Data();
+    const auto count = static_cast<std::size_t>(data.trackNHits.at(fTrackIndex));
+    if (hit >= count) {
+        throw std::out_of_range("TRestGeant4Track: hit " + std::to_string(hit) + " of a track with " +
+                                std::to_string(count) + " hits");
+    }
+    return static_cast<std::size_t>(data.trackStartIndices.at(fTrackIndex)) + hit;
+}
+
 TRestHits TRestGeant4Track::GetHits() const {
     if (!IsValid()) return TRestHits();
 
@@ -47,15 +65,13 @@ TRestHits TRestGeant4Track::GetHits() const {
                      static_cast<int>(GetHitCount()));
 }
 
-int TRestGeant4Track::GetTrackID() const { return fEvent->fEventData.trackIDs.at(fTrackIndex); }
+int TRestGeant4Track::GetTrackID() const { return Data().trackIDs.at(fTrackIndex); }
 
-int TRestGeant4Track::GetParentID() const { return fEvent->fEventData.parentIDs.at(fTrackIndex); }
+int TRestGeant4Track::GetParentID() const { return Data().parentIDs.at(fTrackIndex); }
 
-int TRestGeant4Track::GetParticleID() const { return fEvent->fEventData.trackParticleIDs.at(fTrackIndex); }
+int TRestGeant4Track::GetParticleID() const { return Data().trackParticleIDs.at(fTrackIndex); }
 
-int TRestGeant4Track::GetCreatorProcessID() const {
-    return fEvent->fEventData.trackCreatorProcessIDs.at(fTrackIndex);
-}
+int TRestGeant4Track::GetCreatorProcessID() const { return Data().trackCreatorProcessIDs.at(fTrackIndex); }
 
 std::string TRestGeant4Track::GetParticleName() const { return fEvent->GetParticleName(GetParticleID()); }
 
@@ -63,33 +79,29 @@ std::string TRestGeant4Track::GetCreatorProcess() const {
     return fEvent->GetProcessName(GetCreatorProcessID());
 }
 
-double TRestGeant4Track::GetGlobalTime() const {
-    return fEvent->fEventData.trackGlobalTimestamps.at(fTrackIndex);
-}
+double TRestGeant4Track::GetGlobalTime() const { return Data().trackGlobalTimestamps.at(fTrackIndex); }
 
-double TRestGeant4Track::GetTimeOffset() const { return fEvent->fEventData.trackTimeOffsets.at(fTrackIndex); }
+double TRestGeant4Track::GetTimeOffset() const { return Data().trackTimeOffsets.at(fTrackIndex); }
 
-double TRestGeant4Track::GetTimeLength() const { return fEvent->fEventData.trackTimeLengths.at(fTrackIndex); }
+double TRestGeant4Track::GetTimeLength() const { return Data().trackTimeLengths.at(fTrackIndex); }
 
 double TRestGeant4Track::GetInitialKineticEnergy() const {
-    return fEvent->fEventData.trackInitialEnergies.at(fTrackIndex);
+    return Data().trackInitialEnergies.at(fTrackIndex);
 }
 
 ROOT::Math::XYZVector TRestGeant4Track::GetInitialPosition() const {
-    const auto& data = fEvent->fEventData;
+    const auto& data = Data();
     return {data.trackInitialPositionX.at(fTrackIndex), data.trackInitialPositionY.at(fTrackIndex),
             data.trackInitialPositionZ.at(fTrackIndex)};
 }
 
-double TRestGeant4Track::GetWeight() const { return fEvent->fEventData.trackWeights.at(fTrackIndex); }
+double TRestGeant4Track::GetWeight() const { return Data().trackWeights.at(fTrackIndex); }
 
 double TRestGeant4Track::GetTotalEnergy() const { return GetHits().GetTotalEnergy(); }
 
-double TRestGeant4Track::GetDepositedEnergy() const {
-    return fEvent->fEventData.trackDepositedEnergy.at(fTrackIndex);
-}
+double TRestGeant4Track::GetDepositedEnergy() const { return Data().trackDepositedEnergy.at(fTrackIndex); }
 
-double TRestGeant4Track::GetLength() const { return fEvent->fEventData.trackLengths.at(fTrackIndex); }
+double TRestGeant4Track::GetLength() const { return Data().trackLengths.at(fTrackIndex); }
 
 const TRestGeant4Metadata* TRestGeant4Track::GetGeant4Metadata() const {
     if (fEvent == nullptr) return nullptr;
@@ -98,13 +110,9 @@ const TRestGeant4Metadata* TRestGeant4Track::GetGeant4Metadata() const {
 
 void TRestGeant4Track::SetEvent(TRestGeant4Event* event) { fEvent = event; }
 
-int TRestGeant4Track::GetHitProcess(size_t hit) const {
-    return fEvent->fEventData.hitProcessID.at(GetHitStart() + hit);
-}
+int TRestGeant4Track::GetHitProcess(size_t hit) const { return Data().hitProcessID.at(HitIndex(hit)); }
 
-int TRestGeant4Track::GetHitVolumeID(size_t hit) const {
-    return fEvent->fEventData.hitVolumeID.at(GetHitStart() + hit);
-}
+int TRestGeant4Track::GetHitVolumeID(size_t hit) const { return Data().hitVolumeID.at(HitIndex(hit)); }
 
 std::string TRestGeant4Track::GetHitVolumeName(size_t hit) const {
     const auto* metadata = GetGeant4Metadata();
@@ -117,30 +125,28 @@ std::string TRestGeant4Track::GetHitVolumeName(size_t hit) const {
 }
 
 double TRestGeant4Track::GetHitKineticEnergy(size_t hit) const {
-    return fEvent->fEventData.hitKineticEnergy.at(GetHitStart() + hit);
+    return Data().hitKineticEnergy.at(HitIndex(hit));
 }
 
 ROOT::Math::XYZVector TRestGeant4Track::GetHitMomentumDirection(size_t hit) const {
-    const auto idx = GetHitStart() + hit;
-    return {fEvent->fEventData.hitMomentumDirectionX.at(idx),
-            fEvent->fEventData.hitMomentumDirectionY.at(idx),
-            fEvent->fEventData.hitMomentumDirectionZ.at(idx)};
+    const auto idx = HitIndex(hit);
+    const auto& data = Data();
+    return {data.hitMomentumDirectionX.at(idx), data.hitMomentumDirectionY.at(idx),
+            data.hitMomentumDirectionZ.at(idx)};
 }
 
 ROOT::Math::XYZVector TRestGeant4Track::GetHitPosition(size_t hit) const {
-    double x = fEvent->fEventData.hitsStorage.x.at(GetHitStart() + hit);
-    double y = fEvent->fEventData.hitsStorage.y.at(GetHitStart() + hit);
-    double z = fEvent->fEventData.hitsStorage.z.at(GetHitStart() + hit);
-
-    return ROOT::Math::XYZVector(x, y, z);
+    const auto idx = HitIndex(hit);
+    const auto& hits = Data().hitsStorage;
+    return {hits.x.at(idx), hits.y.at(idx), hits.z.at(idx)};
 }
 
 int TRestGeant4Track::GetHitHadronicTargetIsotopeA(size_t hit) const {
-    return fEvent->fEventData.hitHadronicTargetIsotopeA.at(GetHitStart() + hit);
+    return Data().hitHadronicTargetIsotopeA.at(HitIndex(hit));
 }
 
 int TRestGeant4Track::GetHitHadronicTargetIsotopeZ(size_t hit) const {
-    return fEvent->fEventData.hitHadronicTargetIsotopeZ.at(GetHitStart() + hit);
+    return Data().hitHadronicTargetIsotopeZ.at(HitIndex(hit));
 }
 
 int TRestGeant4Track::GetProcessID(const std::string& processName) const {
@@ -272,6 +278,7 @@ ROOT::Math::XYZVector TRestGeant4Track::GetLastPositionInVolume(int volID) const
 }
 
 std::vector<int> TRestGeant4Track::GetSecondaryTrackIDs() const {
+    if (!IsValid()) return {};
     const auto& data = fEvent->fEventData;
     const int start = data.trackSecondariesIndices.at(fTrackIndex);
     const int offset = data.trackSecondariesOffsets.at(fTrackIndex);
@@ -288,25 +295,22 @@ std::vector<int> TRestGeant4Track::GetSecondaryTrackIDs() const {
 }
 
 std::optional<TRestGeant4Track> TRestGeant4Track::GetParentTrack() const {
-    if (fEvent == nullptr || GetParentID() == 0) return std::nullopt;
-    if (fEvent->fTrackIDToTrackIndex.size() != fEvent->fEventData.trackIDs.size())
-        fEvent->RebuildTrackIndex();
+    if (!IsValid() || GetParentID() == 0) return std::nullopt;
 
-    const auto it = fEvent->fTrackIDToTrackIndex.find(GetParentID());
-    if (it == fEvent->fTrackIDToTrackIndex.end()) return std::nullopt;
+    const auto& index = fEvent->TrackIndex();
+    const auto it = index.find(GetParentID());
+    if (it == index.end()) return std::nullopt;
     return TRestGeant4Track(fEvent, static_cast<std::size_t>(it->second));
 }
 
 std::vector<TRestGeant4Track> TRestGeant4Track::GetSecondaryTracks() const {
     std::vector<TRestGeant4Track> secondaryTracks;
-    if (fEvent == nullptr) return secondaryTracks;
+    if (!IsValid()) return secondaryTracks;
 
-    if (fEvent->fTrackIDToTrackIndex.size() != fEvent->fEventData.trackIDs.size())
-        fEvent->RebuildTrackIndex();
-
+    const auto& index = fEvent->TrackIndex();
     for (const int secID : GetSecondaryTrackIDs()) {
-        const auto it = fEvent->fTrackIDToTrackIndex.find(secID);
-        if (it == fEvent->fTrackIDToTrackIndex.end()) continue;
+        const auto it = index.find(secID);
+        if (it == index.end()) continue;
         secondaryTracks.emplace_back(fEvent, static_cast<std::size_t>(it->second));
     }
     return secondaryTracks;
@@ -358,16 +362,15 @@ bool TRestGeant4Track::ContainsProcessInVolume(int processID, int volumeID) cons
 }
 
 double TRestGeant4Track::GetHitEnergy(size_t hit) const {
-    return fEvent->fEventData.hitsStorage.energy.at(GetHitStart() + hit);
+    return Data().hitsStorage.energy.at(HitIndex(hit));
 }
 
-bool TRestGeant4Track::GetHadronicOk() const { return !fEvent->fEventData.hitHadronicTargetIsotopeA.empty(); }
+bool TRestGeant4Track::GetHadronicOk() const {
+    return fEvent != nullptr && !fEvent->fEventData.hitHadronicTargetIsotopeA.empty();
+}
 
 void TRestGeant4Track::SetHitEnergy(size_t hit, double energy) {
-    if (!IsValid()) return;
-
-    const auto absoluteHit = GetHitStart() + hit;
-
+    const auto absoluteHit = HitIndex(hit);
     fEvent->fEventData.hitsStorage.energy.at(absoluteHit) = energy;
 }
 

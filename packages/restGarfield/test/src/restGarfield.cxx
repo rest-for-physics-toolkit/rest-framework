@@ -172,9 +172,13 @@ TEST(RestGarfield, GainTableOfFewAvalanches) {
     const auto table = TRestDetectorGainTable::Read(file.get(), "ArIso", key);
     ASSERT_EQ(table.fGain.size(), 2u);
     EXPECT_NEAR(table.fTableGap, 0.128, 1e-9);
+    ASSERT_EQ(table.fTransparency.size(), 2u);
     for (size_t i = 0; i < 2; i++) {
-        // A gain of about one: the primary electron, started at the mesh, may diffuse back out of the gap
-        EXPECT_GT(table.fGain[i], 0.5) << i;
+        // The primary electron, started at the mesh, may diffuse back out of the gap: the transparency, and
+        // the gain and theta of the avalanches with electrons at the anode (at least one)
+        EXPECT_GT(table.fTransparency[i], 0) << i;
+        EXPECT_LE(table.fTransparency[i], 1) << i;
+        EXPECT_GE(table.fGain[i], 1) << i;
         EXPECT_TRUE(std::isfinite(table.fTheta[i])) << i;
     }
     // The avalanche sizes of each field node
@@ -193,6 +197,7 @@ TEST(RestGarfield, GainTableOfFewAvalanches) {
     const auto repeated = TRestDetectorGainTable::Read(file.get(), "ArIso", key);
     EXPECT_EQ(repeated.fGain, table.fGain);
     EXPECT_EQ(repeated.fTheta, table.fTheta);
+    EXPECT_EQ(repeated.fTransparency, table.fTransparency);
 
     // Only gases
     const auto solid = MakeMedium("{name: Si, state: solid, components: {Si: 1}}", MediumFile("Si"));

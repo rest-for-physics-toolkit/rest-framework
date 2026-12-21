@@ -275,6 +275,21 @@ TEST(HaloTrim, BinsAndFrequencyRange) {
     EXPECT_FALSE(outside->ProcessEvent(input, output));
 
     EXPECT_ANY_THROW(MakeProcess<TRestHaloTrimProcess>("trim", "trimBins: -1"));
+    EXPECT_ANY_THROW(MakeProcess<TRestHaloTrimProcess>("trim", "uncertainties: graph"));
+
+    // Uncertainties: those of the input trimmed (the standard deviation of the whole spectrum, 0 to 9), or
+    // the standard deviation of the bins kept (2 to 7)
+    auto withUncertainties = Spectrum({0, 1, 2, 3, 4, 5, 6, 7, 8, 9});
+    withUncertainties.SetStdDevUncertainties();
+    const double whole = std::sqrt(82.5 / 9), kept = std::sqrt(17.5 / 5);
+    EXPECT_NEAR(withUncertainties.GetUncertainties()[0], whole, 1e-12);
+    ASSERT_TRUE(bins->ProcessEvent(withUncertainties, output));
+    ASSERT_EQ(output.GetUncertainties().size(), 6u);
+    EXPECT_NEAR(output.GetUncertainties()[0], whole, 1e-12);
+    auto stdDev = MakeProcess<TRestHaloTrimProcess>("trim", "trimBins: 2\nuncertainties: stdDev");
+    ASSERT_TRUE(stdDev->ProcessEvent(input, output));
+    ASSERT_EQ(output.GetUncertainties().size(), 6u);
+    for (const double uncertainty : output.GetUncertainties()) EXPECT_NEAR(uncertainty, kept, 1e-12);
 }
 
 // ---------------------------------------------------------------------------------------------------------
@@ -396,6 +411,41 @@ std::string WriteGraphFile(const std::string& path) {
 }
 
 }  // namespace
+
+// Numbers repeated (007 and 7) or out of the range of int: the graphs in the order of their names, event
+// IDs 0, 1... (they threw or gave the same ID)
+TEST(HaloGraphToEvent, NamesNotUsableAsIDs) {
+    const std::vector<std::vector<std::string>> cases = {{"_7", "_007", "_003"},
+                                                         {"_1", "_99999999999", "_2"}};
+    const std::vector<std::vector<std::string>> expected = {{"_003", "_007", "_7"},
+                                                            {"_1", "_2", "_99999999999"}};
+    for (size_t c = 0; c < cases.size(); c++) {
+        const std::string path = std::string(TESTS_WORK_DIR) + "/halo_names_" + std::to_string(c) + ".root";
+        {
+            TFile file(path.c_str(), "RECREATE");
+            for (const auto& suffix : cases[c]) {
+                TGraph graph(2);
+                graph.SetPoint(0, 8.4e9, 1);
+                graph.SetPoint(1, 8.4e9 + 1, 1);
+                graph.Write(("SpectrumSumFile" + suffix).c_str());
+            }
+        }
+        TRestRun run;
+        run.SetInputFileName(path);
+        auto process =
+            MakeProcess<TRestHaloGraphToEventProcess>("graphToHalo", "graphPrefix: SpectrumSumFile_");
+        process->SetRunInfo(&run);
+        process->Initialize();
+        TRestHaloEvent input, output;
+        for (size_t i = 0; i < expected[c].size(); i++) {
+            ASSERT_TRUE(process->ProcessEvent(input, output)) << c << " " << i;
+            EXPECT_EQ(output.GetID(), static_cast<int>(i)) << c;
+            EXPECT_EQ(output.GetSubEventTag(), "SpectrumSumFile" + expected[c][i]) << c;
+        }
+        EXPECT_FALSE(process->ProcessEvent(input, output));
+        process->EndProcess();
+    }
+}
 
 TEST(HaloPipeline, GraphsToTrimmedSpectraWithObservables) {
     const std::string work = std::string(TESTS_WORK_DIR) + "/halo_pipeline";

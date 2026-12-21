@@ -26,15 +26,16 @@ class TRestGeant4GeometryInfo;
 /// magnetic field (uniform, from the metadata; none if it is zero).
 class DetectorConstruction : public G4VUserDetectorConstruction {
    private:
-    SimulationManager* fSimulationManager;
+    SimulationManager* fSimulationManager = nullptr;
 
-    G4GDMLParser* fGdmlParser;
-    G4VSolid* fGeneratorSolid;
-    G4LogicalVolume* fGeneratorLogicalVolume;
+    G4GDMLParser* fGdmlParser = nullptr;
+    G4VSolid* fGeneratorSolid = nullptr;
+    G4LogicalVolume* fGeneratorLogicalVolume = nullptr;
     G4ThreeVector fGeneratorTranslation;
     G4RotationMatrix fGeneratorRotation;
 
-    double fBoundBoxXMin, fBoundBoxXMax, fBoundBoxYMin, fBoundBoxYMax, fBoundBoxZMin, fBoundBoxZMax;
+    double fBoundBoxXMin = 0, fBoundBoxXMax = 0, fBoundBoxYMin = 0, fBoundBoxYMax = 0, fBoundBoxZMin = 0,
+           fBoundBoxZMax = 0;
 
    public:
     /// \brief The physical volume with this name: the Geant4 name, or an alternative (REST) name of

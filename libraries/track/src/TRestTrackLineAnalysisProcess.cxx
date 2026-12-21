@@ -433,7 +433,8 @@ bool TRestTrackLineAnalysisProcess::ProcessEvent(const TRestEvent& input, TRestE
         if (inputEvent->GetNumberOfHits(t) == 0) continue;
         const double energy = inputEvent->GetTrackEnergy(t);
         totalEnergy += energy;
-        if (energy > maxEnergy) {
+        // The first track with hits even with an energy <= 0 (as TRestTrackEvent::GetMaxEnergyTrack)
+        if (maxIndex < 0 || energy > maxEnergy) {
             maxEnergy = energy;
             maxIndex = t;
         }
@@ -441,7 +442,7 @@ bool TRestTrackLineAnalysisProcess::ProcessEvent(const TRestEvent& input, TRestE
         for (auto& projection : fProjectionTracks) {
             if (type != projection.type) continue;
             projection.energy += energy;
-            if (energy > projection.maxEnergy) {
+            if (projection.index < 0 || energy > projection.maxEnergy) {
                 projection.maxEnergy = energy;
                 projection.index = t;
             }

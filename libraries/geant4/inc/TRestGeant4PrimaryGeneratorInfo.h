@@ -86,8 +86,9 @@ class TRestGeant4PrimaryGeneratorInfo : public TRestMetadata {
     void SetCRY(const TRestGeant4CRY& cry);
     /// \brief The corners of the CRY square of the cry generator in world coordinates (empty if not cry)
     std::vector<ROOT::Math::XYZVector> GetCRYPlaneCorners() const;
-    /// \brief The cry generator: the half size of the world box (restG4), only the particles crossing it
-    /// are generated (TRestGeant4SpatialGeneratorCRY::SetWorld)
+    /// \brief The cry generator: the half size of the world box (restG4; the box centred at the origin
+    /// around the world solid if it is not a box), only the particles crossing it are generated
+    /// (TRestGeant4SpatialGeneratorCRY::SetWorld)
     void SetCRYWorld(const ROOT::Math::XYZVector& halfSize);
     /// \brief The cry generator: sets the showers used and their exposure from the showers generated
     void UpdateCRYExposure();
@@ -107,7 +108,8 @@ class TRestGeant4PrimaryGeneratorInfo : public TRestMetadata {
     /// \brief Placement of the GDML volume in the world, from the geometry (restG4)
     void SetGdmlPlacement(const ROOT::Math::XYZVector& center, const ROOT::Math::XYZVector& axis,
                           double angle);
-    /// \brief The cosmic radius if not given (restG4: the sphere circumscribing the world)
+    /// \brief The cosmic radius if not given (restG4: the sphere circumscribing the world box, as in
+    /// SetCRYWorld)
     void SetCosmicRadius(double radius);
     /// \brief Cosmic generation surface in cm2 (0 if not cosmic)
     double GetCosmicSurfaceCm2() const;

@@ -10,6 +10,7 @@ static const bool TRestHaloTrimProcess_FieldsRegistered = []() {
     auto& reg = TRestMetadataFieldRegistry::Instance();
     reg.RegisterField<TRestHaloTrimProcess>("trimBins", &TRestHaloTrimProcess::fTrimBins);
     reg.RegisterField<TRestHaloTrimProcess>("frequencyRange", &TRestHaloTrimProcess::fFrequencyRange);
+    reg.RegisterField<TRestHaloTrimProcess>("uncertainties", &TRestHaloTrimProcess::fUncertainties);
     return true;
 }();
 
@@ -45,6 +46,10 @@ void TRestHaloTrimProcess::LoadConfig() {
 
     UpdateParamsFromYAML<TRestHaloTrimProcess>(fNode);
     if (fTrimBins < 0) throw std::runtime_error("TRestHaloTrimProcess: trimBins cannot be negative");
+    if (!fUncertainties.empty() && fUncertainties != "stdDev") {
+        throw std::runtime_error("TRestHaloTrimProcess: unknown uncertainties '" + fUncertainties +
+                                 "' (empty or stdDev)");
+    }
     UpdateYAMLFromParams<TRestHaloTrimProcess>(fNode);
 }
 
@@ -77,5 +82,6 @@ bool TRestHaloTrimProcess::ProcessEvent(const TRestEvent& input, TRestEvent& out
                     << event->GetSubEventTag() << "), rejected" << RESTendl;
         return false;
     }
+    if (fUncertainties == "stdDev") event->SetStdDevUncertainties();
     return true;
 }

@@ -23,8 +23,8 @@ The run itself (number, tag, experiment, description, start and end time) is the
 
 | Class | Description |
 | --- | --- |
-| `TRestHaloGraphToEventProcess` | Reads the spectra stored as `TGraph` (or `TGraphErrors`) in a ROOT file, in the order of the number in their names, and converts their units; the time of each spectrum from the run start and the integration time; uncertainties from the error bars or the standard deviation of each spectrum. |
-| `TRestHaloTrimProcess` | Removes `trimBins` bins at each end of the spectra and, optionally, the bins out of `frequencyRange`. |
+| `TRestHaloGraphToEventProcess` | Reads the spectra stored as `TGraph` (or `TGraphErrors`) in a ROOT file, in the order of the number in their names, and converts their units; the time of each spectrum from the run start and the integration time; uncertainties from the error bars or the standard deviation of each spectrum (the whole spectrum: after a trim, that of `TRestHaloTrimProcess`). |
+| `TRestHaloTrimProcess` | Removes `trimBins` bins at each end of the spectra and, optionally, the bins out of `frequencyRange`; `uncertainties: stdDev` sets the uncertainties to the standard deviation of the bins kept (the weights of the combination, without the edges of the band). |
 | `TRestHaloAnalysisProcess` | Observables of each spectrum (bins, frequencies, mean, standard deviation, minimum, maximum and its frequency, largest excess in standard deviations, sum, mean uncertainty), optionally in a frequency range. |
 
 The configuration keys, the observables and a YAML example of each process are given in its class
