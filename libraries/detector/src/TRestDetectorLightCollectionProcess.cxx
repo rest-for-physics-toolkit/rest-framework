@@ -61,7 +61,8 @@
 ///   the probability that a photon produced at that distance from the readout reaches it (attenuation,
 ///   walls and coupling together, for any shape of the scintillator): a ROOT formula of x = d in mm or a
 ///   graph or histogram of a ROOT file ("file.root:name", e.g. from restG4Optics, which uses the same
-///   distance to the readout volume); the attenuationLength of the medium is then not used.
+///   distance to the readout volume), interpolated linearly between its points and constant beyond them;
+///   the attenuationLength of the medium is then not used.
 ///   channelResponses gives other collection probabilities to some channels, by the path of their volume
 ///   (e.g. a response of restG4Optics for each length of the vetoes, with a TRestGDMLReadout):
 ///   a list of {volume, collectionProbability}, the first regular expression found in the path of the
@@ -276,7 +277,8 @@ YAML::Node MakeRecord(const std::string& key, const std::string& source, const s
 
 /// Function of the distance (mm) from "file.root:name" (graph or histogram) or a formula of x, given by the
 /// parameter key (captureProbability or collectionProbability); for a file, record (a new node: assigning
-/// to a node of yaml-cpp changes the node it refers to) becomes its `responses` entry
+/// to a node of yaml-cpp changes the node it refers to) becomes its `responses` entry. A graph or a
+/// histogram is interpolated linearly between its points (bin centres) and constant beyond them.
 std::function<double(double)> MakeDistanceFunction(const std::string& key, const std::string& text,
                                                    double maxDistance, const std::string& prefix,
                                                    YAML::Node& record) {
@@ -289,11 +291,16 @@ std::function<double(double)> MakeDistanceFunction(const std::string& key, const
         if (!file || file->IsZombie()) throw std::runtime_error(prefix + "cannot open " + fileName);
         TObject* object = file->Get(objectName.c_str());
         if (auto* graph = dynamic_cast<TGraph*>(object)) {
+            if (graph->GetN() == 0) throw std::runtime_error(prefix + "the graph " + text + " has no points");
             std::shared_ptr<TGraph> copy(static_cast<TGraph*>(graph->Clone()));
+            copy->Sort();
             const std::vector<double> x(copy->GetX(), copy->GetX() + copy->GetN());
             const std::vector<double> y(copy->GetY(), copy->GetY() + copy->GetN());
             record = MakeRecord(key, text, x, y, *file, objectName);
-            return [copy](double r) { return copy->Eval(r); };
+            // Constant beyond its points, as a histogram (Eval extrapolates the slope of its ends)
+            return [copy, first = x.front(), last = x.back()](double r) {
+                return copy->Eval(std::clamp(r, first, last));
+            };
         }
         if (auto* histogram = dynamic_cast<TH1*>(object)) {
             std::shared_ptr<TH1> copy(static_cast<TH1*>(histogram->Clone()));

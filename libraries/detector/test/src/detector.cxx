@@ -738,19 +738,25 @@ TEST(DetectorReadout, AddDecodingToAFile) {
         std::unique_ptr<TFile> file(TFile::Open(fileName.c_str(), "RECREATE"));
         ASSERT_TRUE(readout->Export(file.get(), "mmTest", "nominal"));
     }
-    // Another decoding (DAQ channel = 200 + physical ID), and one with a physical ID of no strip
+    // Another decoding (DAQ channel = 200 + physical ID), written on Windows (CRLF) with comments and blank
+    // lines indented by tabs, and one with a physical ID of no strip
     const std::string other = std::string(TESTS_WORK_DIR) + "/detector_test_other.dec";
     const std::string wrong = std::string(TESTS_WORK_DIR) + "/detector_test_wrong.dec";
     {
-        std::ofstream out(other);
+        std::ofstream out(other, std::ios::binary);
+        out << "\t# daqChannel physicalID\r\n \t\r\n";
         for (int physicalID = 0; physicalID < 2 * kNChannels; physicalID++) {
-            out << 200 + physicalID << "\t" << physicalID << "\n";
+            out << 200 + physicalID << "\t" << physicalID << "\r\n";
         }
         std::ofstream(wrong) << "300\t" << 2 * kNChannels << "\n";
     }
     {
         std::unique_ptr<TFile> file(TFile::Open(fileName.c_str(), "UPDATE"));
+        // No line of the decoding is taken as malformed
+        ::testing::internal::CaptureStdout();
         EXPECT_TRUE(TRestDetectorReadout::AddDecoding(file.get(), "mmTest", "other", other));
+        const std::string output = ::testing::internal::GetCapturedStdout();
+        EXPECT_EQ(output.find("malformed"), std::string::npos) << output;
         EXPECT_FALSE(TRestDetectorReadout::AddDecoding(file.get(), "mmTest", "wrong", wrong));
         EXPECT_FALSE(TRestDetectorReadout::AddDecoding(file.get(), "missing", "other", other));
     }
@@ -1203,6 +1209,13 @@ TEST(DetectorHitsDriftProcess, ElectronsWithoutFluctuations) {
     EXPECT_EQ(analysis.Get<int>("drift_NHitsOutside"), 0);  // reset at each event
     EXPECT_EQ(bigOutput.GetNumberOfHits(), 1000u);
     EXPECT_NEAR(TotalEnergy(bigOutput), 100, 1e-2);
+    // maxHits counts only the energy drifted: the hit beyond the cathode does not halve the electrons
+    big.AddHit(0, 0, 60, 100);
+    TRestDetectorHitsEvent partlyOutside;
+    ASSERT_TRUE(drift.ProcessEvent(big, partlyOutside));
+    EXPECT_EQ(analysis.Get<int>("drift_NHitsOutside"), 1);
+    EXPECT_EQ(partlyOutside.GetNumberOfHits(), 1000u);
+    EXPECT_NEAR(TotalEnergy(partlyOutside), 100, 1e-2);
 
     // Only hits outside the drift volume: rejected
     TRestDetectorHitsEvent outside, outsideOutput;
@@ -1847,6 +1860,33 @@ TEST(DetectorSignalShapingProcess, GaussianResponse) {
     EXPECT_THROW(bad.Initialize(), std::runtime_error);
 }
 
+TEST(DetectorSignalShapingProcess, ExponentialResponse) {
+    // An instantaneous rise: its maximum is at the time of the charge, between the grid points (steps of
+    // 0.1 us), and the response is computed up to 10 shaping times
+    TRestDetectorSignalShapingProcess process(
+        "shaping", YAML::Load("{shapingType: exponential, shapingTime: 1 us, gain: 2}"));
+    process.Initialize();
+    TRestDetectorSignalEvent input, output;
+    input.AddSignal(3, {{10.03, 3}, {12.37, 1}});
+    ASSERT_TRUE(process.ProcessEvent(input, output));
+    ASSERT_EQ(output.GetNumberOfSignals(), 1);
+    const auto& signal = output.GetSignal(0);
+
+    double previousTime = -1, maximum = 0, valueAt12_37 = -1, lastTime = 0;
+    for (int i = 0; i < signal.GetNPoints(); i++) {
+        const auto [time, value] = signal.GetPoint(i);
+        EXPECT_GT(time, previousTime);
+        previousTime = time;
+        maximum = std::max(maximum, value);
+        if (std::abs(time - 12.37) < 1e-9) valueAt12_37 = value;
+        lastTime = time;
+    }
+    EXPECT_NEAR(maximum, 6, 1e-3);
+    // The second charge on the tail of the first one
+    EXPECT_NEAR(valueAt12_37, 6 * std::exp(-2.34) + 2, 1e-3);
+    EXPECT_GE(lastTime, 22.37 - 1e-9);
+}
+
 TEST(DetectorSignalPeaksFinderProcess, PeaksAndWindows) {
     AnalysisTree analysis;
     TRestDetectorSignalPeaksFinderProcess process(
@@ -1869,7 +1909,10 @@ TEST(DetectorSignalPeaksFinderProcess, PeaksAndWindows) {
     };
     TRestDetectorSignalEvent input, output;
     input.AddSignal(1, pulses({5, 20}));
-    input.AddSignal(2, pulses({5.3}));
+    // The points of a signal in any order: sorted in time before looking for its peaks
+    auto reversed = pulses({5.3});
+    std::reverse(reversed.begin(), reversed.end());
+    input.AddSignal(2, reversed);
     ASSERT_TRUE(process.ProcessEvent(input, output));
     EXPECT_EQ(output.GetNumberOfSignals(), 2);  // copied unchanged
 
@@ -2140,6 +2183,21 @@ TEST(DetectorTransportTable, SeveralMediaInAFile) {
         const auto table =
             TRestDetectorTransportTable::Read(file.get(), name, tables[0]["key"].as<std::string>());
         EXPECT_DOUBLE_EQ(table.GetDriftVelocity(5., 1.), velocity);
+    }
+
+    // A medium with these tables: a field out of the range takes the closest table, a field that is not
+    // positive throws (no table can be chosen in log(E))
+    const YAML::Node config =
+        YAML::Load("name: Ar99_iC4H10_1\nmediumFile: \"" + fileName + "\"\ncharge: {wValue: 26.2 eV}\n");
+    TRestDetectorMedium medium("medium", config);
+    const auto& charge = medium.GetChargeResponse("test");
+    ASSERT_TRUE(charge.HasTransportTables());
+    ASSERT_NE(charge.GetTransportTable(5.), nullptr);
+    EXPECT_EQ(charge.GetTransportTable(100.), charge.GetTransportTable(5.));
+    EXPECT_DOUBLE_EQ(charge.GetDriftVelocity(5.), 10.);
+    for (const double field : {0., -1., std::numeric_limits<double>::quiet_NaN()}) {
+        EXPECT_THROW(charge.GetTransportTable(field), std::runtime_error) << field;
+        EXPECT_THROW(charge.GetDriftVelocity(field), std::runtime_error) << field;
     }
 }
 

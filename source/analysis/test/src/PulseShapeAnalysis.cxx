@@ -334,6 +334,7 @@ TEST(PulseShapeAnalysis, ShapingResponses) {
     EXPECT_THROW(PSA::ShapingFunction("square", 0), std::runtime_error);
     EXPECT_EQ(PSA::ShapingSupport("gaus"), std::make_pair(-3.5, 3.5));
     EXPECT_EQ(PSA::ShapingSupport("shaperSin"), std::make_pair(0., 5.));
+    EXPECT_EQ(PSA::ShapingSupport("exponential"), std::make_pair(0., 10.));
 
     // Normalized to the gain; centered for gaus, causal (center 0) otherwise
     int center = -1;

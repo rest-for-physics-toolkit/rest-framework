@@ -127,9 +127,12 @@ bool TRestDetectorSignalPeaksFinderProcess::ProcessEvent(const TRestEvent& input
     std::set<int> peakSignals;
     for (int s = 0; s < signalEvent->GetNumberOfSignals(); s++) {
         const auto& signal = signalEvent->GetSignal(s);
+        // GetPeaks needs the points sorted in time (a TRestDetectorSignal may hold them in any order)
+        auto points = signal.GetPointsVector();
+        std::sort(points.begin(), points.end());
         for (const auto& [time, amplitude] :
-             TRestPulseShapeAnalysis::GetPeaks(signal.GetPointsVector(), fThreshold, fDistance, fHalfWindow,
-                                               fMaxGreaterEqual, fRefineMaximum, fAmplitudeHalfWindow)) {
+             TRestPulseShapeAnalysis::GetPeaks(points, fThreshold, fDistance, fHalfWindow, fMaxGreaterEqual,
+                                               fRefineMaximum, fAmplitudeHalfWindow)) {
             peaks.emplace_back(time, signal.GetSignalID(), amplitude);
             peakSignals.insert(signal.GetSignalID());
         }

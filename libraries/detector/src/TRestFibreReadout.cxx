@@ -283,6 +283,22 @@ bool TRestFibreReadout::GetFibre(int physicalID, size_t& family, int& i, int& j,
     return false;
 }
 
+/// A fibre read at both ends is one node of the geometry, whose UniqueID is the physical ID of its first
+/// read end: an active channel of the other end is mapped to it, so the fibre is highlighted too.
+void TRestFibreReadout::CollectViewItems(const std::set<int>& activeIDs, std::vector<ViewItem>& items) const {
+    std::set<int> fibreIDs;
+    for (const int physicalID : activeIDs) {
+        size_t family = 0;
+        int i = 0, j = 0, end = 0;
+        if (GetFibre(physicalID, family, i, j, end)) {
+            fibreIDs.insert(fGrids[family].firstID + i * fGrids[family].nV + j);
+        } else {
+            fibreIDs.insert(physicalID);
+        }
+    }
+    TRestDetectorReadout::CollectViewItems(fibreIDs, items);
+}
+
 void TRestFibreReadout::BuildGeometry() {
     if (!fNode || fNode.IsNull()) {
         throw std::runtime_error("TRestFibreReadout: the YAML node is not initialized");

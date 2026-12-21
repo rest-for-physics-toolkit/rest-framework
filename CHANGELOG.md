@@ -57,6 +57,26 @@ requests.
     return no result (they read out of the energies); `GetTwist` with `m` beyond the points stops at the last.
   - TRestDataSetTMVA: a reader per slot of the data frame (it took the global thread pool); TRestDataSetTMVA
     and TRestDataSetCalibration no longer leak the ROC curve and the linear fit read from a file.
+- Small fixes of the detector library:
+  - `TRestDetectorChargeResponse::GetTransportTable` with a field that is not positive (or NaN) throws; it
+    crashed when the transport tables were loaded.
+  - Decoding files: comments and blank lines indented by tabs, and lines ending in `\r` (files written on
+    Windows), are skipped; they were reported as malformed.
+  - Views of a TRestFibreReadout read at both ends: a signal at the second read end highlights its fibre
+    too (only the first end did).
+  - TRestDetectorSignalShapingProcess with the `exponential` response (instantaneous rise): the waveform has
+    a point at the time of each charge, so an isolated charge q gives a pulse of height gain * q (the grid
+    of steps of shapingTime / 10 missed the maximum by up to 10 %), and the response is computed up to 10
+    shaping times (5 lost 0.7 % of its integral). gaus, shaper and shaperSin are unchanged.
+  - TRestDetectorLightCollectionProcess: a `captureProbability` or `collectionProbability` graph read from a
+    file (restG4Optics) is constant beyond its points, as a histogram; it was extrapolated with the slope of
+    its first or last segment (e.g. the veto responses of restG4Optics start at about 90 mm from the
+    readout).
+  - TRestDetectorHitsDriftProcess: `maxHits` counts only the energy of the hits drifted; a hit removed by
+    the cuts (behind the readout, beyond the cathode, out of the grid of the drift response) left fewer
+    electrons than maxHits to the others. The class documents the macro-electrons of maxHits.
+  - TRestDetectorSignalPeaksFinderProcess sorts the points of each signal in time before looking for its
+    peaks (a signal may hold them in any order).
 - The `cuts` of a process on an observable of a later process are an error (they were evaluated before that
   process ran, on the value of the previous event).
 - `TRestHitsAnalysis::MergePoints` (TRestTrackReductionProcess) leaves out the points with a non-finite

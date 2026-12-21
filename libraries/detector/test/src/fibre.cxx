@@ -272,6 +272,16 @@ TEST(FibreReadout, ReadAtBothEnds) {
     }
     EXPECT_EQ(ids, std::set<int>({7, 35, 36, 60, 61}));
 
+    // Views: the fibre (one node, physical ID 35 of its "-" end) is highlighted by a signal at either end
+    for (const int active : {35, 60}) {
+        std::vector<TRestDetectorReadout::ViewItem> items;
+        readout.GetViewItems(items, {active});
+        ASSERT_EQ(items.size(), 50u);
+        for (const auto& item : items) {
+            EXPECT_EQ(item.color == kRed, item.physicalID == 35) << active << " " << item.physicalID;
+        }
+    }
+
     node["readoutParameters"]["fibres"][1]["readoutEnd"] = "middle";
     EXPECT_ANY_THROW(TRestFibreReadout("fibreTest", node));
 }
@@ -642,6 +652,11 @@ TEST(DetectorLightCollectionProcess, CollectionProbabilityFromGraph) {
         graph.SetPoint(0, 0, 0.4);
         graph.SetPoint(1, 100, 0.2);
         graph.Write("crystal");
+        // A curve shorter than the distances, its points not sorted
+        TGraph shortCurve(2);
+        shortCurve.SetPoint(0, 100, 0.2);
+        shortCurve.SetPoint(1, 20, 0.4);
+        shortCurve.Write("short");
         TRestMetadata::WriteMetadata(file.get(), "crystal",
                                      YAML::Load("{generator: {program: restG4Optics, date: 2026-12-07}}"));
         file->Close();
@@ -651,6 +666,13 @@ TEST(DetectorLightCollectionProcess, CollectionProbabilityFromGraph) {
         YAML::Load("{model: attenuation, collectionProbability: \"" + fileName + ":crystal\"}"));
     EXPECT_NEAR(process.GetCollectionProbability(0), 0.4, 1e-9);
     EXPECT_NEAR(process.GetCollectionProbability(50), 0.3, 1e-9);
+    // Constant beyond the points of the curve (not extrapolated: 0.45 at 0, 0.075 at 150)
+    TRestDetectorLightCollectionProcess shortCurve(
+        "lightCollection",
+        YAML::Load("{model: attenuation, collectionProbability: \"" + fileName + ":short\"}"));
+    EXPECT_NEAR(shortCurve.GetCollectionProbability(60), 0.3, 1e-9);
+    EXPECT_NEAR(shortCurve.GetCollectionProbability(0), 0.4, 1e-9);
+    EXPECT_NEAR(shortCurve.GetCollectionProbability(150), 0.2, 1e-9);
 
     // The stored metadata keeps the curve read and the generator of the file
     const YAML::Node responses = process.GetYAMLNode()["responses"];

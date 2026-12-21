@@ -547,6 +547,12 @@ void TRestDetectorChargeResponse::LoadTables(TFile* file) {
 }
 
 const TRestDetectorTransportTable* TRestDetectorChargeResponse::GetTransportTable(double field) const {
+    if (fTransportTables.empty()) return nullptr;
+    // The tables are in E/p > 0 and the closest one is found in log(E)
+    if (!(field > 0)) {
+        throw std::runtime_error("TRestDetectorChargeResponse of '" + fMediumName + "': field " +
+                                 std::to_string(field) + " V/mm, the transport tables need a positive one");
+    }
     const TRestDetectorTransportTable* best = nullptr;
     double bestWidth = 0;
     for (const auto& table : fTransportTables) {
@@ -558,7 +564,7 @@ const TRestDetectorTransportTable* TRestDetectorChargeResponse::GetTransportTabl
             bestWidth = width;
         }
     }
-    if (best || fTransportTables.empty()) return best;
+    if (best) return best;
 
     // Out of all of them: the closest range
     double bestDistance = std::numeric_limits<double>::max();
@@ -570,6 +576,7 @@ const TRestDetectorTransportTable* TRestDetectorChargeResponse::GetTransportTabl
             bestDistance = distance;
         }
     }
+    if (!best) best = fTransportTables.front().get();  // a table with a range of zero or infinite fields
     if (!fRangeWarned->exchange(true)) {
         RESTWarning << "TRestDetectorChargeResponse of '" << fMediumName << "': field " << field * 10
                     << " V/cm out of the range of the transport tables, using the closest one ("

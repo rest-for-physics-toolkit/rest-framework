@@ -130,7 +130,8 @@ static bool ParseDecodingString(const std::string& text, std::map<int, int>& dec
     while (std::getline(stream, line)) {
         if (line.empty()) continue;
 
-        size_t firstChar = line.find_first_not_of("     ");
+        // Blank lines and comments, also with tabs or a carriage return (files written on Windows)
+        size_t firstChar = line.find_first_not_of(" \t\r");
         if (firstChar == std::string::npos || line[firstChar] == '#') continue;
 
         // As legacy decoding files: first column DAQ channel, second readout (physical) channel. A
