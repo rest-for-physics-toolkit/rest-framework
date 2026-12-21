@@ -1,7 +1,9 @@
 /// Unit tests of TRestPeakFit (GoogleTest, BUILD_TESTING): peak fits (RooFit) of synthetic gaussian peaks
-/// in histograms filled with a fixed seed, the peak search (FindPeak, FindPeakWindow), the fit window
+/// in histograms filled with a fixed seed, the function of the fit kept in the histogram (its scale, the
+/// Crystal Ball tail and the linear background), the peak search (FindPeak, FindPeakWindow), the fit window
 /// estimate and the linear fit of the calibration (FitLine).
 
+#include <TF1.h>
 #include <TGraph.h>
 #include <TH1D.h>
 #include <TRandom3.h>
@@ -111,6 +113,70 @@ TEST(PeakFit, CrystalBallModel) {
     EXPECT_NEAR(peak.sigma, 5, 0.5);
     EXPECT_EQ(peak.parameters.count("alpha"), 1u);
     EXPECT_EQ(peak.parameters.count("n"), 1u);
+}
+
+TEST(PeakFit, StoredFunctionInCountsPerBin) {
+    // The TF1 kept in the histogram has its scale: counts per bin (bins of 1), its integral over the fit
+    // range the signal counts, its value at the mean the height of the gaussian
+    TH1D histogram = GaussianSpectrum("stored", 10000, 50, 5);
+    const auto peak = TRestPeakFit::FitPeak(histogram, 30, 70, "g0");
+    TF1* fit = histogram.GetFunction("g0");
+    ASSERT_NE(fit, nullptr);
+    EXPECT_DOUBLE_EQ(fit->GetXmin(), 30);
+    EXPECT_DOUBLE_EQ(fit->GetXmax(), 70);
+    EXPECT_NEAR(fit->Integral(30, 70), peak.signal, 1e-4 * peak.signal);
+    EXPECT_NEAR(fit->Eval(peak.mean), peak.signal / (std::sqrt(2 * M_PI) * peak.sigma), 1e-3 * peak.signal);
+    EXPECT_NEAR(fit->Eval(peak.mean + peak.sigma), fit->Eval(peak.mean) * std::exp(-0.5), 1e-9);
+    // The counts of the central bins, as the histogram
+    EXPECT_NEAR(fit->Integral(45, 55), histogram.Integral(46, 55), 0.03 * histogram.Integral(46, 55));
+}
+
+TEST(PeakFit, StoredCrystalBallContinuous) {
+    // A gaussian peak (50, 3) with a shoulder below it (2000 entries in [35, 47]): a Crystal Ball tail
+    TH1D histogram = GaussianSpectrum("crystalBallTail", 10000, 50, 3);
+    TRandom3 random(4321);
+    for (int i = 0; i < 2000; i++) histogram.Fill(random.Uniform(35, 47));
+    const auto peak = TRestPeakFit::FitPeak(histogram, 30, 60, "cb", TRestPeakFit::Model::CrystalBall);
+    TF1* fit = histogram.GetFunction("cb");
+    ASSERT_NE(fit, nullptr);
+    EXPECT_NEAR(fit->Integral(30, 60), peak.signal, 1e-4 * peak.signal);
+    EXPECT_NEAR(fit->GetParameter("Alpha"), peak.parameters.at("alpha").first, 1e-12);
+    EXPECT_NEAR(fit->GetParameter("N"), peak.parameters.at("n").first, 1e-12);
+    // The tail starts inside the window, the function continuous there and above the gaussian below it
+    const double start = peak.mean - fit->GetParameter("Alpha") * peak.sigma;
+    ASSERT_GT(start, 31);
+    const double atStart = fit->Eval(start);
+    EXPECT_NEAR(fit->Eval(start - 1e-7), atStart, 1e-5 * atStart);
+    EXPECT_NEAR(fit->Eval(start + 1e-7), atStart, 1e-5 * atStart);
+    const double below = start - peak.sigma;
+    const double t = (below - peak.mean) / peak.sigma;
+    const double gaussian = fit->Eval(peak.mean) * std::exp(-0.5 * t * t);
+    EXPECT_GT(fit->Eval(below), gaussian);
+}
+
+TEST(PeakFit, StoredLinearBackground) {
+    // A gaussian peak over a background rising as 1 + 0.5 (x - 50) / 50 (accept-reject): in the fit range
+    // [20, 80], 1 + 0.3 u with u from -1 to 1
+    TH1D histogram = GaussianSpectrum("linearBackground", 10000, 50, 5);
+    TRandom3 random(5678);
+    for (int i = 0; i < 40000; i++) {
+        const double x = random.Uniform(0, 100);
+        const double accept = random.Uniform(0, 1.5);
+        if (accept < 1 + 0.5 * (x - 50) / 50) histogram.Fill(x);
+    }
+    const auto peak = TRestPeakFit::FitPeak(histogram, 20, 80, "g0", TRestPeakFit::Model::Gaussian,
+                                            TRestPeakFit::Background::Linear);
+    EXPECT_TRUE(peak.valid);
+    EXPECT_NEAR(peak.mean, 50, 0.4);
+    ASSERT_EQ(peak.parameters.count("backgroundSlope"), 1u);
+    EXPECT_NEAR(peak.parameters.at("backgroundSlope").first, 0.3, 0.1);
+    TF1* fit = histogram.GetFunction("g0");
+    ASSERT_NE(fit, nullptr);
+    // Its integral the peak and the background; far from the peak, the background of the histogram
+    EXPECT_NEAR(fit->Integral(20, 80), peak.signal + peak.background, 1e-4 * (peak.signal + peak.background));
+    EXPECT_NEAR(fit->Eval(25), histogram.Integral(22, 29) / 8, 0.1 * histogram.Integral(22, 29) / 8);
+    EXPECT_NEAR(fit->Eval(75), histogram.Integral(72, 79) / 8, 0.1 * histogram.Integral(72, 79) / 8);
+    EXPECT_GT(fit->Eval(75), fit->Eval(25));
 }
 
 TEST(PeakFit, NotFittedWithoutBinsOrCounts) {

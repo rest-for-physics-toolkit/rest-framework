@@ -3,6 +3,8 @@
 /// test writes small dataset files with synthetic columns (fixed seeds) in its own directory of the work
 /// directory and opens them with TRestDataSet(fileName), as restManager does; the processes are created
 /// from YAML configurations and run as TRestDataSetProcessManager runs them (ObtainParameters, then Apply).
+/// TRestDataSetProcessManager itself: inputFormat and outputFileName, the reference closest in time, and
+/// the processes of a processed input (kept, replaced, or of another class).
 ///
 /// A dataset file, as TRestDataSet::Open reads it, is an AnalysisTree with the columns and the TObjString
 /// RESTDataSetInfo with the list of runs (TRestDataSet::ReadRuns); RESTMetadataStore is optional.
@@ -34,6 +36,7 @@
 #include "TRestDataSetTMVA.h"
 #include "TRestManager.h"
 #include "TRestPeakFit.h"
+#include "TRestYAMLUtils.h"
 
 namespace fs = std::filesystem;
 
@@ -56,9 +59,10 @@ fs::path TestDirectory() {
 }
 
 /// Writes a dataset file with the columns (doubles, all of the same size), plus runIndex (0) and eventID
-/// (eventIDs, the entry if empty; an int), and a single run (runNumber) in RESTDataSetInfo. Returns its path.
+/// (eventIDs, the entry if empty; an int), and a single run (runNumber; from startTime to startTime + 1 h
+/// if startTime is not 0) in RESTDataSetInfo. Returns its path.
 std::string WriteDataSet(const fs::path& path, const std::vector<Column>& columns, int runNumber = 1,
-                         const std::vector<int>& eventIDs = {}) {
+                         const std::vector<int>& eventIDs = {}, double startTime = 0) {
     const size_t entries = columns.empty() ? 0 : columns.front().values.size();
     std::unique_ptr<TFile> file(TFile::Open(path.string().c_str(), "RECREATE"));
     if (!file || file->IsZombie()) throw std::runtime_error("cannot create " + path.string());
@@ -78,10 +82,12 @@ std::string WriteDataSet(const fs::path& path, const std::vector<Column>& column
     }
     tree->Write();
 
-    const std::string runs =
-        "- run: {runNumber: " + std::to_string(runNumber) +
-        ", runTag: Synthetic}\n  fileName: synthetic.root\n  entries: " + std::to_string(entries) +
-        "\n  selectedEntries: " + std::to_string(entries) + "\n  processing: 0\n";
+    const std::string times = startTime != 0 ? ", startTime: " + std::to_string(startTime) +
+                                                   ", endTime: " + std::to_string(startTime + 3600)
+                                             : "";
+    const std::string runs = "- run: {runNumber: " + std::to_string(runNumber) + ", runTag: Synthetic" +
+                             times + "}\n  fileName: synthetic.root\n  entries: " + std::to_string(entries) +
+                             "\n  selectedEntries: " + std::to_string(entries) + "\n  processing: 0\n";
     TObjString text(runs.c_str());
     file->WriteTObject(&text, "RESTDataSetInfo");
     file->Close();
@@ -328,6 +334,64 @@ TEST(DataSetCalibration, PeakAtTheEdgeOfItsWindowNotUsed) {
     EXPECT_TRUE(TRestPeakFit::IsAtWindowEdge(*spectrum, 7090, 6300, 7100));
     EXPECT_TRUE(TRestPeakFit::IsAtWindowEdge(*spectrum, std::nan(""), 6300, 7100));
     EXPECT_FALSE(TRestPeakFit::IsAtWindowEdge(*spectrum, 6700, 6300, 7100));
+}
+
+TEST(DataSetCalibration, FitOptions) {
+    const std::string path = WriteCalibrationDataSet(TestDirectory());
+    TRestDataSet dataSet(path);
+    // The calibration of kCalibrationConfig with other options
+    const auto calibrate = [&dataSet](const std::string& options) {
+        YAML::Node config = YAML::Load(kCalibrationConfig);
+        // A key given as text: a Node key is compared by identity (a second key would be added)
+        for (const auto& option : YAML::Load(options)) config[option.first.as<std::string>()] = option.second;
+        auto calibration = std::make_unique<TRestDataSetCalibration>("calib", config);
+        calibration->ObtainParameters(dataSet, nullptr);
+        return calibration;
+    };
+
+    // Without the zero point: the line through the two peaks
+    const auto noZero = calibrate("{zeroPoint: false}");
+    ASSERT_NE(noZero->GetLinearFit(), nullptr);
+    EXPECT_EQ(noZero->GetLinearFit()->GetN(), 2);
+    EXPECT_NEAR(noZero->fSlope, 1e-3, 2e-5);
+    EXPECT_NEAR(noZero->fIntercept, 0, 0.1);
+
+    // A Crystal Ball with a linear background: their parameters in the results
+    const auto crystalBall = calibrate("{peakModel: crystalBall, background: linear}");
+    const YAML::Node parameters = crystalBall->fPeaks[0].fFitParameters;
+    for (const std::string name :
+         {"mean", "sigma", "alpha", "n", "signalCounts", "backgroundCounts", "backgroundSlope"}) {
+        EXPECT_TRUE(parameters[name].IsDefined()) << name;
+    }
+    EXPECT_NEAR(crystalBall->fPeaks[0].fPosition, 5900, 20);
+    EXPECT_NEAR(crystalBall->fSlope, 1e-3, 3e-5);
+    // A constant background: no slope
+    const auto constant = calibrate("{background: constant}");
+    EXPECT_TRUE(constant->fPeaks[0].fFitParameters["backgroundCounts"].IsDefined());
+    EXPECT_FALSE(constant->fPeaks[0].fFitParameters["backgroundSlope"].IsDefined());
+    EXPECT_NEAR(constant->fSlope, 1e-3, 2e-5);
+
+    // peakSearch: each peak searched in its wide range, fitted in ±10 % of the peak found
+    const auto search = calibrate(
+        "{peakSearch: true, window: 0.1, peaks: [{energy: 5.9, range: [4000, 7000]}, "
+        "{energy: 8.0, range: [7000, 10000]}]}");
+    ASSERT_EQ(search->fPeaks.size(), 2u);
+    for (const auto& [peak, position] : {std::make_pair(0, 5900.), std::make_pair(1, 8000.)}) {
+        const auto& fitted = search->fPeaks[peak];
+        EXPECT_NEAR(fitted.fFitRange.first, 0.9 * position, 0.03 * position) << peak;
+        EXPECT_NEAR(fitted.fFitRange.second, 1.1 * position, 0.03 * position) << peak;
+        EXPECT_NEAR(fitted.fPosition, position, 15) << peak;
+    }
+    EXPECT_NEAR(search->fSlope, 1e-3, 1e-5);
+
+    // A peak that cannot be fitted (no counts in its range): reported, not used for the linear fit
+    const auto withEmpty =
+        calibrate("{peaks: [{energy: 5.9}, {energy: 8.0}, {energy: 10.0, range: [10500, 11500]}]}");
+    ASSERT_EQ(withEmpty->fPeaks.size(), 3u);
+    EXPECT_TRUE(std::isnan(withEmpty->fPeaks[2].fPosition));
+    EXPECT_EQ(withEmpty->fPeaks[2].fFitStatus, -1);
+    EXPECT_EQ(withEmpty->GetLinearFit()->GetN(), 3);  // the two peaks and the zero point
+    EXPECT_NEAR(withEmpty->fSlope, 1e-3, 1e-5);
 }
 
 TEST(DataSetCalibration, MissingCutThrows) {
@@ -848,6 +912,60 @@ options: "!H:!V:NTrees=20:MaxDepth=2"
     EXPECT_EQ(Values(background, "tmva_score"), Values(otherBackground, "tmva_score"));
 }
 
+TEST(DataSetTMVA, ReproducibleAndStored) {
+    const fs::path directory = TestDirectory();
+    const std::string signalPath =
+        WriteDataSet(directory / "Dataset_Signal.root", GaussianSample(1, 400, 31));
+    const std::string backgroundPath =
+        WriteDataSet(directory / "Dataset_Background.root", GaussianSample(-1, 400, 32));
+    YAML::Node config = YAML::Load(R"(
+class: TRestDataSetTMVA
+verbose: warning
+observables: [x, y]
+method: BDT
+options: "!H:!V:NTrees=20:MaxDepth=2"
+)");
+    config["backgroundFileName"] = backgroundPath;
+
+    // Two trainings on the same datasets: the same results and the same scores
+    TRestDataSetTMVA first("tmva", config), second("tmva", config);
+    {
+        TRestDataSet signal(signalPath);
+        first.ObtainParameters(signal, nullptr);
+    }
+    {
+        TRestDataSet signal(signalPath);
+        second.ObtainParameters(signal, nullptr);
+    }
+    EXPECT_EQ(first.fROCIntegral, second.fROCIntegral);
+    EXPECT_EQ(first.fSeparation, second.fSeparation);
+    EXPECT_EQ(first.fVariableImportance, second.fVariableImportance);
+    TRestDataSet firstScores(backgroundPath), secondScores(backgroundPath);
+    first.Apply(firstScores);
+    second.Apply(secondScores);
+    const auto scores = Values(firstScores, "tmva_score");
+    EXPECT_EQ(scores, Values(secondScores, "tmva_score"));
+
+    // Stored in the dataset (as processed by it) and read back: the same weights and scores, not trained
+    first.UpdateFile(signalPath);
+    TRestDataSetTMVA stored("tmva", config);
+    {
+        TRestDataSet signal(signalPath);
+        stored.ObtainParameters(signal, nullptr);
+    }
+    EXPECT_EQ(stored.fWeights, first.fWeights);
+    EXPECT_EQ(stored.fROCIntegral, first.fROCIntegral);
+    EXPECT_TRUE(SameFile(stored.fParametersFileName, signalPath)) << stored.fParametersFileName;
+    TRestDataSet storedScores(backgroundPath);
+    stored.Apply(storedScores);
+    EXPECT_EQ(Values(storedScores, "tmva_score"), scores);
+    // Loaded from the file
+    TRestDataSetTMVA loaded;
+    loaded.ReadFromFile(signalPath, "tmva");
+    EXPECT_EQ(loaded.fWeights, first.fWeights);
+    EXPECT_EQ(loaded.fObservables, first.fObservables);
+}
+
 TEST(DataSetTMVA, NotFiniteValues) {
     // The first entry of each sample with x NaN (as the first entry of TRestDataSetTardis): left out of the
     // training, its score NaN
@@ -1002,4 +1120,133 @@ TEST(DataSetTMVA, InvalidConfiguration) {
     TRestDataSetTMVA folds("tmva", YAML::Load("{observables: [x], backgroundFileName: b.root, folds: 2}"));
     folds.fWeights = {"<MethodSetup/>"};
     EXPECT_THROW(folds.Apply(dataSet), std::runtime_error);
+}
+
+// ---------------------------------------------------------------------------
+// TRestDataSetProcessManager
+// ---------------------------------------------------------------------------
+
+TEST(DataSetProcessManager, InputFormatAndOutputFileName) {
+    const fs::path directory = TestDirectory();
+    YAML::Node pipeline = YAML::Load("{class: TRestDataSetProcessManager, verbose: warning}");
+    pipeline["inputFormat"] = "/any/folder/Dataset_[runTag]_[number].root";
+    pipeline["outputFileName"] = "D_[number]_[runTag]_[runRange]_[runInfo.gas|NoGas].root";
+    pipeline["calib"] = YAML::Load(kCalibrationConfig);
+    TRestDataSetProcessManager processing("dataSetProcessing", pipeline);
+
+    // The tags of inputFormat in the name of the input (only the name, a tag a part without "_")
+    const auto tags = processing.ParseInputFormat("/data/Dataset_Background_12.root");
+    ASSERT_EQ(tags.size(), 2u);
+    EXPECT_EQ(tags.at("runTag"), "Background");
+    EXPECT_EQ(tags.at("number"), "12");
+    EXPECT_TRUE(processing.ParseInputFormat("").empty());  // a dataset in memory
+    EXPECT_THROW(processing.ParseInputFormat("/data/Other_Background_12.root"), std::runtime_error);
+    EXPECT_THROW(processing.ParseInputFormat("/data/Dataset_Back_ground_12.root"), std::runtime_error);
+
+    // outputFileName: a tag of the input first (runTag of the name, not Synthetic of its run), otherwise a
+    // key of the runs of the dataset, or the default of [key|default]
+    const std::string input = WriteDataSet(directory / "Dataset_Background_12.root", {{"x", {1, 2}}}, 7);
+    TRestDataSet dataSet(input);
+    EXPECT_EQ(processing.ResolveOutputFileName(dataSet, input), "D_12_Background_00007_NoGas.root");
+    // In memory: no tags, [number] is not a key of the runs
+    EXPECT_THROW(processing.ResolveOutputFileName(dataSet, ""), std::runtime_error);
+}
+
+TEST(DataSetProcessManager, ClosestReference) {
+    const fs::path directory = TestDirectory();
+    // Three calibrations a day, two days and ten days after t0, with gains 1, 1.1 and 1.2
+    const double t0 = 1.7e9, day = 86400;
+    const std::vector<std::pair<double, double>> references = {{day, 1}, {2 * day, 1.1}, {10 * day, 1.2}};
+    for (size_t i = 0; i < references.size(); i++) {
+        auto charges = CalibrationCharges();
+        for (auto& charge : charges) charge *= references[i].second;
+        WriteDataSet(directory / ("Calibration_" + std::to_string(i) + ".root"), {{"charge", charges}},
+                     static_cast<int>(i + 1), {}, t0 + references[i].first);
+    }
+    // A background two days and five hours after t0: the gap to the second calibration is 4 h
+    const double backgroundStart = t0 + 2 * day + 5 * 3600;
+    const std::string backgroundPath = WriteDataSet(directory / "Dataset_Background.root",
+                                                    {{"charge", {1000, 2000}}}, 10, {}, backgroundStart);
+    TRestDataSet background(backgroundPath);
+
+    const std::string pattern = (directory / "Calibration_*.root").string();
+    YAML::Node config = YAML::Load(kCalibrationConfig);
+    config["referenceFileName"] = pattern;
+    config["referenceSelection"] = "closest";
+    TRestDataSetCalibration closest("calib", config);
+    closest.ObtainParameters(background, nullptr);
+    EXPECT_TRUE(SameFile(closest.fReferenceUsed, (directory / "Calibration_1.root").string()))
+        << closest.fReferenceUsed;
+    EXPECT_NEAR(closest.fSlope, 1e-3 / 1.1, 1e-5);
+
+    // Several files without referenceSelection, no file, a file that is not a dataset
+    config.remove("referenceSelection");
+    TRestDataSetCalibration several("calib", config);
+    EXPECT_THROW(several.ObtainParameters(background, nullptr), std::runtime_error);
+    config["referenceFileName"] = (directory / "Missing_*.root").string();
+    TRestDataSetCalibration none("calib", config);
+    EXPECT_THROW(none.ObtainParameters(background, nullptr), std::runtime_error);
+    {
+        TFile file((directory / "Calibration_3.root").string().c_str(), "RECREATE");
+        TObjString("not a dataset").Write("text");
+    }
+    config["referenceFileName"] = pattern;
+    config["referenceSelection"] = "closest";
+    TRestDataSetCalibration notDataSet("calib", config);
+    EXPECT_THROW(notDataSet.ObtainParameters(background, nullptr), std::runtime_error);
+    // Another selection
+    config["referenceSelection"] = "latest";
+    EXPECT_THROW(TRestDataSetCalibration("calib", config), std::invalid_argument);
+}
+
+TEST(DataSetProcessManager, ProcessesOfTheInput) {
+    const fs::path directory = TestDirectory();
+    WriteDataSet(directory / "Dataset.root", {{"charge", CalibrationCharges()}});
+    // A pipeline with one process `name` from `input` to `output` of the test directory
+    const auto process = [&directory](const std::string& input, const std::string& output,
+                                      const std::string& name, const YAML::Node& config) {
+        YAML::Node pipeline = YAML::Load("{class: TRestDataSetProcessManager, verbose: warning}");
+        pipeline["inputFileName"] = (directory / input).string();
+        pipeline["outputFileName"] = (directory / output).string();
+        pipeline[name] = config;
+        TRestDataSetProcessManager processing("dataSetProcessing", pipeline);
+        processing.Run();
+    };
+    process("Dataset.root", "Calibrated.root", "calib", YAML::Load(kCalibrationConfig));
+
+    // Another process on the processed dataset: the objects of the processes of the input are copied
+    // (RESTDataSetStore), its columns and metadata kept
+    YAML::Node second = YAML::Load(kCalibrationConfig);
+    second["calibratedObservable"] = "Charge";
+    process("Calibrated.root", "Twice.root", "calib2", second);
+    const std::string twice = (directory / "Twice.root").string();
+    {
+        std::unique_ptr<TFile> file(TFile::Open(twice.c_str(), "READ"));
+        ASSERT_TRUE(file && !file->IsZombie());
+        EXPECT_NE(file->GetDirectory("RESTDataSetStore/TRestDataSetCalibration/calib"), nullptr);
+        EXPECT_NE(file->GetDirectory("RESTDataSetStore/TRestDataSetCalibration/calib2"), nullptr);
+    }
+    TRestDataSet twiceDataSet(twice);
+    EXPECT_TRUE(HasColumn(twiceDataSet, "calib_Energy"));
+    EXPECT_TRUE(HasColumn(twiceDataSet, "calib2_Charge"));
+    const YAML::Node store = TRestYAMLUtils::ReadMetadataStore(twice);
+    EXPECT_EQ(store["calib"]["class"].as<std::string>(), "TRestDataSetCalibration");
+    EXPECT_EQ(store["calib2"]["class"].as<std::string>(), "TRestDataSetCalibration");
+
+    // A process of the same name and class replaces it (a warning)
+    EXPECT_NO_THROW(process("Twice.root", "Again.root", "calib", YAML::Load(kCalibrationConfig)));
+    EXPECT_EQ(TRestYAMLUtils::ReadMetadataStore((directory / "Again.root").string())["calib2"]["class"]
+                  .as<std::string>(),
+              "TRestDataSetCalibration");
+    // Of another class: an error (the configurations are stored by name)
+    std::string message;
+    try {
+        process("Twice.root", "Wrong.root", "calib", YAML::Load(kLogOddsConfig));
+    } catch (const std::runtime_error& error) {
+        message = error.what();
+    }
+    EXPECT_NE(message.find("the input already has a TRestDataSetCalibration 'calib'"), std::string::npos)
+        << message;
+    // The output cannot be the input
+    EXPECT_THROW(process("Twice.root", "Twice.root", "calib3", second), std::runtime_error);
 }

@@ -233,6 +233,20 @@ requests.
     3D viewer checks that the event is a TRestGeant4Event. restG4 records the first point of each track in
     its tracking action (no stepping verbose, Geant4 without G4VERBOSE works), has no `-i/--interactive`
     option (never implemented) and does not install its headers (generic names such as `Application.h`).
+- Tests of the code review (no change of the code):
+  - Core: the event pipeline with a toy event and toy processes (Pipeline.cxx): the routing between
+    the stages, `outputEventStorage` and `inputEventStorage`, events rejected by a process and by a cut
+    (TRestSelectionProcess), a generator read until its end, the history of repeated section names and
+    `GetEntryWithID` with a subevent tag; a list of metadata written back; the farthest hits above 500
+    hits. TRestDataSet: the setup and the processings of the runs, dates, units and run parameters in
+    the conditions and cuts, a dataset opened with a column added and written again. TRestAnalysisPlot:
+    normalize, scale, timeDisplay, 2D histograms, automatic range, expressions, vector observables, empty
+    histograms, output names with run keys and expressions, `save` per plot.
+  - Analysis: TRestDataSetProcessManager (inputFormat and outputFileName, the reference closest in time,
+    the processes of a processed input), the options of TRestDataSetCalibration (zeroPoint, crystalBall,
+    backgrounds, peakSearch, a peak without counts), two TMVA trainings and the stored weights read back,
+    the function of a peak fit kept in its histogram, the correlation of the shaped noise, vector and text
+    columns in TRestDataSetCombine.
 
 ## 3.3.0 (2026-12-19)
 
