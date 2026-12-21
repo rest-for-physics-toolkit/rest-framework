@@ -1208,7 +1208,9 @@ TEST(DataSetProcessManager, ProcessesOfTheInput) {
         YAML::Node pipeline = YAML::Load("{class: TRestDataSetProcessManager, verbose: warning}");
         pipeline["inputFileName"] = (directory / input).string();
         pipeline["outputFileName"] = (directory / output).string();
-        pipeline[name] = config;
+        // A copy: the processes keep and modify their node, and `second` is used by two pipelines (a node
+        // shared with a destroyed pipeline refers to freed yaml-cpp memory)
+        pipeline[name] = TRestYAMLUtils::Detach(config);
         TRestDataSetProcessManager processing("dataSetProcessing", pipeline);
         processing.Run();
     };
