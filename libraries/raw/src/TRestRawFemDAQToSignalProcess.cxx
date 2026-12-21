@@ -134,7 +134,7 @@ void TRestRawFemDAQToSignalProcess::InitProcess() {
 
         if (yamlConfigObj && fRunInfo) {
             std::string yamlConfig = yamlConfigObj->GetString().Data();
-            std::cout << "Config YAML: " << yamlConfig << std::endl;
+            RESTInfo << context << ": configuration of the DAQ: " << yamlConfig << RESTendl;
             YAML::Node config = YAML::Load(yamlConfig);
             if (config["run"]) {
                 YAML::Node runNode = config["run"];
@@ -145,7 +145,7 @@ void TRestRawFemDAQToSignalProcess::InitProcess() {
 
         if (yamlfNameObj) {
             std::string fileName = yamlfNameObj->GetString().Data();
-            std::cout << "Config fileName: " << fileName << std::endl;
+            RESTInfo << context << ": configuration file of the DAQ: " << fileName << RESTendl;
         }
     }
 

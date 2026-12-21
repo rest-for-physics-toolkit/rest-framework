@@ -20,7 +20,7 @@ use them, and the dataset processes built on them. It depends on `RestCore` and 
 - `TRestPeakFit` (TRestPeakFit.h): RooFit fits of the peaks of a spectrum (gaussian or Crystal Ball, with an
   optional constant or linear background), peak search and fit windows, and the linear calibration fit.
 - `TRestFFTAnalysis` (TRestFFTAnalysis.h): FFT helpers on `std::vector` (forward/backward transforms through
-  ROOT/FFTW), response spectra, low-pass filters and deconvolution. The in-place filters keep the
+  ROOT/FFTW), a delta spectrum, low-pass filters and deconvolution by a spectrum (e.g. a measured response). The in-place filters keep the
   Hermitian symmetry of the spectrum (`ApplyLowPassFilter` and `KillFrequencies` zero the same bins and
   their mirrors), `RemoveBaseline` sets the DC bin to 0, `RenormalizeNode` multiplies a bin by the factor
   and `ButterWorthFilter` throws `std::invalid_argument` for a cutOff of 0.

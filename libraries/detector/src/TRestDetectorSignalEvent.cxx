@@ -91,14 +91,15 @@ void TRestDetectorSignal::SignalAddition(const TRestDetectorSignal* inSignal) {
 
     for (int i = 0; i < nPoints; i++) {
         if (fData->allSignalsTime[start + i] != inSignal->fData->allSignalsTime[inStart + i]) {
-            std::cout << "Time : " << fData->allSignalsTime[start + i]
-                      << " != " << inSignal->fData->allSignalsTime[inStart + i] << std::endl;
+            RESTDebug << "TRestDetectorSignal::SignalAddition: time " << fData->allSignalsTime[start + i]
+                      << " != " << inSignal->fData->allSignalsTime[inStart + i] << RESTendl;
             badallSignalsTimes++;
         }
     }
 
     if (badallSignalsTimes) {
-        std::cout << "ERROR : The times of signal addition must be the same" << std::endl;
+        RESTError << "TRestDetectorSignal::SignalAddition: the times of the signals must be the same ("
+                  << badallSignalsTimes << " differ), not added" << RESTendl;
         return;
     }
 

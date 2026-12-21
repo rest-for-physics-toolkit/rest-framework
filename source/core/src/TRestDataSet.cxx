@@ -175,14 +175,11 @@ const std::string kReadoutsDirectory = "Readouts";
 const std::string kGeometryKey = "Geometry";
 /// Index of the input file of each entry, internal
 const std::string kInputFileColumn = "dataSetInputFile_";
-/// Folder of RESTMetadataStore with the runs of a dataset
 /// The runs of a dataset: a TObjString in the root of the file with a YAML sequence, one element per run
 const std::string kRunsKey = "RESTDataSetInfo";
 /// The different processings of the runs: a TObjString in the root of the file with a YAML sequence
 const std::string kProcessingsKey = "RESTDataSetProcessing";
 
-/// Identities of a run: runNumber and each of its subruns (subRunNumber, or the mergedSubRuns of a merged
-/// run file) or, without run number, its file
 /// The configuration without `verbose` nor `configVersion` (they do not change the processing; a file
 /// written before the configuration versions has no `configVersion`)
 YAML::Node WithoutVerboseAndVersion(const YAML::Node& node) {
@@ -250,6 +247,8 @@ std::map<std::string, std::string> DescribeSetup(TFile* file, const YAML::Node& 
     return setup;
 }
 
+/// Identities of a run: runNumber and each of its subruns (subRunNumber, or the mergedSubRuns of a merged
+/// run file) or, without run number, its file
 std::vector<std::string> RunKeys(const TRestDataSet::Run& run) {
     const int number = run.run->GetRunNumber();
     if (number < 0) return {"file " + run.fileName};
@@ -542,20 +541,11 @@ void TRestDataSet::Generate(const std::vector<TRestCut*>& cuts) {
             first = f;
             continue;
         }
-        const auto& reference = setups[*first];
-        const auto& current = setups[f];
-        for (const auto* names : {&reference, &current}) {
-            for (const auto& [name, description] : *names) {
-                const auto it = setups[f].find(name);
-                const auto referenceIt = reference.find(name);
-                if (it != setups[f].end() && referenceIt != reference.end() &&
-                    it->second == referenceIt->second)
-                    continue;
-                throw std::runtime_error("TRestDataSet '" + fName + "': the " + name + " of " +
-                                         fInputFiles[f] + " is not the same as in " + fInputFiles[*first] +
-                                         " (the runs of a dataset must have the same readouts, geometry, "
-                                         "processes and observables)");
-            }
+        if (const auto name = FirstSetupDifference(setups[*first], setups[f])) {
+            throw std::runtime_error("TRestDataSet '" + fName + "': the " + *name + " of " + fInputFiles[f] +
+                                     " is not the same as in " + fInputFiles[*first] +
+                                     " (the runs of a dataset must have the same readouts, geometry, "
+                                     "processes and observables)");
         }
     }
     WarnProcessingDifferences();
@@ -827,6 +817,21 @@ void TRestDataSet::Write(const std::string& fileNamePattern) {
 
     RESTInfo << "TRestDataSet '" << fName << "': " << fRuns.size() << " runs written in " << fileName
              << RESTendl;
+}
+
+std::optional<std::string> TRestDataSet::FirstSetupDifference(
+    const std::map<std::string, std::string>& reference, const std::map<std::string, std::string>& current) {
+    // Both maps in order of their names: the first name of either that is not in both with the same
+    // description
+    auto a = reference.begin(), b = current.begin();
+    while (a != reference.end() || b != current.end()) {
+        if (b == current.end() || (a != reference.end() && a->first < b->first)) return a->first;
+        if (a == reference.end() || b->first < a->first) return b->first;
+        if (a->second != b->second) return a->first;
+        ++a;
+        ++b;
+    }
+    return std::nullopt;
 }
 
 std::optional<std::vector<TRestDataSet::Run>> TRestDataSet::ReadRuns(TFile* file) {

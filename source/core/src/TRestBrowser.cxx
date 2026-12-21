@@ -30,7 +30,7 @@ TRestBrowser::TRestBrowser() {
         Initialize();
         SetViewer("TRestEventViewer");
         OpenFile(gDirectory->GetFile()->GetName());
-        std::cout << "Loaded File : " << fInputFileName << std::endl;
+        RESTInfo << "TRestBrowser: loaded file " << fInputFileName << RESTendl;
     } else {
         // Plain ROOT browser: the control panels are added by OpenFile (Initialize) when a file is opened
         fBrowser = new TBrowser("Browser", nullptr, "REST Browser");
@@ -55,8 +55,11 @@ TRestBrowser::TRestBrowser(TRestEventViewer* viewer, double geomScale) {
 }
 
 TRestBrowser::~TRestBrowser() {
+    // The widgets of both control panels (deep cleanup) are deleted, and with them their connections to the
+    // slots of this object: a click on the window of the ROOT browser, which may outlive this object, does
+    // not call a deleted object
     if (frmMain != nullptr) frmMain->Cleanup();
-    // delete frmMain;
+    if (frmBot != nullptr) frmBot->Cleanup();
     // The viewer (created by the browser or given to it) and the run (created by the browser) are owned;
     // the viewer is deleted first, as its event belongs to the run
     delete fEventViewer;
@@ -106,7 +109,7 @@ void TRestBrowser::Initialize(const std::string& opt) {
 
 void TRestBrowser::SetViewer(TRestEventViewer* eV, double geomScale) {
     if (fEventViewer != nullptr) {
-        std::cout << "Event viewer has already been set!" << std::endl;
+        RESTWarning << "TRestBrowser: the event viewer has already been set" << RESTendl;
         // The given viewer is owned by the browser: deleted if it is not the current one
         if (eV != fEventViewer) delete eV;
         return;
@@ -314,7 +317,6 @@ bool TRestBrowser::LoadEventId(int eventID, int subEventID) {
         return kFALSE;
     }
     if (pureAnalysis) {
-        std::cout << "" << std::endl;
         RESTWarning << "TRestBrowser::LoadEventEntry. This is a pure analysis file..." << RESTendl;
         return kFALSE;
     }
@@ -547,7 +549,7 @@ void TRestBrowser::SelectEvent(int step) {
     }
     TTreeFormula formula("Selection", sel.c_str(), tree);
     if (formula.GetNdim() <= 0) {
-        std::cout << "invalid selection!" << std::endl;
+        RESTWarning << "TRestBrowser: invalid selection \"" << sel << "\"" << RESTendl;
         return;
     }
     const long long row = FindSelectedEntry(tree, formula, fEventRow + step, step);
@@ -570,7 +572,7 @@ void TRestBrowser::LoadFileAction() {
     if (fi.fFilename == nullptr) return;
     const std::string dir = fi.fFilename;
 
-    std::cout << "Opening " << dir << std::endl;
+    RESTInfo << "TRestBrowser: opening " << dir << RESTendl;
 
     OpenFile(dir);
 }

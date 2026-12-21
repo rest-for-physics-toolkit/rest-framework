@@ -796,7 +796,7 @@ std::string TRestTools::DownloadFile(const std::string& url) {
         throw std::runtime_error("DownloadFile: download path with a quote: " + partial.string());
     }
     const std::string command = "curl -sSfL -o '" + partial.string() + "' '" + url + "'";
-    std::cout << "Downloading " << url << " to " << fileName.string() << std::endl;
+    RESTLog << "Downloading " << url << " to " << fileName.string() << RESTendl;
     if (std::system(command.c_str()) != 0 || !std::filesystem::exists(partial)) {
         std::filesystem::remove(partial);
         throw std::runtime_error("DownloadFile: cannot download " + url + " (curl)");

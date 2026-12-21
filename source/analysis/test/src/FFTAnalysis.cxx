@@ -215,25 +215,14 @@ TEST(FFTAnalysis, ApplyResponse) {
     ExpectHermitian(spectrum);
 }
 
-TEST(FFTAnalysis, ResponseGeneratorsAreHermitian) {
-    const auto gaussian = TRestFFTAnalysis::GaussianSecondOrderResponse(64, 2, 3, 4, 0.01);
-    ASSERT_EQ(gaussian.size(), 64u);
-    ExpectHermitian(gaussian);
-    // At bin 0 (w = 0): f1 / (f1 f2) * sqrt(Ao)
-    EXPECT_NEAR(gaussian[0].real(), 1. / 3 * 2, 1e-12);
-
-    const auto analytical = TRestFFTAnalysis::SecondOrderAnalyticalResponse(64, 2, 3, 0.5);
-    ASSERT_EQ(analytical.size(), 64u);
-    ExpectHermitian(analytical);
-
-    // No bins: empty
-    EXPECT_TRUE(TRestFFTAnalysis::GaussianSecondOrderResponse(0, 2, 3, 4, 0.01).empty());
-    EXPECT_TRUE(TRestFFTAnalysis::SecondOrderAnalyticalResponse(-4, 2, 3, 0.5).empty());
-
-    // Its DC is 0 (the real part of -i / f2): divided by it, that frequency is removed, no NaN
-    EXPECT_EQ(analytical[0], std::complex<double>(0, 0));
+TEST(FFTAnalysis, DivideByNullDivisors) {
+    // A divisor with a null DC (e.g. a response without DC): divided by it, that frequency is removed, no NaN
+    const auto delta = TRestFFTAnalysis::ProduceDelta(3, 64);
+    if (delta.empty()) GTEST_SKIP() << "FFT not available (ROOT without FFTW)";
+    Spectrum divisor = delta;
+    divisor[0] = 0;
     Spectrum divided(64, 1.);
-    ASSERT_TRUE(TRestFFTAnalysis::DivideBy(divided, analytical));
+    ASSERT_TRUE(TRestFFTAnalysis::DivideBy(divided, divisor));
     EXPECT_EQ(divided[0], std::complex<double>(0, 0));
     for (const auto& value : divided) EXPECT_TRUE(std::isfinite(std::abs(value)));
     ExpectHermitian(divided);

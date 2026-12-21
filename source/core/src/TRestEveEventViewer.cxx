@@ -177,7 +177,7 @@ void TRestEveEventViewer::SetMaxVolumeCopies(size_t maxCopies) {
 }
 
 void TRestEveEventViewer::DeleteCurrentEvent() {
-    std::cout << "Removing event" << std::endl;
+    RESTDebug << "TRestEveEventViewer: removing the event" << RESTendl;
     delete fEnergyDeposits;
     fEnergyDeposits = new TEvePointSet();
     fEnergyDeposits->SetElementName("Energy deposits");

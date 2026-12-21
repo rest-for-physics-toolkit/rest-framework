@@ -74,7 +74,7 @@ bool InitializeRestRuntimeFromRestPath() {
 
     bool loadedAny = false;
     for (const auto& lib : libraries) {
-        std::cout << "Loading " << lib << std::endl;
+        RESTInfo << "restRoot: loading " << lib.string() << RESTendl;
         if (gSystem->Load(lib.string().c_str()) >= 0) {
             loadedAny = true;
         }

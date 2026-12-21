@@ -284,6 +284,23 @@ TEST(DataSet, Errors) {
                  std::runtime_error);
 }
 
+TEST(DataSet, FirstSetupDifference) {
+    const std::map<std::string, std::string> setup = {{"geometry", "abc"}, {"readout", "r1"}};
+    EXPECT_FALSE(TRestDataSet::FirstSetupDifference(setup, setup));
+    // Another description, a name only in the current one, a name only in the reference
+    auto other = setup;
+    other["readout"] = "r2";
+    EXPECT_EQ(TRestDataSet::FirstSetupDifference(setup, other), "readout");
+    other = setup;
+    other["branches"] = "x/D";
+    EXPECT_EQ(TRestDataSet::FirstSetupDifference(setup, other), "branches");
+    other = setup;
+    other.erase("geometry");
+    EXPECT_EQ(TRestDataSet::FirstSetupDifference(setup, other), "geometry");
+    EXPECT_EQ(TRestDataSet::FirstSetupDifference(other, setup), "geometry");
+    EXPECT_FALSE(TRestDataSet::FirstSetupDifference({}, {}));
+}
+
 // ---------------------------------------------------------------------------
 // TRestAnalysisPlot: the combined canvas of a run file
 // ---------------------------------------------------------------------------

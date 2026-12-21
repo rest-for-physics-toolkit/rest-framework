@@ -243,6 +243,12 @@ class TRestDataSet : public TRestMetadata {
     /// \brief Replaces the configuration of `instance` in the processings of a dataset file that have it
     /// (e.g. a dataset process refitted, TRestDataSetProcess::UpdateFile); nothing without processings
     static void UpdateProcessings(TFile* file, const std::string& instance, const YAML::Node& config);
+    /// \brief The first name (in order) of the setup of a file (what its runs share: processes, branches,
+    /// readouts, geometry; name -> description) missing in the other or with another description; nullopt
+    /// if they are the same
+    static std::optional<std::string> FirstSetupDifference(
+        const std::map<std::string, std::string>& reference,
+        const std::map<std::string, std::string>& current);
 };
 
 #endif

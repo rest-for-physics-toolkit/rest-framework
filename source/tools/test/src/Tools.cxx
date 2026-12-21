@@ -17,6 +17,7 @@
 #include <TRestParticles.h>
 #include <TRestPlotTools.h>
 #include <TRestStatistics.h>
+#include <TRestSystemOfUnits.h>
 #include <TRestTools.h>
 #include <TRestVersion.h>
 #include <gtest/gtest.h>
@@ -479,6 +480,12 @@ TEST(Tools, PlotTools) {
     ASSERT_TRUE(evaluator.Evaluate("2 * mean(energy)").has_value());
     EXPECT_DOUBLE_EQ(*evaluator.Evaluate("2 * mean(energy)"), 11.8);
     EXPECT_FALSE(evaluator.Evaluate("mean(other)").has_value());
+    // A single number (without TFormula, PERF-2): a reference, a statistic, a literal, a number with units
+    EXPECT_DOUBLE_EQ(*evaluator.Evaluate("entries"), 1234);
+    EXPECT_DOUBLE_EQ(*evaluator.Evaluate(" mean(energy) "), 5.9);
+    EXPECT_DOUBLE_EQ(*evaluator.Evaluate("-2.5e3"), -2500);
+    evaluator.texts["field"] = "2 kV/cm";
+    EXPECT_DOUBLE_EQ(*evaluator.Evaluate("field"), *REST_Units::ParseValueWithUnits("2 kV/cm"));
     // A statistic is a whole word: not the end of another function name (PLOT-4)
     EXPECT_TRUE(std::regex_search("2*max(energy)", kStatistic));
     EXPECT_FALSE(std::regex_search("fmax(energy)", kStatistic));

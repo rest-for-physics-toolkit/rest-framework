@@ -11,6 +11,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
+#include <cstdlib>
 
 #include "TRestLogManager.h"
 #include "TRestSystemOfUnits.h"
@@ -131,6 +132,19 @@ std::optional<double> Evaluator::Evaluate(const std::string& expression) const {
             return value ? Number(*value) : *text;
         });
     if (!valid) return std::nullopt;
+
+    // A single finite number (e.g. {entries}): its value, without compiling a TFormula (JIT of cling)
+    {
+        std::string number = Trim(formula);
+        if (number.size() > 2 && number.front() == '(' && number.back() == ')') {
+            number = number.substr(1, number.size() - 2);
+        }
+        char* end = nullptr;
+        const double value = std::strtod(number.c_str(), &end);
+        if (!number.empty() && end != nullptr && *end == '\0' && std::isfinite(value) &&
+            number.find_first_not_of("0123456789+-.eE") == std::string::npos)
+            return value;
+    }
 
     TFormula function("TRestPlotTools", formula.c_str(), false);
     if (!function.IsValid()) return std::nullopt;

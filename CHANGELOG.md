@@ -210,6 +210,17 @@ requests.
     event (0 for fast loops); restManager corrects an invalid `--e` (ignored) or `--j` / `nThreads` (1
     thread) with a warning; restRoot passes a plain ROOT file to ROOT without the warnings of a REST file,
     and opens a REST file whose path has quotes or backslashes.
+  - Messages: the remaining output through `std::cout` outside the Print methods (readouts built,
+    decodings loaded, downloads, browser, DAQ viewer and monitor...) goes through the log
+    (RESTInfo/RESTLog/RESTWarning/RESTError): it follows the verbose level and is written to the log file.
+    Several of them (readout geometry built, decoding loaded) are now shown only with `verbose: info`.
+  - TRestDataSet: the comparison of the setups of the files is `TRestDataSet::FirstSetupDifference`.
+    TRestBrowser deletes the widgets of both control panels when deleted (a click on the ROOT browser called
+    the deleted object). A label of TRestAnalysisPlot that is a single number (e.g. `{entries}`) is
+    evaluated without compiling a TFormula.
+  - TRestFFTAnalysis: `GaussianSecondOrderResponse` and `SecondOrderAnalyticalResponse` removed, models of
+    the response of an electronics of the legacy code (a deconvolution process never used) with
+    frequency factors of its sampling.
 
 ## 3.3.0 (2026-12-19)
 

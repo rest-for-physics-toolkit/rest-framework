@@ -22,6 +22,7 @@
 #include <stdexcept>
 
 #include "TRestDetectorReadout.h"
+#include "TRestLogManager.h"
 #include "TRestPulseShapeAnalysis.h"
 #include "TRestYAMLUtils.h"
 
@@ -127,7 +128,7 @@ void TRestDAQMonitor::LoadConfig(const std::string& fileName) {
     try {
         TRestYAMLUtils::CheckParametersUsed();
     } catch (const std::exception& e) {
-        std::cout << "TRestDAQMonitor: WARNING " << e.what() << std::endl;
+        RESTWarning << "TRestDAQMonitor: " << e.what() << RESTendl;
     }
 
     // The views point to the readouts: deleted before the readouts are replaced
