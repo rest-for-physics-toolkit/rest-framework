@@ -221,6 +221,11 @@ requests.
   - TRestFFTAnalysis: `GaussianSecondOrderResponse` and `SecondOrderAnalyticalResponse` removed, models of
     the response of an electronics of the legacy code (a deconvolution process never used) with
     frequency factors of its sampling.
+  - Detector and raw: the `attenuation` model of TRestDetectorLightCollectionProcess draws arrival and
+    detection of the photons in one binomial (probability to reach the readout times quantum efficiency),
+    as `localCapture`: the same distribution, other photoelectrons with the same seed (reference of the
+    veto pipeline regenerated). With `shiftsFile` and nThreads > 1, TRestRawSignalTimeShiftProcess measures
+    the shifts once, in the first thread, instead of once per thread.
 
 ## 3.3.0 (2026-12-19)
 
