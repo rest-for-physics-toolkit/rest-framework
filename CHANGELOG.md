@@ -233,7 +233,7 @@ requests.
     3D viewer checks that the event is a TRestGeant4Event. restG4 records the first point of each track in
     its tracking action (no stepping verbose, Geant4 without G4VERBOSE works), has no `-i/--interactive`
     option (never implemented) and does not install its headers (generic names such as `Application.h`).
-- Tests of the code review (no change of the code):
+- Tests of the code review (the code changes only for the bugs found by them, in raw):
   - Core: the event pipeline with a toy event and toy processes (Pipeline.cxx): the routing between
     the stages, `outputEventStorage` and `inputEventStorage`, events rejected by a process and by a cut
     (TRestSelectionProcess), a generator read until its end, the history of repeated section names and
@@ -247,6 +247,20 @@ requests.
     backgrounds, peakSearch, a peak without counts), two TMVA trainings and the stored weights read back,
     the function of a peak fit kept in its histogram, the correlation of the shaped noise, vector and text
     columns in TRestDataSetCombine.
+  - Detector: the centre of a rotated and moved Micromegas readout computed by hand, a decoding file with
+    tabs and comments, a GDML readout exported and imported, SignalRecovery with groups of dead channels
+    and at the edges, the shaper of SignalShaping and close charges, SignalToHits with the whole window
+    and smoothing, a time projection without drift, the Gauss fit of HitsAnalysis, non-integer electron
+    counts in the avalanche, photosensor hits of equal times in their insertion order.
+  - Raw: TRestRawMultiFEMINOSToSignalProcess fed with synthetic frames (a built event of several cards,
+    the header of the next event and the time bins, truncated frames and invalid words), the fixed event
+    IDs of TRestRawFemDAQToSignalProcess, sizes and limits of TRestRawDAQMetadata, the FEM entries of
+    TRestRawDAQSignalEvent copied, moved and stored. Fixed: a TRestRawDAQSignalEvent copied or moved from
+    a plain TRestRawSignalEvent kept the FEM entries of its previous event; a
+    TRestRawMultiFEMINOSToSignalProcess initialized again without EndProcess left its first file open.
+  - Track: cyclic and heuristic paths of the path minimization, k-means on a reduced track, projections
+    of the blob, line and track analyses, a main track without energy. The blob of an end is the first
+    of its nodes of equal energy (documented).
 
 ## 3.3.0 (2026-12-19)
 

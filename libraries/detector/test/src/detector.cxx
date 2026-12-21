@@ -1,8 +1,9 @@
 /// Unit tests of the detector library (GoogleTest, BUILD_TESTING): the hits and signal events, a Micromegas
 /// readout built in memory (with a decoding file written in the work directory) and its export/import, a
-/// GDML readout of a small geometry, the medium with fixed transport parameters or a gain table, a drift
-/// response built by hand, and the hits and signal processes fed with events built by hand. The events are
-/// also drawn (DrawEvent) in a canvas in batch mode.
+/// GDML readout of a small geometry (also exported and loaded by a readout manager), the medium with fixed
+/// transport parameters or a gain table, a drift response built by hand, and the hits and signal processes
+/// fed with events built by hand (also the photosensor response). The events are also drawn (DrawEvent) in
+/// a canvas in batch mode.
 /// The processes that need a readout or a medium get them from a TRestManager created from a YAML string,
 /// with the readout added to its TRestDetectorReadoutManager; the observables are read from an in-memory
 /// analysis tree given to the process through a TRestRun.
@@ -35,6 +36,7 @@
 #include <TRestDetectorHitsToSignalProcess.h>
 #include <TRestDetectorHitsTransformationProcess.h>
 #include <TRestDetectorMedium.h>
+#include <TRestDetectorPhotosensorProcess.h>
 #include <TRestDetectorReadoutManager.h>
 #include <TRestDetectorSignalEvent.h>
 #include <TRestDetectorSignalPeaksFinderProcess.h>
@@ -590,6 +592,35 @@ TEST(DetectorReadout, MicromegasCentredAtPositionRelative) {
     }
 }
 
+TEST(DetectorReadout, MicromegasRotatedAndMovedCentreByHand) {
+    // A plane rotated by 90 degrees about its normal (+Z) and centred at positionRelative (10, 20, 5): the
+    // point (a, b) of the frame of the strips is at (10 - b, 20 + a, 5). The expected channels are written
+    // by hand, not with the strip helpers above: in the frame of the strips the pixels are squares turned
+    // 45 degrees of half diagonal 0.5 mm, those of the X strips 0-3 centred at x = -1.5, -0.5, 0.5, 1.5 and
+    // y = -2, -1, 0, 1, those of the Y strips 0-3 at y = -1.5, -0.5, 0.5, 1.5 and x = -1, 0, 1, 2
+    YAML::Node node = ReadoutNode();
+    node["readoutParameters"]["globalRotation"] = "90 deg";
+    node["readoutParameters"]["positionRelative"] = YAML::Load("[10, 20, 5]");
+    TRestMicromegasReadout readout("mmTest", node);
+    readout.BuildGeometry();
+
+    // The four pixels around the centre of the strips, 0.25 mm from (10, 20): (0.25, 0) and (-0.25, 0) of
+    // the plane in the X strips 2 and 1, (0, 0.25) and (0, -0.25) in the Y strips 2 and 1
+    EXPECT_EQ(readout.GetChannelFromPosition(10, 20.25, 5), XStrip(2));
+    EXPECT_EQ(readout.GetChannelFromPosition(10, 19.75, 5), XStrip(1));
+    EXPECT_EQ(readout.GetChannelFromPosition(9.75, 20, 5), YStrip(2));
+    EXPECT_EQ(readout.GetChannelFromPosition(10.25, 20, 5), YStrip(1));
+    // The corners: the first pixel of the X strip 0, (-1.5, -2) of the plane, and the last pixel of the Y
+    // strip 3, (2, 1.5)
+    EXPECT_EQ(readout.GetChannelFromPosition(12, 18.5, 5), XStrip(0));
+    EXPECT_EQ(readout.GetChannelFromPosition(8.5, 22, 5), YStrip(3));
+    // Nothing at the origin, nor at positionRelative rotated with the plane, (-20, 10)
+    EXPECT_EQ(readout.GetChannelFromPosition(0.25, 0, 5), -1);
+    EXPECT_EQ(readout.GetChannelFromPosition(-20, 10.25, 5), -1);
+    // The plane at z = 5 (normal +Z)
+    EXPECT_DOUBLE_EQ(readout.GetDistanceToReadout(XYZVector(10, 20, 12)), 7);
+}
+
 TEST(DetectorReadout, MicromegasDriftGeometry) {
     const auto readout = BuildReadout();
     EXPECT_DOUBLE_EQ(readout->GetDistanceToReadout(XYZVector(1, 2, 30)), 30);
@@ -775,6 +806,46 @@ TEST(DetectorReadout, AddDecodingToAFile) {
               200 + kNChannels + 1);
 }
 
+TEST(DetectorReadout, DecodingFileWithTabsAndComments) {
+    // The decoding file read by BuildGeometry (DAQ channel = 500 + physical ID): columns separated by tabs
+    // or spaces, comment and blank lines indented by tabs, a comment after the columns, an unconnected DAQ
+    // channel (negative physical ID, skipped), a line ending in CR and the last line without a newline
+    const std::string decoding = std::string(TESTS_WORK_DIR) + "/readout_tabs_and_comments.dec";
+    {
+        std::ofstream out(decoding, std::ios::binary);
+        out << "# daqChannel physicalID\n"
+               "\t# indented comment\n"
+               " \t \n"
+               "\n"
+               "500\t0\n"
+               "501 1\n"
+               "\t502 \t 2\n"
+               "503\t3\t# strip 3\n"
+               "520\t-1\n"
+               "504\t4\r\n"
+               "505  5\n"
+               "506\t6\n"
+               "507\t7";
+    }
+    YAML::Node node = ReadoutNode();
+    node["decodingFile"] = decoding;
+    TRestMicromegasReadout readout("mmTest", node);
+    // No line taken as malformed
+    ::testing::internal::CaptureStdout();
+    EXPECT_NO_THROW(readout.BuildGeometry());
+    const std::string output = ::testing::internal::GetCapturedStdout();
+    EXPECT_EQ(output.find("malformed"), std::string::npos) << output;
+
+    for (int physicalID = 0; physicalID < 2 * kNChannels; physicalID++) {
+        EXPECT_EQ(readout.GetPhysicalID(500 + physicalID), physicalID) << physicalID;
+    }
+    EXPECT_FALSE(readout.IsChannelConnected(520));
+    EXPECT_EQ(readout.GetPhysicalID(520), -1);
+    // The geometry uses the decoding: the Y strip 2 (physical ID 2) is the DAQ channel 502
+    const auto pixel = YStripPixel(2, 1);
+    EXPECT_EQ(readout.GetChannelFromPosition(pixel.X(), pixel.Y(), pixel.Z()), 502);
+}
+
 TEST(DetectorReadoutManager, WritesOnlyTheDataReadout) {
     // Two readouts (the same geometry under two names, as the two planes of TREX-DM)
     const std::string input = std::string(TESTS_WORK_DIR) + "/detector_test_two_readouts.root";
@@ -878,7 +949,8 @@ std::unique_ptr<TRestGDMLReadout> BuildVetoReadout(const std::string& readoutInf
     const std::string decoding = std::string(TESTS_WORK_DIR) + "/veto_" + test->name() + ".dec";
     std::ofstream(decoding) << "# daqChannel physicalID\n300\t10\n301\t11\n";
     auto readout = std::make_unique<TRestGDMLReadout>(
-        "veto", YAML::Load("name: veto\n"
+        "veto", YAML::Load("class: TRestGDMLReadout\n"
+                           "name: veto\n"
                            "decodingFile: \"" +
                            decoding +
                            "\"\n"
@@ -954,6 +1026,67 @@ TEST(DetectorReadout, GDMLWithoutReadoutVolume) {
     // (both groups capture the module number: 10 + n * (-1) + n = 10 for both modules)
     EXPECT_THROW(BuildVetoReadout("", "(module)(\\\\d)/scintillator"), std::runtime_error);
     EXPECT_THROW(BuildVetoReadout(", multiplier: -1", "module((\\\\d))/scintillator"), std::runtime_error);
+}
+
+TEST(DetectorReadoutManager, GDMLReadoutExportedAndImported) {
+    // A GDML readout exported to a file and loaded by a readout manager, then written by the manager to
+    // another file (inputFileName: self) and loaded from it: the geometry, the decoding, the paths of the
+    // channels and of their readout volumes (volumeToPhysicalIDMap, physicalIDToReadoutPath) come from the
+    // file, so the GDML and decoding files are removed before loading it
+    const std::string fileName = std::string(TESTS_WORK_DIR) + "/detector_test_gdml_readout.root";
+    {
+        const auto readout = BuildVetoReadout(", readoutVolume: lightGuide");
+        std::unique_ptr<TFile> file(TFile::Open(fileName.c_str(), "RECREATE"));
+        ASSERT_TRUE(file && !file->IsZombie());
+        ASSERT_TRUE(readout->Export(file.get(), "veto", "nominal"));
+    }
+    const auto* test = ::testing::UnitTest::GetInstance()->current_test_info();
+    for (const std::string extension : {".gdml", ".dec"}) {
+        std::filesystem::remove(std::string(TESTS_WORK_DIR) + "/veto_" + test->name() + extension);
+    }
+
+    // As GDMLChannelsAndReadoutVolumes
+    const auto check = [](const TRestDetectorReadout* readout, const std::string& label) {
+        ASSERT_NE(readout, nullptr) << label;
+        EXPECT_EQ(readout->GetClassName(), "TRestGDMLReadout") << label;
+        EXPECT_EQ(readout->GetPhysicalID(300), 10) << label;
+        EXPECT_EQ(readout->GetPhysicalID(301), 11) << label;
+        EXPECT_NEAR((readout->GetPositionFromChannel(300) - XYZVector(-200, 0, -20)).R(), 0, 1e-9) << label;
+        EXPECT_NEAR((readout->GetPositionFromChannel(301) - XYZVector(200, 0, 20)).R(), 0, 1e-9) << label;
+        EXPECT_NEAR((readout->GetReadoutPosition(300) - XYZVector(-200, 0, 60)).R(), 0, 1e-9) << label;
+        EXPECT_NEAR((readout->GetReadoutPosition(301) - XYZVector(200, 0, -60)).R(), 0, 1e-9) << label;
+        EXPECT_NEAR(readout->GetDistanceToReadout(301, XYZVector(200, 0, 0)), 60, 1e-9) << label;
+        EXPECT_EQ(readout->GetChannelFromPosition(-200, 10, -30), 300) << label;
+        EXPECT_EQ(readout->GetChannelFromPosition(200, -10, 30), 301) << label;
+        EXPECT_EQ(readout->GetChannelFromPosition(-200, 0, 60), -1) << label;
+        const auto [minimum, maximum] = readout->GetChannelsBoundingBox();
+        EXPECT_NEAR((minimum - XYZVector(-225, -25, -70)).R(), 0, 1e-9) << label;
+        EXPECT_NEAR((maximum - XYZVector(225, 25, 70)).R(), 0, 1e-9) << label;
+        EXPECT_EQ(readout->GetGeoManager()->GetVolume("lightGuideVolume")->GetLineColor(), kAzure + 1)
+            << label;
+    };
+
+    TRestDetectorReadoutManager manager(
+        "readouts", YAML::Load("readout: veto\nreadouts:\n  - {instanceName: veto, decodingName: nominal, "
+                               "inputFileName: \"" +
+                               fileName + "\"}\n"));
+    manager.LoadReadout();
+    ASSERT_TRUE(manager.HasReadout("veto"));
+    check(manager.GetReadout("veto"), "exported");
+
+    const std::string written = std::string(TESTS_WORK_DIR) + "/detector_test_gdml_manager.root";
+    {
+        std::unique_ptr<TFile> file(TFile::Open(written.c_str(), "RECREATE"));
+        manager.WriteMetadata(file.get());
+    }
+    std::unique_ptr<TFile> file(TFile::Open(written.c_str(), "READ"));
+    ASSERT_TRUE(file && !file->IsZombie());
+    const YAML::Node stored = TRestMetadata::ReadMetadata(file.get(), "readouts");
+    ASSERT_TRUE(stored.IsMap() && stored["readouts"]);
+    TRestDetectorReadoutManager reloaded("readouts", stored);
+    reloaded.LoadFromFile(file.get());
+    ASSERT_TRUE(reloaded.HasReadout("veto"));
+    check(reloaded.GetReadout("veto"), "written by the manager");
 }
 
 namespace {
@@ -1702,6 +1835,36 @@ TEST(DetectorHitsAnalysisProcess, FiducialAndErrors) {
                  std::runtime_error);
 }
 
+TEST(DetectorHitsAnalysisProcess, GaussFit) {
+    AnalysisTree analysis;
+    TRestDetectorHitsAnalysisProcess process(
+        "hitsAna", YAML::Load("{gaussFit: true, observables: [GaussSigmaX, GaussSigmaY, GaussSigmaZ]}"));
+    process.SetRunInfo(&analysis.run);
+    process.Initialize();
+
+    // XZ hits on X strips of 1 mm from -6 to 6 mm, with the energy of a gaussian (sigma 1.2 mm, centre
+    // 0.3 mm, 1000 in all) integrated over each strip, all at the same Z
+    const double sigma = 1.2, centre = 0.3;
+    const auto strip = [sigma, centre](double x) {
+        const double scale = 1 / (sigma * std::sqrt(2.0));
+        return 1000 * 0.5 * (std::erf((x + 0.5 - centre) * scale) - std::erf((x - 0.5 - centre) * scale));
+    };
+    TRestDetectorHitsEvent input, output;
+    for (int x = -6; x <= 6; x++) input.AddHit(x, kNaN, 10, strip(x), 0, HitType::XZ);
+    ASSERT_TRUE(process.ProcessEvent(input, output));
+    EXPECT_NEAR(analysis.Get<double>("hitsAna_GaussSigmaX"), sigma, 2e-3);
+    EXPECT_TRUE(std::isnan(analysis.Get<double>("hitsAna_GaussSigmaY")));  // no hit defines Y
+    EXPECT_EQ(analysis.Get<double>("hitsAna_GaussSigmaZ"), -1);            // a single position
+
+    // Not registered without gaussFit
+    AnalysisTree noFitAnalysis;
+    TRestDetectorHitsAnalysisProcess noFit("noFit", YAML::Load("{observables: [all]}"));
+    noFit.SetRunInfo(&noFitAnalysis.run);
+    noFit.Initialize();
+    ASSERT_TRUE(noFit.ProcessEvent(input, output));
+    EXPECT_THROW(noFitAnalysis.Get<double>("noFit_GaussSigmaX"), std::runtime_error);
+}
+
 // ============================================================================
 // Signal processes
 // ============================================================================
@@ -1887,6 +2050,66 @@ TEST(DetectorSignalShapingProcess, ExponentialResponse) {
     EXPECT_GE(lastTime, 22.37 - 1e-9);
 }
 
+namespace {
+/// Value of the point of a signal at a time (within 1e-6 us), NaN if there is none
+double ValueAt(const TRestDetectorSignal& signal, double time) {
+    for (int i = 0; i < signal.GetNPoints(); i++) {
+        const auto [t, value] = signal.GetPoint(i);
+        if (std::abs(t - time) < 1e-6) return value;
+    }
+    return kNaN;
+}
+}  // namespace
+
+TEST(DetectorSignalShapingProcess, ShaperAndCloseCharges) {
+    // shaper: h(u) = u^3 exp(-3 u), maximum exp(-3) at u = 1, normalized to it: an isolated charge q at t0
+    // gives gain * q at t0 + shapingTime, and h(2) / h(1) = 8 exp(-3) one more shaping time later. The
+    // charges at 10 and 11 us (supports of 5 us overlapping) are added on one grid of steps of 0.1 us, the
+    // one at 40 us has its own: no points between them
+    TRestDetectorSignalShapingProcess shaper("shaping",
+                                             YAML::Load("{shapingType: shaper, shapingTime: 1 us, gain: 3}"));
+    shaper.Initialize();
+    TRestDetectorSignalEvent input, output;
+    input.AddSignal(5, {{40, 5}, {11, 2}, {10, 4}});
+    ASSERT_TRUE(shaper.ProcessEvent(input, output));
+    ASSERT_EQ(output.GetNumberOfSignals(), 1);
+    const auto& signal = output.GetSignal(0);
+    const double h2 = 8 * std::exp(-3.);
+    EXPECT_NEAR(ValueAt(signal, 11), 3 * 4, 1e-4);             // the second charge starts at 0
+    EXPECT_NEAR(ValueAt(signal, 12), 3 * (4 * h2 + 2), 1e-4);  // the second one at its maximum
+    EXPECT_NEAR(ValueAt(signal, 41), 3 * 5, 1e-4);
+    // The times increase (one grid for the overlapping charges), in steps of 0.1 us within each group
+    for (int i = 1; i < signal.GetNPoints(); i++) {
+        const double previous = signal.GetPoint(i - 1).first, time = signal.GetPoint(i).first;
+        EXPECT_GT(time, previous);
+        if (time < 20 || previous > 30) {
+            EXPECT_NEAR(time - previous, 0.1, 1e-9) << time;
+        }
+        EXPECT_FALSE(time > 16.5 && time < 39.5) << "point at " << time;
+    }
+
+    // exponential (a jump at the start): a point at the time of each charge between the grid points, one
+    // for the two charges at 10.03 us (their sum), the charge at 10.05 us on their tail
+    TRestDetectorSignalShapingProcess exponential(
+        "shaping", YAML::Load("{shapingType: exponential, shapingTime: 1 us, gain: 2}"));
+    exponential.Initialize();
+    TRestDetectorSignalEvent close, shaped;
+    close.AddSignal(3, {{10.03, 3}, {10.05, 2}, {10.03, 1}});
+    ASSERT_TRUE(exponential.ProcessEvent(close, shaped));
+    ASSERT_EQ(shaped.GetNumberOfSignals(), 1);
+    const auto& tail = shaped.GetSignal(0);
+    EXPECT_NEAR(ValueAt(tail, 10.03), 2 * (3 + 1), 1e-4);
+    EXPECT_NEAR(ValueAt(tail, 10.05), 2 * (4 * std::exp(-0.02) + 2), 1e-4);
+    int atCharge = 0;
+    for (int i = 0; i < tail.GetNPoints(); i++) {
+        if (std::abs(tail.GetPoint(i).first - 10.03) < 1e-9) atCharge++;
+        if (i > 0) {
+            EXPECT_GT(tail.GetPoint(i).first, tail.GetPoint(i - 1).first);
+        }
+    }
+    EXPECT_EQ(atCharge, 1);
+}
+
 TEST(DetectorSignalPeaksFinderProcess, PeaksAndWindows) {
     AnalysisTree analysis;
     TRestDetectorSignalPeaksFinderProcess process(
@@ -2042,6 +2265,118 @@ TEST(DetectorSignalToHitsProcess, RoundTripWithHitsToSignal) {
     EXPECT_NEAR(output.GetEnergy(0), 5.9, 1e-5);
 }
 
+TEST(DetectorSignalToHitsProcess, AllIntWindowAndSmoothing) {
+    auto detector = MakeDetector(kChargeNoDiffusion);
+    // (time, energy) of the hits of the X strip 1
+    const auto hitsOf = [](TRestDetectorSignalToHitsProcess& process,
+                           const TRestDetectorSignalEvent& signals) {
+        TRestDetectorHitsEvent hits;
+        EXPECT_TRUE(process.ProcessEvent(signals, hits));
+        std::vector<std::pair<double, double>> timesAndEnergies;
+        for (size_t n = 0; n < hits.GetNumberOfHits(); n++) {
+            EXPECT_NEAR(hits.GetX(n), XStripPosition(1), 1e-5);
+            EXPECT_EQ(hits.GetType(n), HitType::X);
+            timesAndEnergies.emplace_back(hits.GetTime(n), hits.GetEnergy(n));
+        }
+        return timesAndEnergies;
+    };
+
+    // all: a hit per point, with its time and value
+    auto all = Initialized<TRestDetectorSignalToHitsProcess>(detector, "{method: all}");
+    TRestDetectorSignalEvent points;
+    points.AddSignal(XStrip(1), {{1, 10}, {2, 50}, {3, 20}});
+    const auto allHits = hitsOf(*all, points);
+    ASSERT_EQ(allHits.size(), 3u);
+    const double allValues[] = {10, 50, 20};
+    for (size_t n = 0; n < 3; n++) {
+        EXPECT_NEAR(allHits[n].first, 1. + n, 1e-9);
+        EXPECT_NEAR(allHits[n].second, allValues[n], 1e-5);
+    }
+
+    // intWindow of 2 us: a hit per window [2 k, 2 k + 2) at its centre, with the mean value of its points,
+    // if over the threshold (15): [-2, 0) mean 50, [0, 2) mean 20, [2, 4) mean 22, [4, 6) mean 6 (rejected)
+    auto windows = Initialized<TRestDetectorSignalToHitsProcess>(
+        detector, "{method: intWindow, intWindow: 2 us, threshold: 15}");
+    TRestDetectorSignalEvent windowed;
+    windowed.AddSignal(XStrip(1), {{-0.5, 50}, {0.5, 10}, {1.5, 30}, {2.5, 40}, {3.5, 4}, {4.5, 6}});
+    const auto windowHits = hitsOf(*windows, windowed);
+    ASSERT_EQ(windowHits.size(), 3u);
+    const std::vector<std::pair<double, double>> expectedWindows = {{-1, 50}, {1, 20}, {3, 22}};
+    for (size_t n = 0; n < 3; n++) {
+        EXPECT_NEAR(windowHits[n].first, expectedWindows[n].first, 1e-9) << n;
+        EXPECT_NEAR(windowHits[n].second, expectedWindows[n].second, 1e-5) << n;
+    }
+    EXPECT_THROW(TRestDetectorSignalToHitsProcess("s", YAML::Load("{method: intWindow, intWindow: 0}")),
+                 std::runtime_error);
+
+    // onlyMax of a narrow spike (90 at 2 us) and a wide pulse (60 from 5 to 7 us): without smoothing the
+    // spike; with the moving average of 3 points the wide pulse (60 at 6 us); 4 points are 5 (odd), the
+    // average (90 + 0 + 0 + 60 + 60) / 5 = 42 at 4 us the largest
+    TRestDetectorSignalEvent pulses;
+    std::vector<std::pair<double, double>> pulse;
+    const double values[10] = {0, 0, 90, 0, 0, 60, 60, 60, 0, 0};
+    for (int i = 0; i < 10; i++) pulse.emplace_back(i, values[i]);
+    pulses.AddSignal(XStrip(1), pulse);
+    struct Expected {
+        int smoothing;
+        double time, energy;
+    };
+    for (const auto& [smoothing, time, energy] : std::vector<Expected>{{1, 2, 90}, {3, 6, 60}, {4, 4, 42}}) {
+        auto onlyMax = Initialized<TRestDetectorSignalToHitsProcess>(
+            detector, "{method: onlyMax, smoothingPoints: " + std::to_string(smoothing) + "}");
+        const auto maxHits = hitsOf(*onlyMax, pulses);
+        ASSERT_EQ(maxHits.size(), 1u) << smoothing;
+        EXPECT_NEAR(maxHits[0].first, time, 1e-9) << smoothing;
+        EXPECT_NEAR(maxHits[0].second, energy, 1e-4) << smoothing;
+    }
+}
+
+TEST(DetectorHitsTimeProjectionProcess, HitsWithoutDrift) {
+    // On the Micromegas plane the X hit is projected (XZ, Z = velocity * time): NHitsWithoutDrift 0
+    auto detector = MakeDetector(kChargeNoDiffusion);
+    AnalysisTree analysis;
+    TRestDetectorHitsTimeProjectionProcess plane("plane", YAML::Load("{observables: [NHitsWithoutDrift]}"));
+    plane.SetManager(detector.manager.get());
+    plane.SetRunInfo(&analysis.run);
+    plane.Initialize();
+    TRestDetectorHitsEvent xHit, projected;
+    xHit.AddHit(XStripPosition(1), kNaN, kNaN, 5, 2, HitType::X);
+    ASSERT_TRUE(plane.ProcessEvent(xHit, projected));
+    EXPECT_EQ(analysis.Get<int>("plane_NHitsWithoutDrift"), 0);
+    ASSERT_EQ(projected.GetNumberOfHits(), 1u);
+    EXPECT_EQ(projected.GetType(0), HitType::XZ);
+    EXPECT_NEAR(projected.GetZ(0), 20, 1e-4);
+
+    // A readout without drift (the GDML veto readout: no distance to a readout plane): the hits are kept as
+    // they are (position, energy, time, type and particle) and counted, again at each event
+    auto veto = MakeDetector(kChargeNoDiffusion);
+    delete veto.readouts->fReadoutMap["mmTest"];
+    veto.readouts->fReadoutMap["mmTest"] = BuildVetoReadout("").release();
+    TRestDetectorHitsTimeProjectionProcess noDrift("veto", YAML::Load("{observables: [NHitsWithoutDrift]}"));
+    noDrift.SetManager(veto.manager.get());
+    noDrift.SetRunInfo(&analysis.run);
+    noDrift.Initialize();
+    TRestDetectorHitsEvent input, output;
+    input.AddHit(-200, 10, -30, 3, 1.5, HitType::XYZ, 2112);
+    input.AddHit(200, -10, 30, 4, 2.5, HitType::XYZ, 22);
+    ASSERT_TRUE(noDrift.ProcessEvent(input, output));
+    EXPECT_EQ(analysis.Get<int>("veto_NHitsWithoutDrift"), 2);
+    ASSERT_EQ(output.GetNumberOfHits(), 2u);
+    for (size_t n = 0; n < 2; n++) {
+        EXPECT_NEAR(output.GetX(n), input.GetX(n), 1e-9);
+        EXPECT_NEAR(output.GetY(n), input.GetY(n), 1e-9);
+        EXPECT_NEAR(output.GetZ(n), input.GetZ(n), 1e-9);
+        EXPECT_DOUBLE_EQ(output.GetEnergy(n), input.GetEnergy(n));
+        EXPECT_DOUBLE_EQ(output.GetTime(n), input.GetTime(n));
+        EXPECT_EQ(output.GetType(n), HitType::XYZ);
+        EXPECT_EQ(output.GetParticleID(n), input.GetParticleID(n));
+    }
+    TRestDetectorHitsEvent single, singleOutput;
+    single.AddHit(-200, 10, -30, 3, 1.5);
+    ASSERT_TRUE(noDrift.ProcessEvent(single, singleOutput));
+    EXPECT_EQ(analysis.Get<int>("veto_NHitsWithoutDrift"), 1);
+}
+
 TEST(DetectorSignalRecoveryProcess, DeadChannelFromNeighbours) {
     auto detector = MakeDetector(kChargeNoDiffusion);
     TRestDetectorSignalRecoveryProcess process(
@@ -2119,6 +2454,71 @@ TEST(DetectorSignalRecoveryProcess, LiveChannelBetweenTwoDeadGroups) {
     for (int s = 0; s < output.GetNumberOfSignals(); s++)
         for (double q : output.GetSignal(s).GetCharge()) after += q;
     EXPECT_NEAR(after, 90 + 60 + 30, 1e-9);
+}
+
+TEST(DetectorSignalRecoveryProcess, GroupOfDeadChannelsAndEdges) {
+    // A readout of 6 strips per plane (Y strips: DAQ 100-105, X strips: DAQ 106-111). Dead: the Y strips 1
+    // and 2 (a group of two between the live Y strips 0 and 3), the last Y strip 5 (no right neighbour)
+    // and the X strips 0 and 1 (a group with no left neighbour): the groups at the edges are not recovered
+    const int x0 = DaqID(6), x1 = DaqID(7), x2 = DaqID(8);
+    auto detector = MakeDetector(kChargeNoDiffusion, 6);
+    std::string dead;
+    for (const int id : {YStrip(1), YStrip(2), YStrip(5), x0, x1}) {
+        dead += (dead.empty() ? "" : ", ") + std::to_string(id);
+    }
+    TRestDetectorSignalRecoveryProcess process("recovery", YAML::Load("{deadChannels: [" + dead + "]}"));
+    process.SetManager(detector.manager.get());
+    process.Initialize();
+
+    TRestDetectorSignalEvent input, output;
+    input.AddSignal(YStrip(0), {{1, 120}});
+    input.AddSignal(YStrip(1), {{3, 999}});  // replaced by the recovered signal
+    input.AddSignal(YStrip(3), {{1, 60}, {2, 30}});
+    input.AddSignal(YStrip(4), {{1, 20}});
+    input.AddSignal(YStrip(5), {{1, 7}});
+    input.AddSignal(x1, {{1, 9}});
+    input.AddSignal(x2, {{1, 10}});
+    ASSERT_TRUE(process.ProcessEvent(input, output));
+
+    // k = 2 dead channels between L and R: the first one gets (2 L + R) / 6, the second one (L + 2 R) / 6,
+    // point by point in time, and L and R keep half of their charge
+    const auto points = [&output](int id) {
+        return output.HasSignalID(id) ? output.GetSignalByID(id).GetPointsVector()
+                                      : std::vector<std::pair<double, double>>{};
+    };
+    const auto first = points(YStrip(1)), second = points(YStrip(2));
+    ASSERT_EQ(first.size(), 2u);
+    ASSERT_EQ(second.size(), 2u);
+    EXPECT_NEAR(first[0].first, 1, 1e-12);
+    EXPECT_NEAR(first[0].second, (2 * 120 + 60) / 6., 1e-9);
+    EXPECT_NEAR(first[1].first, 2, 1e-12);
+    EXPECT_NEAR(first[1].second, 30 / 6., 1e-9);
+    EXPECT_NEAR(second[0].second, (120 + 2 * 60) / 6., 1e-9);
+    EXPECT_NEAR(second[1].second, 2 * 30 / 6., 1e-9);
+    ASSERT_EQ(points(YStrip(0)).size(), 1u);
+    EXPECT_NEAR(points(YStrip(0))[0].second, 60, 1e-9);
+    const auto right = points(YStrip(3));
+    ASSERT_EQ(right.size(), 2u);
+    EXPECT_NEAR(right[0].second, 30, 1e-9);
+    EXPECT_NEAR(right[1].second, 15, 1e-9);
+    // The charge of the group and its neighbours is preserved
+    double group = 0;
+    for (const int id : {YStrip(0), YStrip(1), YStrip(2), YStrip(3)}) {
+        for (const auto& point : points(id)) group += point.second;
+    }
+    EXPECT_NEAR(group, 120 + 60 + 30, 1e-9);
+
+    // The groups at the edges: the dead channels keep their signals, the neighbour Y strip 4 its charge,
+    // no signal is created in the X strip 0
+    ASSERT_EQ(points(YStrip(5)).size(), 1u);
+    EXPECT_NEAR(points(YStrip(5))[0].second, 7, 1e-9);
+    ASSERT_EQ(points(YStrip(4)).size(), 1u);
+    EXPECT_NEAR(points(YStrip(4))[0].second, 20, 1e-9);
+    EXPECT_FALSE(output.HasSignalID(x0));
+    ASSERT_EQ(points(x1).size(), 1u);
+    EXPECT_NEAR(points(x1)[0].second, 9, 1e-9);
+    ASSERT_EQ(points(x2).size(), 1u);
+    EXPECT_NEAR(points(x2)[0].second, 10, 1e-9);
 }
 
 // A copied event (copy constructor and assignment) has its own storage: changing the original after the
@@ -2330,6 +2730,123 @@ TEST(DetectorAvalancheProcess, PolyaGainFromTheTable) {
     TRestDetectorAvalancheProcess noManager("avalanche",
                                             YAML::Load("{amplificationVoltage: 384 V, gap: 128 um}"));
     EXPECT_THROW(noManager.Initialize(), std::runtime_error);
+}
+
+TEST(DetectorAvalancheProcess, NonIntegerElectronCounts) {
+    // Hits of 2.6 and 0.4 electrons (E / W), gain 100 and theta 1 given (no table). Transparency 1: the
+    // gain of n electrons is Gamma(n (theta + 1), G / (theta + 1)) with n not rounded, so the energy over
+    // E G has mean 1 and variance 1 / (n (theta + 1)): 1 / 5.2 and 1.25 (rounded, 1 / 6 and 0.5).
+    // Transparency 0.5: Binomial(m, T) of m = round(n) electrons (at least 1) pass, m = 3 and 1: the hits
+    // are removed with probability 0.5^3 and 0.5, and the energy over E G has mean T (0 when removed)
+    auto detector = MakeDetector(kChargeNoDiffusion);
+    auto full = Initialized<TRestDetectorAvalancheProcess>(detector, "{gain: 100, theta: 1, seed: 11}");
+    auto half = Initialized<TRestDetectorAvalancheProcess>(
+        detector, "{gain: 100, theta: 1, transparency: 0.5, seed: 12}");
+    const double wValue = 0.0262, gain = 100;
+    const double electrons[2] = {2.6, 0.4};
+    const int n = 20000;
+    double sum[2] = {0, 0}, sum2[2] = {0, 0}, halfSum[2] = {0, 0};
+    int removed[2] = {0, 0};
+    for (int i = 0; i < n; i++) {
+        TRestDetectorHitsEvent input, output, halfOutput;
+        input.SetID(i);
+        for (int k = 0; k < 2; k++) input.AddHit(k + 1, 0, 0, electrons[k] * wValue, 0);
+        ASSERT_TRUE(full->ProcessEvent(input, output));
+        ASSERT_EQ(output.GetNumberOfHits(), 2u);
+        for (int k = 0; k < 2; k++) {
+            const double ratio = output.GetEnergy(k) / (input.GetEnergy(k) * gain);
+            sum[k] += ratio;
+            sum2[k] += ratio * ratio;
+        }
+        half->ProcessEvent(input, halfOutput);
+        bool kept[2] = {false, false};
+        for (size_t h = 0; h < halfOutput.GetNumberOfHits(); h++) {
+            const int k = static_cast<int>(std::lround(halfOutput.GetX(h))) - 1;
+            ASSERT_TRUE(k == 0 || k == 1);
+            kept[k] = true;
+            halfSum[k] += halfOutput.GetEnergy(h) / (input.GetEnergy(k) * gain);
+        }
+        for (int k = 0; k < 2; k++) removed[k] += kept[k] ? 0 : 1;
+    }
+    const double meanTolerance[2] = {0.02, 0.05}, varianceTolerance[2] = {0.015, 0.15};
+    const double removedFraction[2] = {0.125, 0.5}, halfTolerance[2] = {0.02, 0.04};
+    for (int k = 0; k < 2; k++) {
+        const double mean = sum[k] / n;
+        EXPECT_NEAR(mean, 1, meanTolerance[k]) << electrons[k];
+        EXPECT_NEAR(sum2[k] / n - mean * mean, 1 / (electrons[k] * 2), varianceTolerance[k]) << electrons[k];
+        EXPECT_NEAR(removed[k] / static_cast<double>(n), removedFraction[k], 0.012) << electrons[k];
+        EXPECT_NEAR(halfSum[k] / n, 0.5, halfTolerance[k]) << electrons[k];
+    }
+}
+
+TEST(DetectorPhotosensorProcess, EqualTimesInInsertionOrder) {
+    // Photoelectrons of the Y strip 1 at the same time (5 us), from three hits (particles 11, 22 with 20
+    // photoelectrons and 211), one earlier (2 us, particle 13) and one of the X strip 2 (particle 2212):
+    // the avalanches of each channel leave in time order and, at equal times, in the order they were
+    // queued (DPROC-1: a heap on the time alone gives an order that depends on the standard library).
+    // The crosstalk avalanches, queued later with the time of their parent, follow the photoelectrons of
+    // that time
+    auto detector = MakeDetector(kChargeNoDiffusion);
+    const auto a = YStripPixel(1, 0), b = YStripPixel(1, 2), other = XStripPixel(2, 1);
+    TRestDetectorHitsEvent input;
+    input.SetID(4);
+    input.AddHit(a.X(), a.Y(), a.Z(), 1, 5, HitType::XYZ, 11);
+    input.AddHit(b.X(), b.Y(), b.Z(), 20, 5, HitType::XYZ, 22);
+    input.AddHit(other.X(), other.Y(), other.Z(), 1, 5, HitType::XYZ, 2212);
+    input.AddHit(a.X(), a.Y(), a.Z(), 1, 2, HitType::XYZ, 13);
+    input.AddHit(a.X(), a.Y(), a.Z(), 1, 5, HitType::XYZ, 211);
+    std::vector<int> photoelectrons = {13, 11};
+    photoelectrons.insert(photoelectrons.end(), 20, 22);
+    photoelectrons.push_back(211);
+
+    // Without effects: the channels in increasing DAQ channel, the Y strip 1 (DAQ 101) first
+    AnalysisTree analysis;
+    TRestDetectorPhotosensorProcess ideal("ideal", YAML::Load("{observables: [NAvalanches]}"));
+    ideal.SetManager(detector.manager.get());
+    ideal.SetRunInfo(&analysis.run);
+    ideal.Initialize();
+    TRestDetectorHitsEvent avalanches;
+    ASSERT_TRUE(ideal.ProcessEvent(input, avalanches));
+    ASSERT_EQ(avalanches.GetNumberOfHits(), photoelectrons.size() + 1);
+    for (size_t n = 0; n < photoelectrons.size(); n++) {
+        EXPECT_EQ(avalanches.GetParticleID(n), photoelectrons[n]) << n;
+        EXPECT_DOUBLE_EQ(avalanches.GetTime(n), n == 0 ? 2. : 5.) << n;
+    }
+    EXPECT_EQ(avalanches.GetParticleID(photoelectrons.size()), 2212);
+
+    // Crosstalk 0.5: the crosstalk of the photoelectron at 2 us right after it, those at 5 us after the
+    // photoelectrons at 5 us (each one with the particle of its parent); the same avalanches again
+    TRestDetectorPhotosensorProcess crosstalk(
+        "crosstalk", YAML::Load("{crosstalkProbability: 0.5, seed: 3, observables: [NCrosstalk]}"));
+    crosstalk.SetManager(detector.manager.get());
+    crosstalk.SetRunInfo(&analysis.run);
+    crosstalk.Initialize();
+    TRestDetectorHitsEvent withCrosstalk, again;
+    ASSERT_TRUE(crosstalk.ProcessEvent(input, withCrosstalk));
+    const int nCrosstalk = analysis.Get<int>("crosstalk_NCrosstalk");
+    EXPECT_GT(nCrosstalk, 0);
+    ASSERT_EQ(withCrosstalk.GetNumberOfHits(), photoelectrons.size() + 1 + static_cast<size_t>(nCrosstalk));
+    std::vector<int> early, late;
+    for (size_t n = 0; n < withCrosstalk.GetNumberOfHits(); n++) {
+        if (withCrosstalk.GetParticleID(n) == 2212) continue;  // the other channel (and its crosstalk)
+        EXPECT_TRUE(withCrosstalk.GetTime(n) == 2 || withCrosstalk.GetTime(n) == 5) << n;
+        (withCrosstalk.GetTime(n) == 2 ? early : late).push_back(withCrosstalk.GetParticleID(n));
+        if (n > 0) {
+            EXPECT_GE(withCrosstalk.GetTime(n), withCrosstalk.GetTime(n - 1)) << n;
+        }
+    }
+    ASSERT_GE(early.size(), 1u);
+    for (const int particle : early) EXPECT_EQ(particle, 13);
+    ASSERT_GE(late.size(), photoelectrons.size() - 1);
+    for (size_t n = 0; n + 1 < photoelectrons.size(); n++) EXPECT_EQ(late[n], photoelectrons[n + 1]) << n;
+    for (size_t n = photoelectrons.size() - 1; n < late.size(); n++) {
+        EXPECT_TRUE(late[n] == 11 || late[n] == 22 || late[n] == 211) << n;
+    }
+    ASSERT_TRUE(crosstalk.ProcessEvent(input, again));
+    ASSERT_EQ(again.GetNumberOfHits(), withCrosstalk.GetNumberOfHits());
+    for (size_t n = 0; n < again.GetNumberOfHits(); n++) {
+        EXPECT_EQ(again.GetParticleID(n), withCrosstalk.GetParticleID(n)) << n;
+    }
 }
 
 TEST(DetectorAvalancheProcess, GainFromTheAmplificationResponse) {

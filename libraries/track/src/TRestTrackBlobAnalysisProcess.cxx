@@ -4,11 +4,12 @@
 ///
 /// The nodes of the track must be ordered along it: the process goes after TRestTrackReductionProcess and
 /// TRestTrackPathMinimizationProcess. Blob 1 and blob 2 are the most energetic nodes of the first and of
-/// the last hitsToCheckFraction of the nodes (at least one node each); as legacy, blob 1 is the one closer
-/// to z = 0 (|z| smaller; the order of the path if the track does not define z). The energies in spheres
-/// sum the nodes of the track (the node of the blob included) at a distance up to the radius from the
-/// blob, so they depend on the reduction: each node counts entirely or not at all (more nodes give a finer
-/// value).
+/// the last hitsToCheckFraction of the nodes (at least one node each; between nodes of equal energy the
+/// first of the range, so with a flat energy blob 2 is the first node of the last range, not the end of
+/// the track); as legacy, blob 1 is the one closer to z = 0 (|z| smaller; the order of the path if the
+/// track does not define z). The energies in spheres sum the nodes of the track (the node of the blob
+/// included) at a distance up to the radius from the blob, so they depend on the reduction: each node
+/// counts entirely or not at all (more nodes give a finer value).
 ///
 /// Observables, for the most energetic track (no suffix) or, for each projection P in `projections`
 /// (hit types, e.g. [XZ, YZ] for strip readouts), for the most energetic track of type P (suffix _P):
