@@ -148,6 +148,11 @@ void TRestRawFeminosRootToSignalProcess::InitProcess() {
     }
 
     fStartFromRunTree = fUseFeminosDaqRunInfo && ReadRunInfo(runTree);
+    // From the first entry, with the times of the events read in this run (a process initialised again
+    // starts over)
+    fInputTreeEntry = 0;
+    fStartTimestamp = std::numeric_limits<unsigned long long>::max();
+    fEndTimestamp = 0;
 
     fInputTree->SetBranchAddress("timestamp", &fTimestamp);
     fInputTree->SetBranchAddress("signal_ids", &fSignalIds);
@@ -192,7 +197,8 @@ bool TRestRawFeminosRootToSignalProcess::ProcessEvent(const TRestEvent& input, T
 }
 
 void TRestRawFeminosRootToSignalProcess::EndProcess() {
-    if (fRunInfo && fEndTimestamp > 0) {
+    // Without events read, the times of the run are kept
+    if (fRunInfo && fStartTimestamp <= fEndTimestamp) {
         if (!fStartFromRunTree) fRunInfo->SetStartTimeStamp(fStartTimestamp / 1000.0);  // ms to s
         fRunInfo->SetEndTimeStamp(fEndTimestamp / 1000.0);
     }

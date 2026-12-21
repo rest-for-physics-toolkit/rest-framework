@@ -324,7 +324,8 @@ std::vector<size_t> TRestHitsAnalysis::GetShortestPath(const std::vector<XYZVect
 
 std::vector<TRestHitsAnalysis::Node> TRestHitsAnalysis::KMeansClustering(
     const std::vector<XYZVector>& points, const std::vector<double>& energies,
-    const std::vector<XYZVector>& centroids, int maxIt, bool fixBoundaries) {
+    const std::vector<XYZVector>& centroids, int maxIt, bool fixBoundaries,
+    const std::vector<XYZVector>& sigmas) {
     const int nPoints = (int)points.size();
     const int nodes = (int)centroids.size();
     if (nodes < 2 || nPoints == 0 || points.size() != energies.size()) return {};
@@ -377,9 +378,10 @@ std::vector<TRestHitsAnalysis::Node> TRestHitsAnalysis::KMeansClustering(
             for (int i : clusterPoints[n]) {
                 energy += energies[i];
                 const XYZVector d = points[i] - centroid[n];
-                variance[0] += energies[i] * d.X() * d.X();
-                variance[1] += energies[i] * d.Y() * d.Y();
-                variance[2] += energies[i] * d.Z() * d.Z();
+                const XYZVector s = static_cast<size_t>(i) < sigmas.size() ? sigmas[i] : XYZVector();
+                variance[0] += energies[i] * (d.X() * d.X() + s.X() * s.X());
+                variance[1] += energies[i] * (d.Y() * d.Y() + s.Y() * s.Y());
+                variance[2] += energies[i] * (d.Z() * d.Z() + s.Z() * s.Z());
             }
             auto sigma = [&](int a) {
                 return energy > 0 ? std::sqrt(std::max(variance[a] / energy, 0.)) : 0;

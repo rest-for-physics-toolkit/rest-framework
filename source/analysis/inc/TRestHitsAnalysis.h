@@ -53,13 +53,14 @@ struct Node {
 
 /// \brief Reduces the points to nodes with k-means, starting from the given nodes (`centroids`), as legacy
 /// TRestVolumeHits::kMeansClustering: each node is the energy weighted mean of the points closest to it,
-/// its energy their sum and its sigma their energy weighted spread. With `fixBoundaries`, the first and last
-/// nodes stay where they are, with no points, energy nor sigma.
+/// its energy their sum and its sigma their energy weighted spread, including their own `sigmas` (if given,
+/// same order as the points, as MergePoints). With `fixBoundaries`, the first and last nodes stay where
+/// they are, with no points, energy nor sigma.
 /// \return The nodes in order, without the empty ones (except the fixed boundaries). Empty if there are
 /// less than two centroids, no points, or not an energy per point.
 std::vector<Node> KMeansClustering(const std::vector<XYZVector>& points, const std::vector<double>& energies,
                                    const std::vector<XYZVector>& centroids, int maxIt = 100,
-                                   bool fixBoundaries = false);
+                                   bool fixBoundaries = false, const std::vector<XYZVector>& sigmas = {});
 
 /// \brief Reduces the points to nodes merging the close ones, as legacy TRestTrackReductionProcess: the
 /// pairs of nodes closer than a distance are merged (energy weighted position, summed energy) until

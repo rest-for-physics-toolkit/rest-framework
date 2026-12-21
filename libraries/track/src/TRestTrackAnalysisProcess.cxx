@@ -31,11 +31,13 @@
 /// For each projection P in `projections` (hit types, e.g. [XZ, YZ] for strip readouts, which give X
 /// and Y tracks):
 /// * NTracks_P, MaxTrack_P_<name>: number of tracks of type P and main track of type P (Mean, Sigma and
-///   GaussSigma only along the coordinates P defines, e.g. X and Z for XZ); MaxTrack_P_EnergyRatio:
-///   (E_P - MaxTrack_P_Energy) / E_P, with E_P the energy of the tracks of type P.
+///   GaussSigma only along the coordinates P defines, e.g. X and Z for XZ; all NaN without a track of type
+///   P); MaxTrack_P_EnergyRatio: (E_P - MaxTrack_P_Energy) / E_P, with E_P the energy of the tracks of type
+///   P.
 /// * For each pair P1, P2 (in the given order): EnergyBalance_P1_P2 and SigmaBalance_P1_P2, as
 ///   (a - b) / (a + b) of the energies and of the sigmas of the coordinate only each one defines (X of
-///   XZ and Y of YZ; NaN if there is not exactly one). 0 if a + b = 0.
+///   XZ and Y of YZ; NaN if there is not exactly one, or for the sigmas if a projection has no track). 0 if
+///   a + b = 0.
 ///
 /// `projections` lists the hit types the readout gives: [XZ, YZ] for strips, [XYZ] for a 3D readout
 /// (only needed together for a readout giving both). Legacy summed the X, Y and XYZ tracks to cover both
@@ -450,6 +452,14 @@ bool TRestTrackAnalysisProcess::ProcessEvent(const TRestEvent& input, TRestEvent
     fMaxTrackEnergyRatio = ratio(fTotalEnergy, fMaxTrack.energy);
     for (auto& projection : fProjectionObs) {
         projection.maxTrackEnergyRatio = ratio(projection.energy, projection.maxTrack.energy);
+        // Without a track of the projection: no position nor spread (0 would be a track at 0)
+        if (projection.nTracks == 0) {
+            const double nan = std::numeric_limits<double>::quiet_NaN();
+            auto& track = projection.maxTrack;
+            track.meanX = track.meanY = track.meanZ = nan;
+            track.sigmaX = track.sigmaY = track.sigmaZ = nan;
+            track.gaussSigmaX = track.gaussSigmaY = track.gaussSigmaZ = nan;
+        }
     }
 
     auto sigmaOf = [](const TrackObservables& obs, int axis) {

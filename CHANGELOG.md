@@ -77,6 +77,26 @@ requests.
     electrons than maxHits to the others. The class documents the macro-electrons of maxHits.
   - TRestDetectorSignalPeaksFinderProcess sorts the points of each signal in time before looking for its
     peaks (a signal may hold them in any order).
+- Small fixes of the raw and track libraries:
+  - TRestRawMultiFEMINOSToSignalProcess (.aqs): in a built event, a card with another event count than the
+    first one (cards out of sync) gives a warning and the event keeps the header of the first card; that
+    count was taken as the header of the next event, which then had a wrong ID and time. Channels after the
+    End of Event in a frame, outside a built event, give a warning. Both are counted at the end of the run.
+  - TRestRawFemDAQToSignalProcess with `setRunStartEndFromEvents` and no event read keeps the times of the
+    file (the run started at DBL_MAX and ended at 0); it and TRestRawFeminosRootToSignalProcess start over
+    when initialised again (the times and the entry of the previous initialisation were kept).
+  - TRestRawSignalAnalysisProcess: `Width` is the width of the highest peak in `integralRange` (it took the
+    whole signal, e.g. the first bin of the FEMDAQ files of IAXO-D1, which is not a sample); a fitted maximum
+    outside the signal (set to 0) is left out of MinPeakAmplitude, MinPeakTime, MaxPeakAmplitude,
+    MaxPeakTime and AveragePeakTime (it gave 0 to the minima).
+  - TRestTrackReductionProcess with `kMeans`: the sigmas of the input hits (e.g. tracks already reduced) stay
+    in the sigmas of the nodes, as without kMeans (`TRestHitsAnalysis::KMeansClustering` takes them).
+  - TRestTrackLineAnalysisProcess takes a track without energy as the main track (the event was rejected),
+    as `TRestTrackEvent::GetMaxEnergyTrack`.
+  - TRestTrackAnalysisProcess: a projection without tracks gives NaN in MaxTrack_P_Mean, Sigma and
+    GaussSigma (0, as a track at 0), and in SigmaBalance.
+  - TRestTrackPathMinimizationProcess, `Branches`: the median step leaves out the steps of 0 (coincident
+    nodes made it 0 and every other step a jump), and a `cyclic` path counts its step back to the first hit.
 - The `cuts` of a process on an observable of a later process are an error (they were evaluated before that
   process ran, on the value of the previous event).
 - `TRestHitsAnalysis::MergePoints` (TRestTrackReductionProcess) leaves out the points with a non-finite

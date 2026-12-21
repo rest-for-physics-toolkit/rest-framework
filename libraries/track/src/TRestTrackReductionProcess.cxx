@@ -169,8 +169,9 @@ std::vector<Node> TRestTrackReductionProcess::Reduce(const TRestHits& hits,
     size_t nodesBefore = 0;
     do {
         nodesBefore = nodes.size();
-        auto moved =
-            TRestHitsAnalysis::KMeansClustering(points, energies, NodePositions(nodes), fMaxIterations);
+        // The sigmas of the input hits are kept in the spread of the nodes
+        auto moved = TRestHitsAnalysis::KMeansClustering(points, energies, NodePositions(nodes),
+                                                         fMaxIterations, false, sigmas);
         if (moved.empty()) break;  // less than 2 nodes
         nodes = merge(NodePositions(moved), NodeEnergies(moved), NodeSigmas(moved));
     } while (nodes.size() != nodesBefore);

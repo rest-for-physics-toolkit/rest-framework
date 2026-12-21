@@ -240,6 +240,25 @@ TEST(TrackReductionProcess, LineReducedToNodes) {
     EXPECT_THROW(bad.Initialize(), std::runtime_error);
 }
 
+TEST(TrackReductionProcess, InputSigmasKeptWithKMeans) {
+    // Hits along X with a sigma 0.5 in Y (e.g. already reduced): the nodes keep it, also after k-means
+    for (const std::string kMeans : {"false", "true"}) {
+        const std::string config =
+            "{startingDistance: 0.5 mm, minimumDistance: 3 mm, maxNodes: 10, kMeans: " + kMeans + "}";
+        TRestTrackReductionProcess process("reduction", YAML::Load(config));
+        process.Initialize();
+        TRestTrackEvent input, output;
+        input.AddTrack(1, 0);
+        for (int x = 0; x < 50; x++) input.AddHitToTrack({double(x), 0, 0}, 1, 0, HitType::XYZ, {0, 0.5, 0});
+        ASSERT_TRUE(process.ProcessEvent(input, output));
+        ASSERT_EQ(output.GetNumberOfTracks(), 1);
+        ASSERT_GE(output.GetNumberOfHits(0), 2);
+        for (int n = 0; n < output.GetNumberOfHits(0); n++) {
+            EXPECT_NEAR(output.GetSigmaY(0, n), 0.5, 1e-6) << "kMeans " << kMeans << ", node " << n;
+        }
+    }
+}
+
 TEST(TrackReductionProcess, MixedTypesKept) {
     TRestTrackReductionProcess process("reduction", YAML::Load("{maxNodes: 2}"));
     process.Initialize();
@@ -287,6 +306,27 @@ TEST(TrackPathMinimizationProcess, OrdersShuffledLine) {
         gap.AddHitToTrack({x, 0, 0}, 1, 0, HitType::XYZ);
     ASSERT_TRUE(process.ProcessEvent(gap, gapOutput));
     EXPECT_NEAR(gapOutput.GetTrackLength(0), 4 + 16 + 3, 1e-4);
+    EXPECT_EQ(analysis.Get<int>("path_Branches"), 1);
+
+    // Coincident nodes (steps of 0) are left out of the median step: no jump along a continuous line
+    TRestTrackEvent coincident, coincidentOutput;
+    coincident.AddTrack(1, 0);
+    for (double x : {0., 0., 0., 0., 0., 1., 2.}) coincident.AddHitToTrack({x, 0, 0}, 1, 0, HitType::XYZ);
+    ASSERT_TRUE(process.ProcessEvent(coincident, coincidentOutput));
+    EXPECT_EQ(analysis.Get<int>("path_Branches"), 0);
+
+    // A closed path: the step back to the first hit counts. 8 hits on a half circle of radius 10 (convex:
+    // the closed path is the arc, steps of 4.45 mm, and the diameter back, 20 mm, a jump)
+    TRestTrackPathMinimizationProcess cyclic("path", YAML::Load("{cyclic: true, observables: [Branches]}"));
+    cyclic.SetRunInfo(&analysis.run);
+    cyclic.Initialize();
+    TRestTrackEvent arc, arcOutput;
+    arc.AddTrack(1, 0);
+    for (int i = 0; i < 8; i++) {
+        const double angle = M_PI * i / 7;
+        arc.AddHitToTrack({10 * std::cos(angle), 10 * std::sin(angle), 0}, 1, 0, HitType::XYZ);
+    }
+    ASSERT_TRUE(cyclic.ProcessEvent(arc, arcOutput));
     EXPECT_EQ(analysis.Get<int>("path_Branches"), 1);
 
     TRestTrackPathMinimizationProcess bad("path", YAML::Load("{branchFactor: 1}"));
@@ -416,6 +456,18 @@ TEST(TrackAnalysisProcess, ProjectionObservables) {
                 (std::sqrt(2.) - std::sqrt(2. / 3)) / (std::sqrt(2.) + std::sqrt(2. / 3)), 1e-5);
     // Mean, sigma and gaussian sigma only along the coordinates of the projection
     EXPECT_THROW(analysis.Get<double>("trackAna_MaxTrack_XZ_MeanY"), std::runtime_error);
+
+    // No track of type YZ: its position and spread are NaN (not a track at 0), and the sigma balance too
+    TRestTrackEvent onlyXZ, onlyXZOutput;
+    AddLine(onlyXZ, 1, 5, {0, 0, 10}, {1, 0, 0}, Constant, HitType::XZ);
+    ASSERT_TRUE(process.ProcessEvent(onlyXZ, onlyXZOutput));
+    EXPECT_EQ(analysis.Get<int>("trackAna_NTracks_YZ"), 0);
+    EXPECT_EQ(analysis.Get<double>("trackAna_MaxTrack_YZ_Energy"), 0);
+    for (const std::string name : {"MeanY", "MeanZ", "SigmaY", "SigmaZ", "GaussSigmaY"}) {
+        EXPECT_TRUE(std::isnan(analysis.Get<double>("trackAna_MaxTrack_YZ_" + name))) << name;
+    }
+    EXPECT_NEAR(analysis.Get<double>("trackAna_MaxTrack_XZ_MeanX"), 2, 1e-5);
+    EXPECT_TRUE(std::isnan(analysis.Get<double>("trackAna_SigmaBalance_XZ_YZ")));
 }
 
 TEST(TrackBlobAnalysisProcess, BlobsAtTheEnds) {
@@ -489,6 +541,12 @@ TEST(TrackLineAnalysisProcess, OriginEndAndDirection) {
     // No tracks: rejected
     TRestTrackEvent empty, emptyOutput;
     EXPECT_FALSE(process.ProcessEvent(empty, emptyOutput));
+    // A track without energy is still the main track (as TRestTrackEvent::GetMaxEnergyTrack)
+    TRestTrackEvent noEnergy, noEnergyOutput;
+    AddLine(noEnergy, 4, 5, {0, 0, 0}, {1, 0, 0}, [](int) { return 0.; });
+    ASSERT_TRUE(process.ProcessEvent(noEnergy, noEnergyOutput));
+    ASSERT_EQ(noEnergyOutput.GetNumberOfTracks(), 1);
+    EXPECT_EQ(noEnergyOutput.GetParentID(0), 4);
 }
 
 TEST(TrackLineAnalysisProcess, Projections) {

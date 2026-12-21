@@ -40,6 +40,12 @@ class TRestRawMultiFEMINOSToSignalProcess : public TRestEventProcess {
     TRestRawSignalEvent* fEvent = nullptr;
     bool fEventIDSet = false;
     unsigned int fEventCount = 0;
+    /// The current built event has a card with another event count (out of sync)
+    bool fEventOutOfSync = false;
+    /// Built events with cards out of sync, and channels found after the End of Event or the Start of
+    /// Event of the next event in a frame (outside a built event), reported at the end of the run
+    long long fNEventsOutOfSync = 0;
+    long long fNLateChannels = 0;
 
     /// \brief Reads n short words from the file, false at the end of the file.
     bool ReadWords(unsigned short* words, size_t n);

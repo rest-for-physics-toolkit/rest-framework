@@ -13,6 +13,13 @@
 /// single card) ends at its End of Built Event, so with several cards it holds the frames of all of them;
 /// an event outside a built event ends at the End of Event of the card. No observables.
 ///
+/// Inside a built event, a card whose Start of Event has another event count than the first card (cards
+/// out of sync, e.g. a trigger lost by one of them) gives a warning, and the event keeps the ID and the
+/// time of the first card; its signals stay in the built event. Outside a built event, channels found
+/// after the End of Event, or after the Start of Event of the next event, in the same frame are added to the
+/// current event with a warning (the Feminos is not expected to write them there). Both are counted and
+/// reported at the end of the run. Resynchronizing the cards needs the event count of each card per event.
+///
 /// Example (see libraries/raw/examples/MultiFEMINOSToRaw.yaml):
 /// \code
 /// multiFeminosToSignal:
@@ -135,6 +142,8 @@ void TRestRawMultiFEMINOSToSignalProcess::InitProcess() {
     fFirstEvent = true;
     fNextEventHeader.reset();
     fInBuiltEvent = false;
+    fNEventsOutOfSync = 0;
+    fNLateChannels = 0;
     fFrame.assign(kMaxFrameWords, 0);
 
     // Header: prefix of an ASCII string and the start time of the run (int, s)
@@ -181,6 +190,7 @@ bool TRestRawMultiFEMINOSToSignalProcess::ProcessEvent(const TRestEvent& input, 
     while (true) {
         signalEvent.Initialize();
         fEventIDSet = false;
+        fEventOutOfSync = false;
         if (fNextEventHeader) {
             SetEventHeader(fNextEventHeader->first, fNextEventHeader->second);
             fNextEventHeader.reset();
@@ -266,6 +276,8 @@ bool TRestRawMultiFEMINOSToSignalProcess::ReadFrame(const unsigned short* data, 
     std::vector<short> samples(kSignalBins, 0);
     int timeBin = 0;
     bool hasSamples = false;
+    // Outside a built event: after the End of Event or the Start of Event of the next event
+    bool afterEnd = false;
     // Channels without samples (all removed by the zero suppression) are not added
     auto addSignal = [&]() {
         if (signalID >= 0 && hasSamples) fEvent->AddSignal(signalID, samples);
@@ -278,6 +290,11 @@ bool TRestRawMultiFEMINOSToSignalProcess::ReadFrame(const unsigned short* data, 
             const int card = GetCard(word);
             const int chip = GetChip(word);
             signalID = GetChannel(word) + kChannelsPerChip * (kChipsPerCard * card + chip);
+            if (afterEnd && fNLateChannels++ == 0) {
+                RESTWarning << "TRestRawMultiFEMINOSToSignalProcess: event " << fEvent->GetID()
+                            << ": channel " << signalID << " after the end of the event in its frame, added"
+                            << " to the event (counted for the whole run)" << RESTendl;
+            }
             std::fill(samples.begin(), samples.end(), 0);
             timeBin = 0;
             hasSamples = false;
@@ -308,16 +325,30 @@ bool TRestRawMultiFEMINOSToSignalProcess::ReadFrame(const unsigned short* data, 
             const double time = fStartTime + timestamp * kTimestampTick;
 
             // The header of the next event can be at the end of a frame of the current one
-            if (!fEventIDSet)
+            if (!fEventIDSet) {
                 SetEventHeader(eventCount, time);
-            else if (eventCount != fEventCount)
+            } else if (eventCount != fEventCount && fInBuiltEvent) {
+                // Another card of the built event with another count: out of sync, the header of the first
+                // card kept (not that of the next event)
+                if (!fEventOutOfSync) {
+                    fEventOutOfSync = true;
+                    if (fNEventsOutOfSync++ == 0) {
+                        RESTWarning << "TRestRawMultiFEMINOSToSignalProcess: built event " << fEventCount
+                                    << " has a card with the event count " << eventCount
+                                    << " (cards out of sync), the header of its first card kept (counted for"
+                                    << " the whole run)" << RESTendl;
+                    }
+                }
+            } else if (eventCount != fEventCount) {
                 fNextEventHeader = std::make_pair(eventCount, time);
+                afterEnd = true;
+            }
         } else if ((word & PFX_4_BIT_CONTENT_MASK) == PFX_END_OF_EVENT) {
             if (end - p < 2) break;
             const unsigned int size = (static_cast<unsigned int>(GetEndOfEventSize(word)) << 16) + p[1];
             RESTDebug << "End of event (" << size << " bytes)" << RESTendl;
             p += 2;
-            if (!fInBuiltEvent) endOfEvent = true;
+            if (!fInBuiltEvent) endOfEvent = afterEnd = true;
         } else if ((word & PFX_0_BIT_CONTENT_MASK) == PFX_END_OF_FRAME) {
             RESTDebug << "End of frame" << RESTendl;
             p++;
@@ -333,6 +364,15 @@ bool TRestRawMultiFEMINOSToSignalProcess::ReadFrame(const unsigned short* data, 
 }
 
 void TRestRawMultiFEMINOSToSignalProcess::EndProcess() {
+    if (fNEventsOutOfSync > 0) {
+        RESTWarning << "TRestRawMultiFEMINOSToSignalProcess: " << fNEventsOutOfSync
+                    << " built events with cards out of sync (another event count), with the header of their"
+                    << " first card" << RESTendl;
+    }
+    if (fNLateChannels > 0) {
+        RESTWarning << "TRestRawMultiFEMINOSToSignalProcess: " << fNLateChannels
+                    << " channels after the end of their event in a frame, added to that event" << RESTendl;
+    }
     if (fInputBinFile) {
         fclose(fInputBinFile);
         fInputBinFile = nullptr;
