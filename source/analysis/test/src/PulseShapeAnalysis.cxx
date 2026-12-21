@@ -287,6 +287,17 @@ TEST(PulseShapeAnalysis, AgetFit) {
     EXPECT_NEAR(fit->GetParameter(2), 100, 0.5);
     EXPECT_NEAR(fit->GetParameter(3), 20, 0.5);
 
+    // A free baseline is limited by the values of the signal (the legacy limits [-100, 350] ADC excluded a
+    // baseline of 1000)
+    std::vector<std::pair<double, double>> raised;
+    for (const auto& [t, value] : points) raised.emplace_back(t, value + 1000);
+    TGraph raisedGraph = MakeGraph(raised);
+    const auto freeFit = PSA::FitAget(raisedGraph);
+    ASSERT_TRUE(freeFit != nullptr);
+    EXPECT_NEAR(freeFit->GetParameter(0), 1000, 5);
+    EXPECT_NEAR(freeFit->GetParameter(1), 500, 5);
+    EXPECT_NEAR(freeFit->GetParameter(2), 100, 0.5);
+
     // Too few points
     TGraph few = MakeGraph({{0, 0}, {1, 1}, {2, 0}});
     EXPECT_TRUE(PSA::FitAget(few) == nullptr);

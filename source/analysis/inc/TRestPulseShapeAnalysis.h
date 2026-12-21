@@ -323,8 +323,9 @@ std::pair<double, double> GetMaxAget(TGraph& signal);
 /// \brief Fits the AGET response to all the points of the graph (to fit a different range or to exclude
 /// points, pass a reduced graph). The model is baseline + amplitude * S((x - time) / width + peakU), where S
 /// is AgetShape normalised to 1 at its maximum and zero for u <= 0. If fixedBaseline is given it is not
-/// fitted. Returns the fitted function with parameters (0) Baseline, (1) Amplitude of the maximum above
-/// the baseline, (2) Time of the maximum, (3) Width; or nullptr if the fit fails.
+/// fitted; otherwise it starts at the lowest point before the maximum, within [min - (max - min), max] of
+/// the values of the graph. Returns the fitted function with parameters (0) Baseline, (1) Amplitude of the
+/// maximum above the baseline, (2) Time of the maximum, (3) Width; or nullptr if the fit fails.
 std::unique_ptr<TF1> FitAget(TGraph& signal, bool withSine = true, std::optional<double> fixedBaseline = {},
                              bool verbose = false);
 

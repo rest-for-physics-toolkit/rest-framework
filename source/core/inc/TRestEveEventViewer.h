@@ -42,25 +42,26 @@ class TPad;
 /// \author JuanAn García <juanangp@unizar.es>
 class TRestEveEventViewer : public TRestEventViewer {
    protected:
-    TEveManager* gEve;  ///< Eve manager (TEveManager::Create), shadows the ROOT global of the same name.
+    /// Eve manager (TEveManager::Create), shadows the ROOT global of the same name.
+    TEveManager* gEve = nullptr;
 
-    TEveWindowSlot* slot;  ///< Window slot of the multi view.
-    TEveWindowPack* pack;  ///< Window pack of the multi view.
+    TEveWindowSlot* slot = nullptr;  ///< Window slot of the multi view.
+    TEveWindowPack* pack = nullptr;  ///< Window pack of the multi view.
 
-    TEveViewer* viewer3D;    ///< 3D viewer of the multi view.
-    TEveViewer* rphiViewer;  ///< R-Phi projection viewer.
-    TEveViewer* rhozViewer;  ///< Rho-Z projection viewer.
+    TEveViewer* viewer3D = nullptr;    ///< 3D viewer of the multi view.
+    TEveViewer* rphiViewer = nullptr;  ///< R-Phi projection viewer.
+    TEveViewer* rhozViewer = nullptr;  ///< Rho-Z projection viewer.
 
-    TEveScene* rphiScene;  ///< Scene of the R-Phi projection.
-    TEveScene* rhozScene;  ///< Scene of the Rho-Z projection.
+    TEveScene* rphiScene = nullptr;  ///< Scene of the R-Phi projection.
+    TEveScene* rhozScene = nullptr;  ///< Scene of the Rho-Z projection.
 
-    TEveProjectionManager* rphi;  ///< R-Phi projection manager.
-    TEveProjectionManager* rhoz;  ///< Rho-Z projection manager.
+    TEveProjectionManager* rphi = nullptr;  ///< R-Phi projection manager.
+    TEveProjectionManager* rhoz = nullptr;  ///< Rho-Z projection manager.
 
-    TEveProjectionAxes* rphiAxes;  ///< Axes of the R-Phi projection.
-    TEveProjectionAxes* rhozAxes;  ///< Axes of the Rho-Z projection.
+    TEveProjectionAxes* rphiAxes = nullptr;  ///< Axes of the R-Phi projection.
+    TEveProjectionAxes* rhozAxes = nullptr;  ///< Axes of the Rho-Z projection.
 
-    TEvePointSet* fEnergyDeposits;  ///< Points of the energy deposits of the current event.
+    TEvePointSet* fEnergyDeposits = nullptr;  ///< Points of the energy deposits of the current event.
 
     /// Logical volumes placed more times than this are not drawn (0 for no limit), see SetMaxVolumeCopies
     size_t fMaxVolumeCopies = 1000;

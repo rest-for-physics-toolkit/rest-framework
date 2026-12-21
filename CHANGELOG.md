@@ -186,6 +186,23 @@ requests.
 - restG4 without leptons in the physics lists (geantinos) and several threads: the stacking action of each
   thread defined the neutrinos it kills, inserting them in the shared particle table at the same time
   (random fatal G4Exception PART122, seen in the CI of master on `MaxFileSize`). They are looked up instead.
+- Robustness of the code review:
+  - TRestDataSetTMVA gives the entries to TMVA in the order of their keys (runIndex, eventID, subEventID):
+    the random split of `splitOptions` is the same with the implicit multithreading of ROOT, where Take
+    changes the order in each run. The split of the samples changes, so a BDT trained again differs
+    slightly from the one trained before.
+  - TRestPeakFit: a fit is `valid` with status 0, a covariance matrix accurate or forced positive definite
+    (`covQual`, new in the result) and the sigma away from its limits; TRestDataSetCalibration and
+    TRestDataSetGainMap give the reason in their warning (only the messages change).
+  - The failed fits of the signal maximum (gaussFit, landauFit, agetFit) warn with the verbose level of
+    the process, the repeated warnings suppressed (they were written always); a free baseline of
+    `FitAget` is limited by the values of the signal (it was [-100, 350] ADC).
+  - TRestRawFemDAQToSignalProcess takes the samples per signal from the size of `pulses` (512 in the
+    FEMDAQ files): a size that is not a multiple of the signals is an error (it gave short or empty
+    signals), as a `startTime` or `endTime` that is not a number (with the file name).
+  - TRestDataSetCombine: a combined column named `<name>_entry` or `<name>_matched` is a clear error.
+  - restG4: a GDML volume generator whose daughters fill the volume is an error after 10^7 points
+    (an endless loop before).
 
 ## 3.3.0 (2026-12-19)
 

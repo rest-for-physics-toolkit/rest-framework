@@ -61,6 +61,7 @@ TEST(PeakFit, GaussianPeak) {
 
     EXPECT_TRUE(peak.valid);
     EXPECT_EQ(peak.status, 0);
+    EXPECT_GE(peak.covQual, 2);
     EXPECT_NEAR(peak.mean, 50, 0.3);
     EXPECT_NEAR(peak.sigma, 5, 0.3);
     EXPECT_GT(peak.meanError, 0);
@@ -119,6 +120,13 @@ TEST(PeakFit, NotFittedWithoutBinsOrCounts) {
     EXPECT_FALSE(narrow.valid);
     EXPECT_EQ(narrow.status, -1);
     EXPECT_TRUE(std::isnan(narrow.mean));
+
+    // All the counts in one bin: the sigma goes to its lower limit (a tenth of a bin), not a good fit
+    TH1D spike = MakeHistogram("spike");
+    spike.SetBinContent(spike.FindFixBin(50.5), 1000);
+    const auto single = TRestPeakFit::FitPeak(spike, 30, 70, "g0");
+    EXPECT_FALSE(single.valid);
+    EXPECT_NEAR(single.mean, 50.5, 0.5);
 
     TH1D empty = MakeHistogram("empty");
     const auto noCounts = TRestPeakFit::FitPeak(empty, 20, 80, "g0");

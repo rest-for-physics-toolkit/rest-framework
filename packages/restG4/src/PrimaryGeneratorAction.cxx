@@ -19,6 +19,8 @@
 #include <chrono>
 #include <cmath>
 #include <sstream>
+#include <stdexcept>
+#include <string>
 
 #include "DetectorConstruction.h"
 #include "SimulationManager.h"
@@ -29,6 +31,9 @@ namespace {
 
 /// The positions in GDML volumes, from the Geant4 solid of the generator volume
 class Geant4PrimaryGenerator : public TRestGeant4PrimaryGenerator {
+    /// Points of the bounding box tried for a position in the generator volume
+    static constexpr int kMaxAttempts = 10000000;
+
    public:
     using TRestGeant4PrimaryGenerator::TRestGeant4PrimaryGenerator;
 
@@ -43,14 +48,24 @@ class Geant4PrimaryGenerator : public TRestGeant4PrimaryGenerator {
             // with the same probability, uniform only if they have the same area
             position = detector->GetGeneratorSolid()->GetPointOnSurface();
         } else {
+            // Points of the bounding box inside the solid and outside its daughters, at most kMaxAttempts
+            // (as spatialDensityFunction): an error if the daughters fill the volume
             auto& random = GetRandom();
-            do {
+            bool found = false;
+            for (int attempt = 0; attempt < kMaxAttempts && !found; attempt++) {
                 position = {random.Uniform(detector->GetBoundBoxXMin(), detector->GetBoundBoxXMax()),
                             random.Uniform(detector->GetBoundBoxYMin(), detector->GetBoundBoxYMax()),
                             random.Uniform(detector->GetBoundBoxZMin(), detector->GetBoundBoxZMax())};
-            } while (
-                detector->GetGeneratorSolid()->Inside(position) != kInside ||
-                detector->IsPointInsideAnyDaughterVolume(detector->GetGeneratorLogicalVolume(), position));
+                found = detector->GetGeneratorSolid()->Inside(position) == kInside &&
+                        !detector->IsPointInsideAnyDaughterVolume(detector->GetGeneratorLogicalVolume(),
+                                                                  position);
+            }
+            if (!found) {
+                throw runtime_error("no position inside the generator volume " +
+                                    detector->GetGeneratorLogicalVolume()->GetName() +
+                                    " and outside its daughters in " + to_string(kMaxAttempts) +
+                                    " points of its bounding box (do the daughters fill it?)");
+            }
         }
         // The solid has no placement, rotate and translate it as its physical volume
         position = detector->GetGeneratorRotation() * position + detector->GetGeneratorTranslation();

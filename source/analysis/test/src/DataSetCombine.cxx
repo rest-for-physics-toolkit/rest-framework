@@ -44,10 +44,10 @@ fs::path TestDirectory() {
 
 /// Writes a dataset with runIndex, eventID, subEventID (0), the columns `<prefix>Value` (double) and
 /// `<prefix>Count` (int), and the runs (runNumber of each runIndex, startTime if given and endTime 100 s
-/// later) in RESTDataSetInfo
+/// later) in RESTDataSetInfo; with extraColumn, an int column of that name (0)
 std::string WriteDataSet(const fs::path& path, const std::vector<int>& runNumbers,
                          const std::vector<Row>& rows, const std::string& prefix,
-                         const std::vector<double>& startTimes = {}) {
+                         const std::vector<double>& startTimes = {}, const std::string& extraColumn = "") {
     std::unique_ptr<TFile> file(TFile::Open(path.string().c_str(), "RECREATE"));
     if (!file || file->IsZombie()) throw std::runtime_error("cannot create " + path.string());
     auto* tree = new TTree("AnalysisTree", "AnalysisTree");  // owned by the file
@@ -58,6 +58,8 @@ std::string WriteDataSet(const fs::path& path, const std::vector<int>& runNumber
     tree->Branch("subEventID", &subEventID, "subEventID/I");
     tree->Branch((prefix + "Value").c_str(), &value, (prefix + "Value/D").c_str());
     tree->Branch((prefix + "Count").c_str(), &count, (prefix + "Count/I").c_str());
+    int extra = 0;
+    if (!extraColumn.empty()) tree->Branch(extraColumn.c_str(), &extra, (extraColumn + "/I").c_str());
     for (const auto& row : rows) {
         runIndex = row.runIndex;
         eventID = row.eventID;
@@ -211,6 +213,19 @@ TEST(DataSetCombine, Errors) {
         auto combine = MakeCombine(same);
         EXPECT_THROW(combine.Apply(micromegas), std::runtime_error);
         auto prefixed = MakeCombine(same, ", prefix: \"other_\"");
+        EXPECT_NO_THROW(prefixed.Apply(micromegas));
+    }
+    // A combined column with the name of a column added by the process (e.g. combineFileName combined
+    // before by a process of the same name)
+    {
+        TRestDataSet micromegas(mm);
+        const std::string combined = WriteDataSet(directory / "Dataset_Combined.root", {1}, {{0, 1, 1, 1}},
+                                                  "veto", {}, "vetoCombine_matched");
+        auto combine = MakeCombine(combined);
+        EXPECT_THROW(combine.Apply(micromegas), std::runtime_error);
+        auto selected = MakeCombine(combined, ", observables: [\"veto*\"]");
+        EXPECT_THROW(selected.Apply(micromegas), std::runtime_error);
+        auto prefixed = MakeCombine(combined, ", prefix: \"other_\"");
         EXPECT_NO_THROW(prefixed.Apply(micromegas));
     }
     // An event twice

@@ -232,6 +232,10 @@ void TRestDataSetCombine::Apply(TRestDataSet& dataSet) const {
             throw std::runtime_error(context + ": the dataset already has a column " + name +
                                      " (give a prefix or select the observables)");
         }
+        if (name == entryColumn || name == matchedColumn) {
+            throw std::runtime_error(context + ": the combined column " + name + " has the name of the " +
+                                     "column added by the process (give a prefix or another name)");
+        }
         const std::string type = otherFrame.GetColumnType(column);
         auto booked = BookColumn(otherFrame, column, type);
         if (!booked) {

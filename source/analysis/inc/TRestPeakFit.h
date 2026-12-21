@@ -51,10 +51,15 @@ struct Peak {
     double signal = 0;
     /// Counts of the background in the fit range (0 without background)
     double background = 0;
-    /// Whether the fit converged
+    /// Whether the fit is good: converged (status 0), with a covariance matrix accurate or forced positive
+    /// definite (covQual >= 2), the mean away from the edges of the window (IsAtWindowEdge) and the sigma
+    /// away from its limits (a tenth of a bin and the width of the window)
     bool valid = false;
     /// Status of the fit (RooFitResult::status, 0: converged), -1 if it was not done
     int status = -1;
+    /// Quality of the covariance matrix (RooFitResult::covQual: 3 accurate, 2 forced positive definite, 1
+    /// approximate, 0 not computed), -1 if the fit was not done
+    int covQual = -1;
     /// Free parameters of the fit, name: (value, error); they depend on the model: mean and sigma (units of
     /// the histogram axis), alpha and n (Crystal Ball tail: start in sigmas and power), signalCounts,
     /// backgroundCounts and backgroundSlope (linear background, -1 to 1 over the fit range)
