@@ -186,6 +186,53 @@ requests.
 - restG4 without leptons in the physics lists (geantinos) and several threads: the stacking action of each
   thread defined the neutrinos it kills, inserting them in the shared particle table at the same time
   (random fatal G4Exception PART122, seen in the CI of master on `MaxFileSize`). They are looked up instead.
+- Robustness of the code review:
+  - TRestDataSetTMVA gives the entries to TMVA in the order of their keys (runIndex, eventID, subEventID):
+    the random split of `splitOptions` is the same with the implicit multithreading of ROOT, where Take
+    changes the order in each run. The split of the samples changes, so a BDT trained again differs
+    slightly from the one trained before.
+  - TRestPeakFit: a fit is `valid` with status 0, a covariance matrix accurate or forced positive definite
+    (`covQual`, new in the result) and the sigma away from its limits; TRestDataSetCalibration and
+    TRestDataSetGainMap give the reason in their warning (only the messages change).
+  - The failed fits of the signal maximum (gaussFit, landauFit, agetFit) warn with the verbose level of
+    the process, the repeated warnings suppressed (they were written always); a free baseline of
+    `FitAget` is limited by the values of the signal (it was [-100, 350] ADC).
+  - TRestRawFemDAQToSignalProcess takes the samples per signal from the size of `pulses` (512 in the
+    FEMDAQ files): a size that is not a multiple of the signals is an error (it gave short or empty
+    signals), as a `startTime` or `endTime` that is not a number (with the file name).
+  - TRestDataSetCombine: a combined column named `<name>_entry` or `<name>_matched` is a clear error.
+  - restG4: a GDML volume generator whose daughters fill the volume is an error after 10^7 points
+    (an endless loop before).
+- Structure of the code review (no change of results):
+  - Tools and executables: the units map is constant (read by several threads); `TRestTools::isANumber`
+    accepts only decimal numbers (not "nan", "inf" or hexadecimal ones, which `std::stoi` then rejected);
+    the progress bar counts with 64-bit integers and its estimated time has a fraction of a second per
+    event (0 for fast loops); restManager corrects an invalid `--e` (ignored) or `--j` / `nThreads` (1
+    thread) with a warning; restRoot passes a plain ROOT file to ROOT without the warnings of a REST file,
+    and opens a REST file whose path has quotes or backslashes.
+  - Messages: the remaining output through `std::cout` outside the Print methods (readouts built,
+    decodings loaded, downloads, browser, DAQ viewer and monitor...) goes through the log
+    (RESTInfo/RESTLog/RESTWarning/RESTError): it follows the verbose level and is written to the log file.
+    Several of them (readout geometry built, decoding loaded) are now shown only with `verbose: info`.
+  - TRestDataSet: the comparison of the setups of the files is `TRestDataSet::FirstSetupDifference`.
+    TRestBrowser deletes the widgets of both control panels when deleted (a click on the ROOT browser called
+    the deleted object). A label of TRestAnalysisPlot that is a single number (e.g. `{entries}`) is
+    evaluated without compiling a TFormula.
+  - TRestFFTAnalysis: `GaussianSecondOrderResponse` and `SecondOrderAnalyticalResponse` removed, models of
+    the response of an electronics of the legacy code (a deconvolution process never used) with
+    frequency factors of its sampling.
+  - Detector and raw: the `attenuation` model of TRestDetectorLightCollectionProcess draws arrival and
+    detection of the photons in one binomial (probability to reach the readout times quantum efficiency),
+    as `localCapture`: the same distribution, other photoelectrons with the same seed (reference of the
+    veto pipeline regenerated). With `shiftsFile` and nThreads > 1, TRestRawSignalTimeShiftProcess measures
+    the shifts once, in the first thread, instead of once per thread.
+  - Geant4 and restG4: the energy and angle units of a joint histogram (`TH2D`, `cosmic`) are read from the
+    titles of its axes (TeV, GeV, MeV or keV; deg, rad or mrad), MeV and degrees without them as before.
+    The particles of the selections of TRestGeant4AnalysisProcess are compared by their IDs. The drawings
+    of TRestGeant4Event give colours to mu+, neutron and proton and no message for the other particles; the
+    3D viewer checks that the event is a TRestGeant4Event. restG4 records the first point of each track in
+    its tracking action (no stepping verbose, Geant4 without G4VERBOSE works), has no `-i/--interactive`
+    option (never implemented) and does not install its headers (generic names such as `Application.h`).
 
 ## 3.3.0 (2026-12-19)
 

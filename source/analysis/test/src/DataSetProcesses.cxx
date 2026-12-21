@@ -56,8 +56,9 @@ fs::path TestDirectory() {
 }
 
 /// Writes a dataset file with the columns (doubles, all of the same size), plus runIndex (0) and eventID
-/// (the entry, an int), and a single run (runNumber) in RESTDataSetInfo. Returns its path.
-std::string WriteDataSet(const fs::path& path, const std::vector<Column>& columns, int runNumber = 1) {
+/// (eventIDs, the entry if empty; an int), and a single run (runNumber) in RESTDataSetInfo. Returns its path.
+std::string WriteDataSet(const fs::path& path, const std::vector<Column>& columns, int runNumber = 1,
+                         const std::vector<int>& eventIDs = {}) {
     const size_t entries = columns.empty() ? 0 : columns.front().values.size();
     std::unique_ptr<TFile> file(TFile::Open(path.string().c_str(), "RECREATE"));
     if (!file || file->IsZombie()) throw std::runtime_error("cannot create " + path.string());
@@ -71,7 +72,7 @@ std::string WriteDataSet(const fs::path& path, const std::vector<Column>& column
     for (size_t i = 0; i < columns.size(); i++)
         tree->Branch(columns[i].name.c_str(), &row[i], (columns[i].name + "/D").c_str());
     for (size_t entry = 0; entry < entries; entry++) {
-        eventID = static_cast<int>(entry);
+        eventID = eventIDs.empty() ? static_cast<int>(entry) : eventIDs.at(entry);
         for (size_t i = 0; i < columns.size(); i++) row[i] = columns[i].values.at(entry);
         tree->Fill();
     }
@@ -808,6 +809,43 @@ options: "!H:!V:NTrees=20:MaxDepth=2"
     for (double score : signalScores) signalMean += score / signalScores.size();
     for (double score : backgroundScores) backgroundMean += score / backgroundScores.size();
     EXPECT_GT(signalMean, backgroundMean);
+}
+
+TEST(DataSetTMVA, SameTrainingInAnyOrderOfTheEntries) {
+    // The same entries (eventID and values) written in the opposite order: the entries are given to TMVA
+    // in the order of their keys, so the random split and the training are the same (the order of Take
+    // changes between runs with implicit multithreading)
+    const fs::path directory = TestDirectory();
+    auto signalSample = GaussianSample(1, 400, 11);
+    const std::string signalPath = WriteDataSet(directory / "Dataset_Signal.root", signalSample);
+    std::vector<int> reversedIDs(400);
+    for (int i = 0; i < 400; i++) reversedIDs[i] = 399 - i;
+    for (auto& column : signalSample) std::reverse(column.values.begin(), column.values.end());
+    const std::string reversedPath =
+        WriteDataSet(directory / "Dataset_Reversed.root", signalSample, 1, reversedIDs);
+    const std::string backgroundPath =
+        WriteDataSet(directory / "Dataset_Background.root", GaussianSample(-1, 400, 12));
+
+    YAML::Node config = YAML::Load(R"(
+class: TRestDataSetTMVA
+verbose: warning
+observables: [x, y]
+method: BDT
+options: "!H:!V:NTrees=20:MaxDepth=2"
+)");
+    config["backgroundFileName"] = backgroundPath;
+    TRestDataSetTMVA tmva("tmva", config), reversedTmva("tmva", config);
+    TRestDataSet signal(signalPath), reversed(reversedPath);
+    tmva.ObtainParameters(signal, nullptr);
+    reversedTmva.ObtainParameters(reversed, nullptr);
+    EXPECT_EQ(tmva.fROCIntegral, reversedTmva.fROCIntegral);
+    EXPECT_EQ(tmva.fSeparation, reversedTmva.fSeparation);
+
+    // The same scores of the background
+    TRestDataSet background(backgroundPath), otherBackground(backgroundPath);
+    tmva.Apply(background);
+    reversedTmva.Apply(otherBackground);
+    EXPECT_EQ(Values(background, "tmva_score"), Values(otherBackground, "tmva_score"));
 }
 
 TEST(DataSetTMVA, NotFiniteValues) {

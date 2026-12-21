@@ -61,6 +61,9 @@ TRestEveEventViewer::~TRestEveEventViewer() {
     fEnergyDeposits = nullptr;
 }
 
+namespace {
+
+/// Adds the tabs of the orthogonal projections XY, XZ and YZ (3D viewers with an orthographic camera)
 void InitializePerspectiveView() {
     const std::map<std::string, TGLViewer::ECameraType> projectionsMap = {
         {"Projection XY", TGLViewer::kCameraOrthoXOY},   //
@@ -80,6 +83,8 @@ void InitializePerspectiveView() {
         f3DView->GetGLViewer()->SetCurrentCamera(cameraType);
     }
 }
+
+}  // namespace
 
 void TRestEveEventViewer::Initialize() {
     gEve = TEveManager::Create();
@@ -172,7 +177,7 @@ void TRestEveEventViewer::SetMaxVolumeCopies(size_t maxCopies) {
 }
 
 void TRestEveEventViewer::DeleteCurrentEvent() {
-    std::cout << "Removing event" << std::endl;
+    RESTDebug << "TRestEveEventViewer: removing the event" << RESTendl;
     delete fEnergyDeposits;
     fEnergyDeposits = new TEvePointSet();
     fEnergyDeposits->SetElementName("Energy deposits");

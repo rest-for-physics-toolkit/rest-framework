@@ -116,7 +116,10 @@ Peak FitPeak(TH1& histogram, double start, double end, const std::string& name, 
                                                        RooFit::Extended(true), RooFit::Warnings(false)));
     messages.setGlobalKillBelow(level);
 
-    peak.valid = result && result->status() == 0;
+    // A sigma at its limits (within 1 %) is not a peak of the window: a single bin or the whole window
+    const bool sigmaInside = sigma.getVal() > 1.01 * sigma.getMin() && sigma.getVal() < 0.99 * sigma.getMax();
+    peak.valid = result && result->status() == 0 && result->covQual() >= 2 && sigmaInside &&
+                 !IsAtWindowEdge(histogram, mean.getVal(), start, end);
     peak.mean = mean.getVal();
     peak.sigma = sigma.getVal();
     peak.meanError = mean.getError();
@@ -125,6 +128,7 @@ Peak FitPeak(TH1& histogram, double start, double end, const std::string& name, 
     peak.background = backgroundPdf ? nBackground.getVal() : 0;
     if (result) {
         peak.status = result->status();
+        peak.covQual = result->covQual();
         for (const auto* parameter : result->floatParsFinal()) {
             if (const auto* variable = dynamic_cast<const RooRealVar*>(parameter))
                 peak.parameters[variable->GetName()] = {variable->getVal(), variable->getError()};

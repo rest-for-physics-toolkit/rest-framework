@@ -153,7 +153,8 @@ The CLI interface allows to set a few different parameters without having to mod
 - `restG4 simulation.yaml --set foil=1 --update-gdml` writes the parameters in the constants and entities of the
   GDML files (so any viewer shows the geometry that is simulated) and exits without simulating.
 
-The interactive mode (`-i`) is not implemented.
+restG4 has no interactive mode: the simulated events are viewed in restRoot with
+`REST_Geant4_ViewEvent("output.root")` (3D viewer of the tracks and hits, libraries/geant4/README.md).
 
 ### Ending the simulation early
 

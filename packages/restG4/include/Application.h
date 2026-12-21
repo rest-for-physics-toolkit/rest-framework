@@ -34,9 +34,6 @@ struct Options {
     std::string outputFile{};    ///< --output (-o): output file, the outputFileName of the TRestRun
     std::string geometryFile{};  ///< --geometry (-g): GDML file, the gdmlFilename of the TRestGeant4Metadata
 
-    /// --interactive (-i): not implemented, the option exits with an error
-    bool interactive = false;
-
     /// --threads (-t, -j): number of worker threads, 0 for the serial run manager
     int nThreads = 0;
 

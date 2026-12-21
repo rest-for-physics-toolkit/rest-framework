@@ -24,6 +24,7 @@
 #include <filesystem>
 #include <fstream>
 #include <limits>
+#include <numeric>
 #include <sstream>
 #include <stdexcept>
 #include <utility>
@@ -40,9 +41,11 @@
 /// processed. For a BDT, the higher the score, the more signal-like the entry.
 ///
 /// The events of both samples are split in training and test samples (`splitOptions`); the method is
-/// trained with the first and evaluated with the second. With `folds` N >= 2 (cross-training), the entries
-/// are split instead by the value of an integer column (`foldColumn`, eventID by default) modulo N: a
-/// method is trained per fold k with the entries of the other folds, tested with those of fold k, and
+/// trained with the first and evaluated with the second. The entries are given to TMVA in the order of
+/// their keys (runIndex, eventID, subEventID), so the split (SplitMode=Random, with its fixed seed) is the
+/// same in every run, also with the implicit multithreading of ROOT. With `folds` N >= 2 (cross-training),
+/// the entries are split instead by the value of an integer column (`foldColumn`, eventID by default) modulo
+/// N: a method is trained per fold k with the entries of the other folds, tested with those of fold k, and
 /// scores the entries of fold k of any dataset. With 2 folds and eventID, the method trained with the
 /// even events scores the odd ones and the other way round: every entry of the samples trains one of the
 /// methods and is scored by the other, which never saw it. The entries with an observable that is not finite
@@ -235,22 +238,50 @@ std::unique_ptr<TTree> MakeTree(const std::string& name, const std::vector<std::
     return tree;
 }
 
-/// The entries of a data frame (the values of the observables and the folds), without those with a value
-/// that is not finite (e.g. NaN, the first entry of TRestDataSetTardis) or out of its range in some
-/// observable: their numbers in `notFinite` and `outOfRange`
+/// The keys of the entries of a data frame (runIndex, eventID, subEventID; a key column missing, as in
+/// hand-made datasets, is 0 for all), booked with its other results
+struct EntryKeys {
+    std::vector<ROOT::RDF::RResultPtr<std::vector<int>>> columns;
+    explicit EntryKeys(ROOT::RDF::RNode& frame) {
+        for (const std::string name : {"runIndex", "eventID", "subEventID"}) {
+            if (frame.HasColumn(name)) columns.push_back(frame.Take<int>(name));
+        }
+    }
+    /// The order of the entries (n of them) by their keys, the order of the frame for equal keys
+    std::vector<size_t> Order(size_t n) {
+        std::vector<size_t> order(n);
+        std::iota(order.begin(), order.end(), 0);
+        std::vector<const std::vector<int>*> keys;
+        for (auto& column : columns) keys.push_back(&*column);
+        std::stable_sort(order.begin(), order.end(), [&keys](size_t a, size_t b) {
+            for (const auto* key : keys) {
+                if ((*key)[a] != (*key)[b]) return (*key)[a] < (*key)[b];
+            }
+            return false;
+        });
+        return order;
+    }
+};
+
+/// The entries of a data frame (the values of the observables and the folds) in the order of their keys
+/// (runIndex, eventID, subEventID; Take gives another order in each run with implicit multithreading, and
+/// TMVA splits a sample with SplitMode=Random by its order), without those with a value that is not finite
+/// (e.g. NaN, the first entry of TRestDataSetTardis) or out of its range in some observable: their numbers
+/// in `notFinite` and `outOfRange`
 Sample TakeValues(std::vector<ROOT::RDF::RResultPtr<std::vector<double>>>& results,
-                  ROOT::RDF::RResultPtr<std::vector<int>>& folds,
+                  ROOT::RDF::RResultPtr<std::vector<int>>& folds, EntryKeys& keys,
                   const std::vector<std::pair<double, double>>& ranges, size_t& notFinite,
                   size_t& outOfRange) {
     // Read in place (not copied): only the entries kept are copied
     std::vector<const std::vector<double>*> values;
     for (auto& result : results) values.push_back(&*result);
     const std::vector<int>& entryFolds = *folds;
+    const std::vector<size_t> order = keys.Order(entryFolds.size());
     notFinite = outOfRange = 0;
     Sample kept;
     kept.values.resize(values.size());
     ROOT::RVecD entryValues(values.size());
-    for (size_t entry = 0; entry < entryFolds.size(); entry++) {
+    for (const size_t entry : order) {
         for (size_t i = 0; i < values.size(); i++) entryValues[i] = (*values[i])[entry];
         if (!InRanges(entryValues, ranges)) {
             const bool finite = std::all_of(entryValues.begin(), entryValues.end(),
@@ -475,11 +506,13 @@ void TRestDataSetTMVA::ComputeParameters(const TRestDataSet&, ROOT::RDF::RNode f
     backgroundFrame = DefineColumn(backgroundFrame, foldColumn, GetFoldExpression());
     auto signalFolds = frame.Take<int>(foldColumn);
     auto backgroundFolds = backgroundFrame.Take<int>(foldColumn);
+    EntryKeys signalKeys(frame), backgroundKeys(backgroundFrame);
     const auto ranges = GetObservableRanges();
     size_t signalNotFinite = 0, signalOutOfRange = 0, backgroundNotFinite = 0, backgroundOutOfRange = 0;
-    const Sample signal = TakeValues(signalResults, signalFolds, ranges, signalNotFinite, signalOutOfRange);
-    const Sample background =
-        TakeValues(backgroundResults, backgroundFolds, ranges, backgroundNotFinite, backgroundOutOfRange);
+    const Sample signal =
+        TakeValues(signalResults, signalFolds, signalKeys, ranges, signalNotFinite, signalOutOfRange);
+    const Sample background = TakeValues(backgroundResults, backgroundFolds, backgroundKeys, ranges,
+                                         backgroundNotFinite, backgroundOutOfRange);
     if (signalNotFinite > 0 || backgroundNotFinite > 0) {
         RESTWarning << context << ": entries with an observable not finite (NaN or inf) left out of the "
                     << "training: " << signalNotFinite << " of the signal, " << backgroundNotFinite

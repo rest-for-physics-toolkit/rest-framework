@@ -14,6 +14,7 @@
 #include <stdexcept>
 #include <vector>
 
+#include "TRestLogManager.h"
 #include "TRestSystemOfUnits.h"
 #include "TRestTools.h"
 #include "TRestYAMLUtils.h"
@@ -183,7 +184,7 @@ void UpdateFile(const std::string& fileName, const std::map<std::string, std::st
         std::ofstream output(fileName);
         if (!output) throw std::runtime_error("GDML: cannot write " + fileName);
         output << updated;
-        std::cout << "GDML: parameters written in " << fileName << std::endl;
+        RESTInfo << "GDML: parameters written in " << fileName << RESTendl;
     }
     for (const auto& include : includes) UpdateFile(include, parameters, applied, visited);
 }

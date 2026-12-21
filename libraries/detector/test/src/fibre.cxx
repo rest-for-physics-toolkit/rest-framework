@@ -616,6 +616,15 @@ TEST(DetectorLightCollectionProcess, AttenuationToTheReadout) {
     ASSERT_TRUE(walls->ProcessEvent(photons, fewer));
     EXPECT_NEAR(fewer.GetNumberOfHits(), 0.1 * expected, 5 * std::sqrt(0.1 * expected));
 
+    // Arrival and detection in one draw: the quantum efficiency multiplies the probability to reach the
+    // readout
+    auto detected = MakeProcess<TRestDetectorLightCollectionProcess>(
+        detector, analysis, "lightCollection",
+        "{model: attenuation, readout: bar, quantumEfficiency: 0.3, seed: 3}");
+    TRestDetectorHitsEvent photoelectrons;
+    ASSERT_TRUE(detected->ProcessEvent(photons, photoelectrons));
+    EXPECT_NEAR(photoelectrons.GetNumberOfHits(), 0.3 * expected, 5 * std::sqrt(0.3 * expected));
+
     // collectionProbability instead of collectionEfficiency exp(-d / attenuationLength): 0.2 at any distance,
     // the delay of the medium kept
     auto constant = MakeProcess<TRestDetectorLightCollectionProcess>(

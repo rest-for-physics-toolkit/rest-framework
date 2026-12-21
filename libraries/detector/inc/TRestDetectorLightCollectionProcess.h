@@ -75,8 +75,6 @@ class TRestDetectorLightCollectionProcess : public TRestEventProcess {
     double fNPhotoelectrons = 0;   //!
     int fNHitsWithoutChannel = 0;  //!
 
-    /// \brief Photoelectrons of the photons reaching a photosensor (Binomial(photons, quantumEfficiency)).
-    int Detect(int photons);
     /// \brief Adds a hit per photoelectron at a channel position: the arrival time of its photon plus its
     /// emission time (scintillation profile of the particle) and the re-emission of the wavelength shifter,
     /// with charge 1.

@@ -50,7 +50,6 @@ endif()
 
 # Sources of the application
 file(GLOB_RECURSE RESTG4_SOURCES src/*.cxx)
-file(GLOB_RECURSE RESTG4_HEADERS include/*.h)
 
 add_library(RestG4 SHARED ${RESTG4_SOURCES})
 
@@ -59,8 +58,7 @@ target_include_directories(
   PUBLIC $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
          $<BUILD_INTERFACE:${CMAKE_SOURCE_DIR}/libraries/geant4/inc>
          $<BUILD_INTERFACE:${CMAKE_SOURCE_DIR}/source/core/inc>
-         $<BUILD_INTERFACE:${CMAKE_SOURCE_DIR}/source/tools/inc>
-         $<INSTALL_INTERFACE:include>)
+         $<BUILD_INTERFACE:${CMAKE_SOURCE_DIR}/source/tools/inc>)
 
 # Dependencies of the application (YAML_CPP_TARGET: yaml-cpp before 0.8 has no
 # yaml-cpp::yaml-cpp when built on its own)
@@ -73,8 +71,10 @@ file(COPY ${CMAKE_CURRENT_SOURCE_DIR}/examples
 
 install(DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}/examples/
         DESTINATION examples/restG4)
+# The headers of the application are not installed: their generic names
+# (Application.h, RunAction.h...) would collide with those of other Geant4
+# applications, and nothing outside this package builds against RestG4
 install(TARGETS RestG4 DESTINATION lib)
-install(FILES ${RESTG4_HEADERS} DESTINATION include)
 
 # --- The executable ---
 add_executable(restG4 main.cxx)

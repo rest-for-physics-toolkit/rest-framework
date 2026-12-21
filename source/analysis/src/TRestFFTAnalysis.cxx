@@ -140,33 +140,6 @@ Spectrum ProduceDelta(int t0, int nfft) {
     return ForwardFFT(delta);
 }
 
-Spectrum GaussianSecondOrderResponse(int nfft, double f1, double f2, double Ao, double sigma) {
-    if (nfft <= 0) return {};
-    Spectrum s(nfft);
-    const double a = std::sqrt(Ao);
-    for (int i = 0; i <= nfft / 2; i++) {
-        const double w = 2. * i / 3;  // scale factor of the legacy code
-        std::complex<double> value =
-            std::complex<double>(f1, 0) / std::complex<double>(f1 * f2 - w * w, f1 * w);
-        value *= a * std::exp(-sigma * w * w);
-        SetHermitian(s, i, value);
-    }
-    return s;
-}
-
-Spectrum SecondOrderAnalyticalResponse(int nfft, double f1, double f2, double to) {
-    if (nfft <= 0) return {};
-    Spectrum s(nfft);
-    for (int i = 0; i <= nfft / 2; i++) {
-        const double w = 2.59 * i;  // scale factor of the legacy code
-        std::complex<double> value =
-            std::complex<double>(f1, 0) / std::complex<double>(f1 * w, f1 * f2 - w * w);
-        value *= std::exp(std::complex<double>(0, -w * to));
-        SetHermitian(s, i, value);
-    }
-    return s;
-}
-
 // ---------------------------------------------------------------------------
 // Filters
 // ---------------------------------------------------------------------------
@@ -214,7 +187,7 @@ bool MultiplyBy(Spectrum& s, const Spectrum& other, int from, int to) {
 }
 
 bool DivideBy(Spectrum& s, const Spectrum& other, int from, int to) {
-    // A null divisor (e.g. the DC of SecondOrderAnalyticalResponse) removes its frequency instead of a NaN
+    // A null divisor (e.g. the DC of a response without DC) removes its frequency instead of a NaN
     int nullDivisors = 0;
     auto divide = [&nullDivisors](const std::complex<double>& a, const std::complex<double>& b) {
         if (b == std::complex<double>(0, 0)) {

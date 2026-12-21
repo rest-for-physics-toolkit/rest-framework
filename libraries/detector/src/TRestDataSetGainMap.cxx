@@ -381,7 +381,8 @@ std::pair<double, double> TRestDataSetGainMap::FitPeaks(TH1D& spectrum, TGraph& 
         } else if (!fit.valid) {
             // Not a reason to reject: RooFit gives a status other than 0 for good fits (HESSE warnings)
             RESTWarning << "TRestDataSetGainMap '" << fName << "': " << spectrum.GetName() << ": fit of "
-                        << energy << " keV with status " << fit.status << RESTendl;
+                        << energy << " keV not good (status " << fit.status << ", covariance quality "
+                        << fit.covQual << ", sigma " << fit.sigma << ")" << RESTendl;
         }
         RESTDebug << "  " << spectrum.GetName() << ": peak " << energy << " keV fitted in (" << start << ", "
                   << end << "): " << fit.mean << RESTendl;

@@ -483,6 +483,9 @@ TEST(Geant4EventViewer, Scene) {
     data.trackLengths = {1, 1, 1, 1};
     data.trackInitialEnergies = {100, 0.5, 100, 1e6};  // the argon recoil below 1 keV is not drawn
     const auto& physicsInfo = metadata.GetGeant4PhysicsInfo();
+    // The colours of the event drawings (DrawEvent): gray, without a message, for the argon recoil
+    EXPECT_EQ(event.GetTrack(0).GetParticleColor(), kCyan);
+    EXPECT_EQ(event.GetTrack(1).GetParticleColor(), kGray);
 
     auto scene = TRestGeant4EventViewer::GetScene(event, physicsInfo, 0.1);
     ASSERT_EQ(scene.tracks.size(), 3u);
@@ -1375,17 +1378,31 @@ TEST(Geant4Generator, HistogramFlux) {
             histogram.SetBinContent(2, 1, 1);
             histogram.Write();
         }
+        // The units of the axes from their titles: keV and rad (one bin of zenith angle, centred at 0.75 rad)
+        TH2D units("keVAndRad", "", 2, edges, 1, 0, 1.5);
+        units.GetXaxis()->SetTitle("Energy (keV)");
+        units.GetYaxis()->SetTitle("Zenith angle (rad)");
+        units.GetZaxis()->SetTitle("Counts / keV / s / cm2");
+        units.SetBinContent(1, 1, 1);
+        units.SetBinContent(2, 1, 1);
+        units.Write();
     }
-    auto flux = [&](const std::string& name) {
-        const std::string section = "{type: TH2D, filename: \"" + fileName + "\", nameInFile: " + name + "}";
+    auto flux = [&](const std::string& name, const std::string& angularRange = "") {
+        const std::string section = "{type: TH2D, filename: \"" + fileName + "\", nameInFile: " + name;
         TRestGeant4ParticleSource source(
-            "source", YAML::Load("{particle: gamma, energy: " + section + ", angular: " + section + "}"));
+            "source", YAML::Load("{particle: gamma, energy: " + section + "}, angular: " + section +
+                                 angularRange + "}}"));
         source.LoadDistributions();
         return source.GetFlux();
     };
     EXPECT_NEAR(flux("perBin"), 2, 1e-9);
     EXPECT_NEAR(flux("perKeV"), 1000 + 2000, 1e-6);
     EXPECT_EQ(flux("noTitle"), 0);
+    EXPECT_NEAR(flux("keVAndRad"), 1 + 2, 1e-9);  // bins of 1 and 2 keV, not MeV
+    // The bin at 0.75 rad (43 deg), inside [0, 60 deg] and outside [0, 30 deg] (in degrees it would be
+    // inside)
+    EXPECT_NEAR(flux("keVAndRad", ", range: [0 deg, 60 deg]"), 3, 1e-9);
+    EXPECT_THROW(flux("keVAndRad", ", range: [0 deg, 30 deg]"), std::runtime_error);
     fs::remove_all(directory);
 }
 

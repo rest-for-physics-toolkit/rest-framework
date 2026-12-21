@@ -26,6 +26,7 @@
 #include <cstring>
 #include <ctime>
 #include <filesystem>
+#include <fstream>
 #include <iostream>
 #include <limits>
 #include <map>
@@ -33,6 +34,7 @@
 #include <mutex>
 #include <random>
 #include <regex>
+#include <sstream>
 #include <stdexcept>
 #include <string>
 #include <string_view>
@@ -143,7 +145,6 @@ std::string TRestTools::GetFullPath(const std::string& filename) {
         std::filesystem::path relativePath(targetPath);
         // Convert the relative path to an absolute path
         std::filesystem::path absolutePath = std::filesystem::absolute(relativePath).lexically_normal();
-        ;
         // Convert the absolute path back to a standard string and return it
         return absolutePath.string();
     } catch (const std::filesystem::filesystem_error& e) {
@@ -173,28 +174,27 @@ bool TRestTools::isRootFile(const std::string& filename) {
     return (magic[0] == 'r' && magic[1] == 'o' && magic[2] == 'o' && magic[3] == 't');
 }
 
-bool TRestTools::isValidTRestRun(const std::string& filename) {
-    if (!TRestTools::isRootFile(filename)) {
-        // std::cout<<filename<<" is not a valid root file"<<std::endl;
-        return false;
-    }
+bool TRestTools::isValidTRestRun(const std::string& filename, bool quiet) {
+    if (!TRestTools::isRootFile(filename)) return false;
 
     std::unique_ptr<TFile> file(TFile::Open(filename.c_str(), "READ"));
     if (!file || file->IsZombie()) {
-        RESTError << "isValidTRestRun: " << filename << " is zombie or invalid" << RESTendl;
+        if (!quiet) RESTError << "isValidTRestRun: " << filename << " is zombie or invalid" << RESTendl;
         return false;
     }
 
     TObject* analysisTree = file->Get("AnalysisTree");
     if (!analysisTree) {
-        RESTWarning << "isValidTRestRun: " << filename << ": AnalysisTree not found" << RESTendl;
+        if (!quiet) RESTWarning << "isValidTRestRun: " << filename << ": AnalysisTree not found" << RESTendl;
         file->Close();
         return false;
     }
 
     TDirectory* metadataDir = file->GetDirectory("RESTMetadataStore");
     if (!metadataDir) {
-        RESTWarning << "isValidTRestRun: " << filename << ": no RESTMetadataStore directory" << RESTendl;
+        if (!quiet) {
+            RESTWarning << "isValidTRestRun: " << filename << ": no RESTMetadataStore directory" << RESTendl;
+        }
         file->Close();
         return false;
     }
@@ -228,7 +228,7 @@ bool TRestTools::isValidTRestRun(const std::string& filename) {
             }
         }
     }
-    if (!hasRestRunMetadata) {
+    if (!hasRestRunMetadata && !quiet) {
         RESTWarning << "isValidTRestRun: " << filename << ": no valid TRestRun metadata" << RESTendl;
     }
 
@@ -500,6 +500,8 @@ bool TRestTools::isANumber(const std::string& str) {
     const std::string cleanStr = Trim(str);
     if (cleanStr.empty()) return false;
 
+    // A decimal number only: strtod also reads "nan", "inf" and hexadecimal numbers ("0x1p3")
+    if (cleanStr.find_first_not_of("0123456789+-.eE") != std::string::npos) return false;
     char* endptr = nullptr;
     std::strtod(cleanStr.c_str(), &endptr);
 
@@ -794,7 +796,7 @@ std::string TRestTools::DownloadFile(const std::string& url) {
         throw std::runtime_error("DownloadFile: download path with a quote: " + partial.string());
     }
     const std::string command = "curl -sSfL -o '" + partial.string() + "' '" + url + "'";
-    std::cout << "Downloading " << url << " to " << fileName.string() << std::endl;
+    RESTLog << "Downloading " << url << " to " << fileName.string() << RESTendl;
     if (std::system(command.c_str()) != 0 || !std::filesystem::exists(partial)) {
         std::filesystem::remove(partial);
         throw std::runtime_error("DownloadFile: cannot download " + url + " (curl)");

@@ -821,7 +821,7 @@ TEST(RawSignalTimeShift, ShiftsMeasuredOnACalibration) {
     // would give the chip 1 three samples late
     const auto* test = ::testing::UnitTest::GetInstance()->current_test_info();
     const std::string path = std::string(TESTS_WORK_DIR) + "/timeshift_" + test->name() + ".root";
-    {
+    const auto writeCalibration = [&path](int events) {
         TFile file(path.c_str(), "RECREATE");
         TTree tree("AnalysisTree", "AnalysisTree");
         std::vector<double> times;
@@ -829,7 +829,7 @@ TEST(RawSignalTimeShift, ShiftsMeasuredOnACalibration) {
         tree.Branch("chipTimeShift_BlockTimes", &times);
         tree.Branch("energy", &energy);
         TRandom3 random(5);
-        for (int e = 0; e < 1000; e++) {
+        for (int e = 0; e < events; e++) {
             const double t0 = random.Uniform(100, 300);
             energy = e % 10 == 0 ? -1 : 1;
             const double late = energy < 0 ? 3 : -1;
@@ -840,7 +840,8 @@ TEST(RawSignalTimeShift, ShiftsMeasuredOnACalibration) {
             tree.Fill();
         }
         tree.Write();
-    }
+    };
+    writeCalibration(1000);
 
     auto process = MakeProcess<TRestRawSignalTimeShiftProcess>(
         "chipTimeShift",
@@ -861,6 +862,23 @@ TEST(RawSignalTimeShift, ShiftsMeasuredOnACalibration) {
     EXPECT_EQ(output.GetSignalByID(5).GetData(), (std::vector<short>{1, 2, 3}));
     // The shifts used, in the stored configuration
     EXPECT_EQ(process->GetYAMLNode()["channels"][1]["shift"].as<int>(), 1);
+
+    // Another instance with the same input (another thread of the run) takes that measurement; the file
+    // written again (500 events) is measured again
+    const std::string config =
+        std::string(kTimeShiftBlocks) + "shiftsFile: \"" + path + "\"\nshiftsCut: \"energy > 0\"\n";
+    auto again = MakeProcess<TRestRawSignalTimeShiftProcess>("chipTimeShift", config);
+    again->Initialize();
+    for (size_t b = 0; b < 4; b++) {
+        EXPECT_DOUBLE_EQ(again->fBlocks[b].fOffset, process->fBlocks[b].fOffset);
+        EXPECT_EQ(again->fBlocks[b].fEntries, process->fBlocks[b].fEntries);
+    }
+    EXPECT_EQ(again->GetYAMLNode()["channels"][1]["shift"].as<int>(), 1);
+    writeCalibration(500);
+    auto rewritten = MakeProcess<TRestRawSignalTimeShiftProcess>("chipTimeShift", config);
+    rewritten->Initialize();
+    EXPECT_EQ(rewritten->fBlocks[1].fEntries, 150);  // e % 3 == 1 (167) without e % 30 == 10 (17)
+    EXPECT_EQ(rewritten->GetShift(15), 1);
 
     // Errors: another instance name (no column), a different number of blocks
     auto other = MakeProcess<TRestRawSignalTimeShiftProcess>(
@@ -1441,15 +1459,15 @@ TEST(EventProcessManager, Errors) {
 }
 
 TEST(RawFemDAQToSignal, RunTimesFromTheEvents) {
-    // FEMDAQ files: the times of the file (startTime, endTime) and events with the given timestamps
-    auto writeFile = [](const std::string& name, const std::vector<double>& timestamps) {
+    // FEMDAQ files: the times of the file (startTime, endTime) and events with the given timestamps, the
+    // signals ids and their samples one after the other (pulses)
+    auto writeSignals = [](const std::string& name, const std::vector<double>& timestamps,
+                           std::vector<int> ids, std::vector<short> pulses, const std::string& startTime) {
         const std::string path = std::string(TESTS_WORK_DIR) + "/femdaq_" + name + ".root";
         TFile file(path.c_str(), "RECREATE");
         TTree tree("SignalEvent", "SignalEvent");
         double timestamp = 0;
         int eventID = 0;
-        std::vector<int> ids = {1};
-        std::vector<short> pulses(512, 250);
         tree.Branch("timestamp", &timestamp);
         tree.Branch("eventID", &eventID);
         tree.Branch("signalsID", &ids);
@@ -1460,9 +1478,12 @@ TEST(RawFemDAQToSignal, RunTimesFromTheEvents) {
             tree.Fill();
         }
         tree.Write();
-        TObjString("50").Write("startTime");
+        TObjString(startTime.c_str()).Write("startTime");
         TObjString("60").Write("endTime");
         return path;
+    };
+    auto writeFile = [&writeSignals](const std::string& name, const std::vector<double>& timestamps) {
+        return writeSignals(name, timestamps, {1}, std::vector<short>(512, 250), "50");
     };
     const std::string first = writeFile("first", {100, 200});
     const std::string second = writeFile("second", {300, 400});
@@ -1493,6 +1514,34 @@ TEST(RawFemDAQToSignal, RunTimesFromTheEvents) {
     EXPECT_EQ(readAll(empty), 0);
     EXPECT_DOUBLE_EQ(run.GetStartTime(), 50);
     EXPECT_DOUBLE_EQ(run.GetEndTime(), 60);
+
+    // The samples per signal from the size of pulses: two signals of 256 samples
+    std::vector<short> twoSignals(512, 100);
+    std::fill(twoSignals.begin() + 256, twoSignals.end(), short(300));
+    process.fInputFileName = writeSignals("short", {10}, {4, 7}, twoSignals, "50");
+    process.Initialize();
+    TRestRawSignalEvent input, output;
+    ASSERT_TRUE(process.ProcessEvent(input, output));
+    ASSERT_EQ(output.GetNumberOfSignals(), 2);
+    EXPECT_EQ(output.GetSignal(0).GetSignalID(), 4);
+    EXPECT_EQ(output.GetSignal(0).GetNPoints(), 256);
+    EXPECT_EQ(output.GetSignal(1).GetSignalID(), 7);
+    EXPECT_EQ(output.GetSignal(1).GetNPoints(), 256);
+    EXPECT_EQ(output.GetSignal(1).GetPoint(0), 300);
+    process.EndProcess();
+    // Samples that are not a multiple of the signals: an error (they were short or empty signals)
+    process.fInputFileName = writeSignals("odd", {10}, {4, 7}, std::vector<short>(511, 100), "50");
+    process.Initialize();
+    EXPECT_THROW(process.ProcessEvent(input, output), std::runtime_error);
+    process.EndProcess();
+    // A start time that is not a number: an error with the file name
+    process.fInputFileName = writeSignals("badTime", {10}, {1}, std::vector<short>(512, 250), "50 s");
+    try {
+        process.Initialize();
+        ADD_FAILURE() << "no error for a startTime that is not a number";
+    } catch (const std::runtime_error& error) {
+        EXPECT_NE(std::string(error.what()).find("femdaq_badTime.root"), std::string::npos) << error.what();
+    }
 }
 
 TEST(RawFeminosRootToSignal, InitialisedAgain) {

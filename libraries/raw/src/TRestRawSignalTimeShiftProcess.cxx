@@ -26,7 +26,9 @@
 /// ones left empty take the value of the first (or last) sample. A channel in no block is not changed; a
 /// channel in two blocks or an inverted range is an error. The event is never dropped.
 ///
-/// The offsets, shifts and entries used are stored in the configuration of the process (`channels`).
+/// The offsets, shifts and entries used are stored in the configuration of the process (`channels`). With
+/// nThreads > 1 the file is measured once, by the first thread, for all of them (a file written again is
+/// measured again).
 ///
 /// Example (the four AGET chips of a Micromegas: measured on a calibration processed with the observable
 /// BlockTimes, then applied with shiftsFile: "<that calibration>.root"):
@@ -56,6 +58,9 @@
 #include <ROOT/RDataFrame.hxx>
 #include <algorithm>
 #include <cmath>
+#include <filesystem>
+#include <map>
+#include <mutex>
 #include <stdexcept>
 #include <string>
 
@@ -111,6 +116,41 @@ static const bool TRestRawSignalTimeShiftProcess_FieldsRegistered = []() {
 }();
 
 namespace {
+/// The results of a measurement on a shiftsFile (MeasureShifts): offset, shift and entries of each block and
+/// the events. Not the blocks: their YAML nodes are those of the instance that measured (yaml-cpp nodes
+/// share their data), written by each instance when it stores the shifts in its configuration
+struct MeasuredShifts {
+    struct Block {
+        double offset;
+        int shift, entries;
+    };
+    std::vector<Block> blocks;
+    int events = 0;
+};
+
+/// The measurements of this program, by their input (MeasurementKey): with nThreads > 1 each thread has its
+/// own instance of the process and runs InitProcess, the first one measures and the others take its blocks
+std::mutex gMeasuredShiftsMutex;
+std::map<std::string, MeasuredShifts> gMeasuredShifts;
+
+/// The input of a measurement: the file (with its modification time and size, a file written again is
+/// measured again), the column, the cut and the channel ranges and groups of the blocks
+std::string MeasurementKey(const std::string& file, const std::string& column, const std::string& cut,
+                           const std::vector<TRestTimeShiftBlock>& blocks) {
+    std::error_code error;
+    const auto time = std::filesystem::last_write_time(file, error);
+    const long long ticks = error ? 0 : static_cast<long long>(time.time_since_epoch().count());
+    const auto size = std::filesystem::file_size(file, error);
+    std::string key = file + "|" + std::to_string(ticks) + "|" + std::to_string(error ? 0 : size) + "|" +
+                      column + "|" + cut;
+    for (const auto& block : blocks) {
+        key += "|" + std::to_string(block.fGroup) + ":";
+        for (const auto& [lo, hi] : block.fChannelRange)
+            key += std::to_string(lo) + "-" + std::to_string(hi) + ",";
+    }
+    return key;
+}
+
 const bool kRegistered = []() {
     MetadataClassRegistry::Instance().Register(
         "TRestRawSignalTimeShiftProcess", [](const std::string& instanceName, const YAML::Node& params) {
@@ -171,13 +211,35 @@ void TRestRawSignalTimeShiftProcess::InitProcess() {
     RegisterObservable("BlockTimes", fBlockTimes);
     if (fShiftsFile.empty()) return;
 
-    const int events = MeasureShifts();
+    // Measured once for the instances of the threads (the others wait for it and take its blocks)
+    const std::string key = MeasurementKey(fShiftsFile, GetShiftsColumn(), fShiftsCut, fBlocks);
+    int events = 0;
+    bool measured = false;
+    {
+        std::lock_guard<std::mutex> lock(gMeasuredShiftsMutex);
+        const auto found = gMeasuredShifts.find(key);
+        if (found != gMeasuredShifts.end()) {
+            for (size_t b = 0; b < fBlocks.size(); b++) {
+                fBlocks[b].fOffset = found->second.blocks[b].offset;
+                fBlocks[b].fShift = found->second.blocks[b].shift;
+                fBlocks[b].fEntries = found->second.blocks[b].entries;
+            }
+            events = found->second.events;
+        } else {
+            events = MeasureShifts();
+            auto& result = gMeasuredShifts[key];
+            for (const auto& block : fBlocks)
+                result.blocks.push_back({block.fOffset, block.fShift, block.fEntries});
+            result.events = events;
+            measured = true;
+        }
+    }
     const std::string context = "TRestRawSignalTimeShiftProcess '" + fName + "'";
     if (events == 0) {
         throw std::runtime_error(context + ": no events of " + fShiftsFile +
                                  " with signals in blocks of two groups");
     }
-    for (size_t b = 0; b < fBlocks.size(); b++) {
+    for (size_t b = 0; measured && b < fBlocks.size(); b++) {
         const auto& block = fBlocks[b];
         RESTInfo << context << ": block " << b << " offset " << block.fOffset << " samples, shift "
                  << block.fShift << " (" << block.fEntries << " events of " << fShiftsFile << ")" << RESTendl;
@@ -196,7 +258,7 @@ void TRestRawSignalTimeShiftProcess::InitProcess() {
 
 int TRestRawSignalTimeShiftProcess::MeasureShifts() {
     const std::string context = "TRestRawSignalTimeShiftProcess '" + fName + "'";
-    const std::string column = (fShiftsName.empty() ? fName : fShiftsName) + "_BlockTimes";
+    const std::string column = GetShiftsColumn();
     std::vector<ROOT::RVec<double>> times;
     try {
         ROOT::RDataFrame frame("AnalysisTree", fShiftsFile);
@@ -218,6 +280,10 @@ int TRestRawSignalTimeShiftProcess::MeasureShifts() {
         blockTimes.emplace_back(event.begin(), event.end());
     }
     return FitOffsets(blockTimes, fBlocks);
+}
+
+std::string TRestRawSignalTimeShiftProcess::GetShiftsColumn() const {
+    return (fShiftsName.empty() ? fName : fShiftsName) + "_BlockTimes";
 }
 
 int TRestRawSignalTimeShiftProcess::FitOffsets(const std::vector<std::vector<double>>& blockTimes,

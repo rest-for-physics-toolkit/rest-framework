@@ -185,7 +185,12 @@ void TRestGeant4EventViewer::AddEvent(TRestEvent* event) {
         return;
     }
 
-    fG4Event = static_cast<TRestGeant4Event*>(event);
+    fG4Event = dynamic_cast<TRestGeant4Event*>(event);
+    if (!fG4Event) {
+        RESTError << "TRestGeant4EventViewer::AddEvent, the event is a " << event->GetClassName()
+                  << ", not a TRestGeant4Event" << RESTendl;
+        return;
+    }
     fEvent = fG4Event;
     fG4Metadata = fG4Event->GetGeant4Metadata();
     if (fG4Metadata == nullptr) {

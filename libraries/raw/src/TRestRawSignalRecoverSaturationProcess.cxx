@@ -116,11 +116,9 @@ bool TRestRawSignalRecoverSaturationProcess::ProcessEvent(const TRestEvent& inpu
     fObs.clear();
 
     const auto thrParams = fPulse.GetThresholds();
-    const bool debug = GetVerboseLevel() >= TRestLogManager::REST_Verbose_Level::REST_Debug;
     auto skip = [&](const TRestRawSignal& sig, const std::string& reason) {
-        if (debug)
-            std::cout << "recSat: event " << sigEvent->GetID() << " signal " << sig.GetSignalID()
-                      << " not recovered: " << reason << std::endl;
+        RESTDebug << "recSat: event " << sigEvent->GetID() << " signal " << sig.GetSignalID()
+                  << " not recovered: " << reason << RESTendl;
     };
 
     for (int s = 0; s < sigEvent->GetNumberOfSignals(); s++) {

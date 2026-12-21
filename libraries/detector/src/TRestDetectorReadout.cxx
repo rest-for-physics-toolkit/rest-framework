@@ -646,7 +646,7 @@ bool TRestDetectorReadout::LoadDecoding(const std::string& decFilename) {
         return false;
     }
 
-    std::cout << "Loading decoding file " << decFilename << std::endl;
+    RESTInfo << "Loading decoding file " << decFilename << RESTendl;
 
     std::stringstream buffer;
     buffer << file.rdbuf();
@@ -837,6 +837,7 @@ bool TRestDetectorReadout::AddDecoding(TFile* file, const std::string& geometryN
         }
     }
     if (!WriteDecodingText(file, geometryName, decodingName, DecodingToString(decodingMap))) return false;
+    // std::cout: a static member function has no verbose (see the std::cerr above)
     std::cout << "[+] Decoding '" << decodingName << "' (" << decodingMap.size() << " channels) added to "
               << geometryName << " in " << file->GetName() << std::endl;
     return true;

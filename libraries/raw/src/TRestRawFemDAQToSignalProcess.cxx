@@ -3,17 +3,18 @@
 /// signal events. The files of restDAQ are REST files, read directly.
 ///
 /// The input is `inputFileName` of the process or, if empty, the one of the TRestRun (a .root file). From
-/// the branches `eventID`, `timestamp`, `signalsID` and `pulses` (512 samples per signal, one signal after
-/// the other) of each entry it builds one event. The run start and end times are taken from the
-/// `startTime` and `endTime` strings of the file (if present); with `useFeminosDaqRunInfo` the run tag and
-/// type are taken from the `run` section of the `RunConfigYAML` string of the file; with
-/// `setRunStartEndFromEvents` the start and end times are the ones of the first and last events (those of
-/// the file if no event is read). With
-/// `fixEventIDs` (default), the key (event ID, subevent ID) is unique in the file, as the combination of
-/// datasets needs: if the event counter of the DAQ restarts in the file (an ID smaller than the previous
-/// one, e.g. 0 to 4, then 1, 2, 3...), the entries before the last restart are discarded; an entry with the
-/// ID of the previous one (a FEM restarted its counter, still synchronized) is kept with the subevent ID 1
-/// (2... if repeated again). Both with a warning. No observables.
+/// the branches `eventID`, `timestamp`, `signalsID` and `pulses` (the samples of the signals one after the
+/// other, the same number for each: 512 in the FEMDAQ files; an entry whose samples are not a multiple of its
+/// signals is an error) of each entry it builds one event. The run start and end times are taken from the
+/// `startTime` and `endTime` strings of the file (if present; an error if they are not numbers); with
+/// `useFeminosDaqRunInfo` the run tag and type are taken from the `run` section of the `RunConfigYAML` string
+/// of the file; with `setRunStartEndFromEvents` the start and end times are the ones of the first and last
+/// events (those of the file if no event is read). With `fixEventIDs` (default), the key (event ID, subevent
+/// ID) is unique in the file, as the combination of datasets needs: if the event counter of the DAQ restarts
+/// in the file (an ID smaller than the previous one, e.g. 0 to 4, then 1, 2, 3...), the entries before the
+/// last restart are discarded; an entry with the ID of the previous one (a FEM restarted its counter, still
+/// synchronized) is kept with the subevent ID 1 (2... if repeated again). Both with a warning. No
+/// observables.
 ///
 /// Example:
 /// \code
@@ -32,7 +33,11 @@
 #include <TObjString.h>
 #include <TTree.h>
 
+#include <algorithm>
 #include <iostream>
+#include <optional>
+#include <stdexcept>
+#include <string>
 
 #include "TRestRawInputFile.h"
 #include "TRestRawSignalEvent.h"
@@ -104,16 +109,24 @@ void TRestRawFemDAQToSignalProcess::InitProcess() {
         throw std::runtime_error("TRestRawFemDAQToSignalProcess: Error opening 'SignalEvent' tree");
     }
 
-    TObjString* tsObj = (TObjString*)fInputFile->Get("startTime");
-    TObjString* etObj = (TObjString*)fInputFile->Get("endTime");
-    if (tsObj && fRunInfo) {
-        double startTimestamp = std::stod(tsObj->GetString().Data());
-        fRunInfo->SetStartTimeStamp(startTimestamp);
-    }
-    if (etObj && fRunInfo) {
-        double endTimestamp = std::stod(etObj->GetString().Data());
-        fRunInfo->SetEndTimeStamp(endTimestamp);
-    }
+    // The times of the file (strings with a number of seconds)
+    const auto readTime = [&](const char* name) -> std::optional<double> {
+        const auto* text = fInputFile->Get<TObjString>(name);
+        if (!text) return std::nullopt;
+        const std::string value = text->GetString().Data();
+        try {
+            size_t used = 0;
+            const double time = std::stod(value, &used);
+            if (value.find_first_not_of(" \t\r\n", used) == std::string::npos) return time;
+        } catch (const std::exception&) {
+        }
+        throw std::runtime_error(context + ": the " + name + " of " + inputFilename + " is not a number: '" +
+                                 value + "'");
+    };
+    const auto startTime = readTime("startTime");
+    const auto endTime = readTime("endTime");
+    if (startTime && fRunInfo) fRunInfo->SetStartTimeStamp(*startTime);
+    if (endTime && fRunInfo) fRunInfo->SetEndTimeStamp(*endTime);
 
     if (fUseFeminosDaqRunInfo) {
         TObjString* yamlConfigObj = (TObjString*)fInputFile->Get("RunConfigYAML");
@@ -121,7 +134,7 @@ void TRestRawFemDAQToSignalProcess::InitProcess() {
 
         if (yamlConfigObj && fRunInfo) {
             std::string yamlConfig = yamlConfigObj->GetString().Data();
-            std::cout << "Config YAML: " << yamlConfig << std::endl;
+            RESTInfo << context << ": configuration of the DAQ: " << yamlConfig << RESTendl;
             YAML::Node config = YAML::Load(yamlConfig);
             if (config["run"]) {
                 YAML::Node runNode = config["run"];
@@ -132,7 +145,7 @@ void TRestRawFemDAQToSignalProcess::InitProcess() {
 
         if (yamlfNameObj) {
             std::string fileName = yamlfNameObj->GetString().Data();
-            std::cout << "Config fileName: " << fileName << std::endl;
+            RESTInfo << context << ": configuration file of the DAQ: " << fileName << RESTendl;
         }
     }
 
@@ -152,9 +165,10 @@ void TRestRawFemDAQToSignalProcess::InitProcess() {
     //    counter and its clock, still synchronized with the other one, the event is good): kept, with the
     //    subevent ID 1 (2... if repeated again).
     const long long entries = fInputTree->GetEntries();
-    std::vector<int> ids(entries);
+    std::vector<int> ids;
     long long firstEntry = 0;
     if (fFixEventIDs) {
+        ids.resize(entries);
         TBranch* idBranch = fInputTree->GetBranch("eventID");
         for (long long n = 0; n < entries; n++) {
             idBranch->GetEntry(n);
@@ -208,18 +222,21 @@ bool TRestRawFemDAQToSignalProcess::ProcessEvent(const TRestEvent& input, TRestE
     if (fTimestamp < fStartTimestamp) fStartTimestamp = fTimestamp;
     if (fTimestamp > fEndTimestamp) fEndTimestamp = fTimestamp;
 
-    if (fSignalIds && fSignalValues) {
-        for (size_t i = 0; i < fSignalIds->size(); i++) {
-            const auto id = fSignalIds->at(i);
-            std::vector<short> samples;
-            samples.reserve(512);
-
-            for (int j = 0; j < 512; j++) {
-                if ((i * 512 + j) < fSignalValues->size()) {
-                    samples.push_back(short(fSignalValues->at(i * 512 + j)));
-                }
-            }
-            sigEvent->AddSignal(id, samples);
+    // The samples of the signals one after the other, the same number for each (512 in the FEMDAQ files)
+    if (fSignalIds && fSignalValues && !fSignalIds->empty()) {
+        const size_t nSignals = fSignalIds->size();
+        if (fSignalValues->empty() || fSignalValues->size() % nSignals != 0) {
+            throw std::runtime_error(
+                "TRestRawFemDAQToSignalProcess: the entry " + std::to_string(fEntries[fInputTreeEntry]) +
+                " (event " + std::to_string(fEventID) + ") has " + std::to_string(fSignalValues->size()) +
+                " samples for " + std::to_string(nSignals) + " signals");
+        }
+        const size_t nSamples = fSignalValues->size() / nSignals;
+        for (size_t i = 0; i < nSignals; i++) {
+            const auto first = fSignalValues->begin() + i * nSamples;
+            std::vector<short> samples(nSamples);
+            std::transform(first, first + nSamples, samples.begin(), [](auto value) { return short(value); });
+            sigEvent->AddSignal(fSignalIds->at(i), samples);
         }
     }
 

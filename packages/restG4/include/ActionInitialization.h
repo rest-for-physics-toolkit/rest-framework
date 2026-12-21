@@ -5,7 +5,6 @@
 #include <G4VUserActionInitialization.hh>
 
 class DetectorConstruction;
-class G4VSteppingVerbose;
 class SimulationManager;
 
 /// \file ActionInitialization.h
@@ -27,9 +26,6 @@ class ActionInitialization : public G4VUserActionInitialization {
     virtual void BuildForMaster() const;
     /// \brief Actions of a worker thread: creates its OutputManager and all the user actions
     virtual void Build() const;
-
-    /// \brief The SteppingVerbose of restG4, which records the first step of each track
-    virtual G4VSteppingVerbose* InitializeSteppingVerbose() const;
 
    private:
     SimulationManager* fSimulationManager;

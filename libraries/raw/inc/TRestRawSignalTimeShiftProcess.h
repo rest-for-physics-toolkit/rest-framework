@@ -1,6 +1,7 @@
 #ifndef TRESTRAWSIGNALTIMESHIFTPROCESS_H
 #define TRESTRAWSIGNALTIMESHIFTPROCESS_H
 
+#include <string>
 #include <utility>
 #include <vector>
 
@@ -90,7 +91,8 @@ class TRestRawSignalTimeShiftProcess : public TRestEventProcess {
 
     /// \brief Reads and checks the configuration (blocks, ranges, thresholds).
     void LoadConfig() override;
-    /// \brief Registers BlockTimes; with shiftsFile measures the shifts on it (MeasureShifts).
+    /// \brief Registers BlockTimes; with shiftsFile measures the shifts on it (MeasureShifts), once for the
+    /// instances with the same input (the threads of a run).
     void InitProcess() override;
     /// \brief Copies the input event, measures the time of each block (BlockTimes) and shifts the samples
     /// of the signals of each block.
@@ -115,6 +117,10 @@ class TRestRawSignalTimeShiftProcess : public TRestEventProcess {
     /// offset, shift and entries of each block.
     /// \return Number of events with signals in blocks of two groups
     int MeasureShifts();
+
+    /// \brief The column of the analysis tree of fShiftsFile with the block times: `<instance>_BlockTimes`,
+    /// the instance shiftsName (this one if empty).
+    std::string GetShiftsColumn() const;
 
     /// \brief Fit of the offsets of the blocks (samples) from their times in each event (-1: no signals):
     /// least squares on the medians of the differences of each pair of blocks of different groups, weighted

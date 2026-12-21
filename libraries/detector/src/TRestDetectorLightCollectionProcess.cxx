@@ -48,9 +48,10 @@
 ///   photoelectron instead of several per channel in range, most of which get none).
 /// - `attenuation`, transparent scintillator read by a photosensor (e.g. a veto with a light guide and a PMT,
 ///   or a NaI crystal):
-///   all the light goes to the channel of the hit (TRestDetectorReadout::GetChannelFromPosition), the
-///   photons reaching its readout are Binomial(N, collectionEfficiency exp(-d / attenuationLength)) and they
-///   arrive at t + d / effectiveLightSpeed, with d the distance to the readout of the channel
+///   all the light goes to the channel of the hit (TRestDetectorReadout::GetChannelFromPosition), a photon
+///   reaches its readout with probability P = collectionEfficiency exp(-d / attenuationLength) (arrival and
+///   detection drawn together: Binomial(N, P quantumEfficiency) photoelectrons) and the photons arrive at
+///   t + d / effectiveLightSpeed, with d the distance to the readout of the channel
 ///   (TRestDetectorReadout::GetDistanceToReadout, e.g. to the readoutVolume of a TRestGDMLReadout) and the
 ///   `light` response of the medium (attenuationLength 0: no attenuation; effectiveLightSpeed 0: no delay). A
 ///   channel without distance to its readout is an error. The output hits are at the position of the hit.
@@ -519,12 +520,6 @@ void TRestDetectorLightCollectionProcess::AddPhotoelectrons(const XYZVector& pos
     fNPhotoelectrons += photoelectrons;
 }
 
-int TRestDetectorLightCollectionProcess::Detect(int photons) {
-    if (photons <= 0) return 0;
-    if (fQuantumEfficiency >= 1) return photons;
-    return Binomial(fRandom, photons, fQuantumEfficiency);
-}
-
 double TRestDetectorLightCollectionProcess::GetCapturedProbability(const XYZVector& position) const {
     double captured = 0;
     for (const auto& channel : fReadout->GetChannelsInRange(position, fMaxDistance)) {
@@ -671,10 +666,12 @@ void TRestDetectorLightCollectionProcess::Attenuate(const XYZVector& position, i
                                  " has no distance to its readout (e.g. no readoutVolume)");
     }
     const double lightSpeed = fLight->GetEffectiveLightSpeed();
-    const double survival = GetCollectionProbability(channel, distance);
-    const int arriving = survival < 1 ? Binomial(fRandom, photons, survival) : photons;
-    AddPhotoelectrons(position, Detect(arriving), lightSpeed > 0 ? time + distance / lightSpeed : time,
-                      particleID, output);
+    // Arrival and detection in one draw: a photon gives a photoelectron with the product of their
+    // probabilities (the same distribution as a binomial of the arriving photons)
+    const double probability =
+        std::min(1.0, GetCollectionProbability(channel, distance)) * fQuantumEfficiency;
+    AddPhotoelectrons(position, Binomial(fRandom, photons, probability),
+                      lightSpeed > 0 ? time + distance / lightSpeed : time, particleID, output);
 }
 
 bool TRestDetectorLightCollectionProcess::ProcessEvent(const TRestEvent& input, TRestEvent& output) {

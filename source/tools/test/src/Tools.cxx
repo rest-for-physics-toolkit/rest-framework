@@ -17,6 +17,7 @@
 #include <TRestParticles.h>
 #include <TRestPlotTools.h>
 #include <TRestStatistics.h>
+#include <TRestSystemOfUnits.h>
 #include <TRestTools.h>
 #include <TRestVersion.h>
 #include <gtest/gtest.h>
@@ -73,6 +74,10 @@ TEST(Tools, Numbers) {
     EXPECT_FALSE(TRestTools::isANumber("1.5x"));
     EXPECT_FALSE(TRestTools::isANumber(""));
     EXPECT_FALSE(TRestTools::isANumber("abc"));
+    // Read by strtod, not decimal numbers
+    EXPECT_FALSE(TRestTools::isANumber("nan"));
+    EXPECT_FALSE(TRestTools::isANumber("-inf"));
+    EXPECT_FALSE(TRestTools::isANumber("0x1p3"));
 
     EXPECT_EQ(TRestTools::StringToInteger("12.7"), 12);
     EXPECT_EQ(TRestTools::StringToInteger("0x1F"), 31);
@@ -289,8 +294,14 @@ TEST(Tools, RootFiles) {
         file.Close();
     }
     EXPECT_TRUE(TRestTools::isRootFile(root));
-    // No AnalysisTree nor RESTMetadataStore
+    // No AnalysisTree nor RESTMetadataStore: the reason is logged, unless quiet (restRoot checks every
+    // argument)
+    ::testing::internal::CaptureStdout();
     EXPECT_FALSE(TRestTools::isValidTRestRun(root));
+    EXPECT_NE(::testing::internal::GetCapturedStdout().find("AnalysisTree not found"), std::string::npos);
+    ::testing::internal::CaptureStdout();
+    EXPECT_FALSE(TRestTools::isValidTRestRun(root, true));
+    EXPECT_EQ(::testing::internal::GetCapturedStdout(), "");
     EXPECT_FALSE(TRestTools::isDataSet(root));
     EXPECT_FALSE(TRestTools::isValidTRestRun(text));
 }
@@ -469,6 +480,12 @@ TEST(Tools, PlotTools) {
     ASSERT_TRUE(evaluator.Evaluate("2 * mean(energy)").has_value());
     EXPECT_DOUBLE_EQ(*evaluator.Evaluate("2 * mean(energy)"), 11.8);
     EXPECT_FALSE(evaluator.Evaluate("mean(other)").has_value());
+    // A single number (without TFormula, PERF-2): a reference, a statistic, a literal, a number with units
+    EXPECT_DOUBLE_EQ(*evaluator.Evaluate("entries"), 1234);
+    EXPECT_DOUBLE_EQ(*evaluator.Evaluate(" mean(energy) "), 5.9);
+    EXPECT_DOUBLE_EQ(*evaluator.Evaluate("-2.5e3"), -2500);
+    evaluator.texts["field"] = "2 kV/cm";
+    EXPECT_DOUBLE_EQ(*evaluator.Evaluate("field"), *REST_Units::ParseValueWithUnits("2 kV/cm"));
     // A statistic is a whole word: not the end of another function name (PLOT-4)
     EXPECT_TRUE(std::regex_search("2*max(energy)", kStatistic));
     EXPECT_FALSE(std::regex_search("fmax(energy)", kStatistic));

@@ -21,6 +21,7 @@
 #include <thread>
 #include <vector>
 
+#include "TRestLogManager.h"
 #include "TRestTools.h"
 
 std::string TRestDAQViewer::GetSettingsFileName() {
@@ -154,8 +155,8 @@ void TRestDAQViewer::LoadSettings(std::string& dataPath, std::string& configPath
             }
         } catch (const std::exception&) {
         }
-        std::cout << "TRestDAQViewer: warning: the " << setting << " '" << line << "' of the settings file "
-                  << GetSettingsFileName() << " is not an integer, ignored" << std::endl;
+        RESTWarning << "TRestDAQViewer: the " << setting << " '" << line << "' of the settings file "
+                    << GetSettingsFileName() << " is not an integer, ignored" << RESTendl;
         return false;
     };
 
@@ -175,7 +176,7 @@ void TRestDAQViewer::LoadConfigFile(const char* path) {
     try {
         fMonitor.LoadConfig(path);
     } catch (const std::exception& e) {
-        std::cout << "TRestDAQViewer: error reading " << path << ": " << e.what() << std::endl;
+        RESTError << "TRestDAQViewer: error reading " << path << ": " << e.what() << RESTendl;
         return;
     }
 
@@ -183,11 +184,10 @@ void TRestDAQViewer::LoadConfigFile(const char* path) {
     fConfigPathEntry->SetText(gSystem->BaseName(path));
     fConfigPathEntry->SetToolTipText(path);
     const auto& p = fMonitor.GetPulseParameters();
-    std::cout << "TRestDAQViewer: pulse parameters: baselineRange [" << p.fBaselineRange.first << ", "
-              << p.fBaselineRange.second << "], integralRange [" << p.fIntegralRange.first << ", "
-              << p.fIntegralRange.second << "], pointsThreshold " << p.fPointsThreshold
-              << ", signalThreshold " << p.fSignalThreshold << ", pointsOverThreshold "
-              << p.fPointsOverThreshold << std::endl;
+    RESTInfo << "TRestDAQViewer: pulse parameters: baselineRange [" << p.fBaselineRange.first << ", "
+             << p.fBaselineRange.second << "], integralRange [" << p.fIntegralRange.first << ", "
+             << p.fIntegralRange.second << "], pointsThreshold " << p.fPointsThreshold << ", signalThreshold "
+             << p.fSignalThreshold << ", pointsOverThreshold " << p.fPointsOverThreshold << RESTendl;
 
     UpdateCanvasLayout();
 }
@@ -197,7 +197,7 @@ void TRestDAQViewer::LoadDataFile(const char* path, bool newRun) {
     fBaseFileName = path;
     TRestDAQMonitor::ParseRunSubrun(fBaseFileName.Data(), fCurrentRun, fCurrentSubrun);
 
-    std::cout << "Opening file " << path << std::endl;
+    RESTLog << "TRestDAQViewer: opening " << path << RESTendl;
 
     fDataPathEntry->SetText(gSystem->BaseName(path));
     fDataPathEntry->SetToolTipText(path);
@@ -210,8 +210,8 @@ void TRestDAQViewer::LoadDataFile(const char* path, bool newRun) {
     if (fFile && !fFile->IsZombie()) fFile->GetObject("TRestRawSignalEvent", fTree);
     if (!fTree) {
         // The tree is in the file after the first AutoSave of the DAQ
-        std::cout << "No TRestRawSignalEvent tree in the file yet (opened again every 5 s in the live mode): "
-                  << fBaseFileName << std::endl;
+        RESTInfo << "TRestDAQViewer: no TRestRawSignalEvent tree in the file yet (opened again every 5 s in "
+                 << "the live mode): " << fBaseFileName << RESTendl;
         CloseDataFile();
         // Tried again by CheckForNewData in live mode
         fPendingNewRun = newRun;
@@ -416,7 +416,7 @@ void TRestDAQViewer::CheckNewFile(int offset) {
 
     // Load found files
     if (foundNextSubrun != "") {
-        std::cout << ">>> New Subrun found: " << std::endl;
+        RESTLog << "TRestDAQViewer: new subrun found" << RESTendl;
         fCurrentSubrun++;
         fBaseFileName = foundNextSubrun;
         fCumulativeEntries += fTree ? fTree->GetEntries() : 0;
@@ -425,7 +425,7 @@ void TRestDAQViewer::CheckNewFile(int offset) {
         fDataPathEntry->SetToolTipText(fBaseFileName);
 
     } else if (foundNextRun != "") {
-        std::cout << ">>> New Run detected: " << std::endl;
+        RESTLog << "TRestDAQViewer: new run found" << RESTendl;
         ManualReset();  // Reset histograms for new main Run
         fCurrentRun += offset;
         fCumulativeEntries = 0;

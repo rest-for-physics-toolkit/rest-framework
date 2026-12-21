@@ -279,7 +279,7 @@ void TRestMicromegasReadout::BuildGeometry() {
     readoutNode->SetUniqueID(kNoPhysicalID);
 
     fGeoManager->CloseGeometry();
-    std::cout << "[+] Geometry built: " << nodeCounter << " pixels in a single plane." << std::endl;
+    RESTInfo << GetName() << ": geometry built, " << nodeCounter << " pixels in a single plane" << RESTendl;
 
     if (fReadoutParams.fCheckOverlaps) {
         const int overlaps = CheckOverlaps();
@@ -293,7 +293,7 @@ void TRestMicromegasReadout::BuildGeometry() {
 int TRestMicromegasReadout::CheckOverlaps(double tolerance) const {
     TGeoVolume* plane = fGeoManager ? fGeoManager->GetVolume("readout_geom_rect") : nullptr;
     if (!plane) return 0;
-    std::cout << "[*] Checking geometry overlaps (sampling)..." << std::endl;
+    RESTInfo << GetName() << ": checking the geometry overlaps (sampling)" << RESTendl;
     fGeoManager->ClearOverlaps();
     plane->CheckOverlaps(tolerance, "s1000");
     return PrintOverlaps(fGeoManager);

@@ -77,7 +77,7 @@ class TRestBrowser {
                                    ///@}
 
    private:
-    bool pureAnalysis;           //!
+    bool pureAnalysis = false;   //!
     std::string fInputFileName;  //!
 
     TRestEventViewer* fEventViewer = nullptr;  //!

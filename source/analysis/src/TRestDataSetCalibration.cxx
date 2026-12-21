@@ -214,10 +214,6 @@ void TRestDataSetCalibration::ComputeParameters(const TRestDataSet&, ROOT::RDF::
         const auto [start, end] = window;
         const auto fit =
             TRestPeakFit::FitPeak(*fSpectrum, start, end, "g" + std::to_string(i), model, background);
-        if (!fit.valid) {
-            RESTWarning << "TRestDataSetCalibration '" << fName << "': the fit of the peak " << energy
-                        << " keV in (" << start << ", " << end << ") did not converge" << RESTendl;
-        }
         peak.fPosition = fit.mean;
         peak.fFWHM = fit.GetRelativeFWHM();
         peak.fFitRange = window;
@@ -237,6 +233,13 @@ void TRestDataSetCalibration::ComputeParameters(const TRestDataSet&, ROOT::RDF::
                         << " keV fitted at " << fit.mean << ", at the edge of its window (" << start << ", "
                         << end << "), not used for the linear fit" << RESTendl;
             continue;
+        }
+        if (!fit.valid) {
+            // Used: RooFit gives a status other than 0 for good fits (HESSE warnings)
+            RESTWarning << "TRestDataSetCalibration '" << fName << "': the fit of the peak " << energy
+                        << " keV in (" << start << ", " << end << ") is not good (status " << fit.status
+                        << ", covariance quality " << fit.covQual << ", sigma " << fit.sigma << ")"
+                        << RESTendl;
         }
         fLinearFit->SetPoint(fLinearFit->GetN(), fit.mean, energy);
         RESTDebug << "  peak " << energy << " keV fitted in (" << start << ", " << end << "): " << fit.mean

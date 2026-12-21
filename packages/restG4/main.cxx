@@ -21,7 +21,6 @@
 /// * **--runNumber** N: run number.
 /// * **--set** name=value: a parameter of the `parameters` section, for this execution (repeatable).
 /// * **--update-gdml**: writes the parameters in the constants and entities of the GDML files and exits.
-/// * **-i, --interactive**: not implemented (exits with an error).
 ///
 /// The exit code is 1 on an error (an exception: the message is printed, the destructors run).
 

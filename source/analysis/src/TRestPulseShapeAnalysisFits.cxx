@@ -11,7 +11,9 @@
 #include <functional>
 #include <limits>
 #include <memory>
+#include <sstream>
 
+#include "TRestLogManager.h"
 #include "TRestPulseShapeAnalysis.h"
 
 namespace {
@@ -138,10 +140,11 @@ std::pair<double, double> FitAroundMaximum(TGraph& signal, const char* label, do
     std::vector<FitParameter> parameters = {
         {maxValue * amplitudeScale}, {maxTime, lower, upper}, {width, width / 20, width * 20}};
     if (!FitLeastSquares(signal, lower, upper, model, parameters)) {
-        std::cout << "WARNING: bad " << label << " fit with maximum at time = " << maxTime
-                  << ". Failed parameters:";
-        for (const auto& parameter : parameters) std::cout << " " << parameter.value;
-        std::cout << ". The maximum point is used" << std::endl;
+        // With the verbose level of the process running (TRestLogScope); repeated ones suppressed
+        std::ostringstream failed;
+        for (const auto& parameter : parameters) failed << " " << parameter.value;
+        RESTWarning << "TRestPulseShapeAnalysis: bad " << label << " fit with maximum at time = " << maxTime
+                    << ". Failed parameters:" << failed.str() << ". The maximum point is used" << RESTendl;
         return {maxTime, maxValue};
     }
     const double p[3] = {parameters[0].value, parameters[1].value, parameters[2].value};
@@ -194,8 +197,14 @@ std::unique_ptr<TF1> TRestPulseShapeAnalysis::FitAget(TGraph& signal, bool withS
     if (n < 4) return nullptr;
 
     const double peakU = withSine ? kAgetPeakU : 1.0;
-    const double baseline0 = fixedBaseline.value_or(0.0);
     const int maxBin = TMath::LocMax(n, signal.GetY());
+    // A free baseline starts at the lowest point before the maximum and is limited by the values of the
+    // signal: [min - (max - min), max]
+    const double minY = TMath::MinElement(n, signal.GetY()), maxY = signal.GetPointY(maxBin);
+    double baselineStart = signal.GetPointY(0);
+    for (int i = 1; i < maxBin; i++) baselineStart = std::min(baselineStart, signal.GetPointY(i));
+    const double baseline0 = fixedBaseline.value_or(baselineStart);
+    const double baselineSpan = std::max(maxY - minY, 1.0);
     const double maxTime = signal.GetPointX(maxBin);
     const double maxAbove = std::max(1.0, signal.GetPointY(maxBin) - baseline0);
     const double xMin = signal.GetPointX(0), xMax = signal.GetPointX(n - 1);
@@ -215,7 +224,7 @@ std::unique_ptr<TF1> TRestPulseShapeAnalysis::FitAget(TGraph& signal, bool withS
         if (u <= 0) return p[0];
         return p[0] + p[1] * AgetShape(u, withSine) / AgetShape(peakU, withSine);
     };
-    std::vector<FitParameter> parameters = {{0, -100, 350.0},
+    std::vector<FitParameter> parameters = {{baseline0, minY - baselineSpan, maxY},
                                             {maxAbove, 0, maxAbove * 100},
                                             {maxTime, xMin, xMax + (xMax - xMin)},
                                             {width, width * 1e-3, width * 1e3}};
@@ -265,8 +274,8 @@ std::pair<double, double> TRestPulseShapeAnalysis::GetMaxAget(TGraph& signal) {
 
     const auto fit = FitAget(window, true, 0.0);
     if (!fit) {
-        std::cout << "WARNING: bad AGET fit with maximum at time = " << maxTime
-                  << ". The maximum point is used" << std::endl;
+        RESTWarning << "TRestPulseShapeAnalysis: bad AGET fit with maximum at time = " << maxTime
+                    << ". The maximum point is used" << RESTendl;
         return {maxTime, maxValue};
     }
     return {fit->GetParameter(2), fit->GetParameter(1)};

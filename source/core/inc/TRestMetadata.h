@@ -272,7 +272,9 @@ class MetadataClassRegistry {
 /// \class TRestMetadataFieldRegistry
 /// \brief Fields of the metadata classes: the YAML key of each member, how it is read from the configuration
 /// and written back. Only registered fields are read, and CheckFields throws for the keys of a
-/// configuration that are not registered.
+/// configuration that are not registered. Reading a field with units (TRestWithUnits) replaces its value in
+/// the node read by the plain number in REST units (e.g. "2 mm" becomes 2), so the YAML stored with the
+/// metadata holds plain numbers (see YAML::convert<REST_Units::WithUnits>).
 class TRestMetadataFieldRegistry {
    public:
     /// Registered field: its YAML key and how it is read, written and to which instances it applies.

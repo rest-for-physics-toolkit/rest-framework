@@ -361,8 +361,8 @@ void TRestFibreReadout::BuildGeometry() {
         }
     }
     fGeoManager->CloseGeometry();
-    std::cout << "[+] Geometry built: " << nodeCounter << " fibres in " << fGrids.size() << " families."
-              << std::endl;
+    RESTInfo << GetName() << ": geometry built, " << nodeCounter << " fibres in " << fGrids.size()
+             << " families" << RESTendl;
 }
 
 int TRestFibreReadout::GetChannelFromPosition(double x, double y, double z) const {

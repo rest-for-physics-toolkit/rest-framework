@@ -18,7 +18,8 @@ class TrackingAction : public G4UserTrackingAction {
     TrackingAction(SimulationManager*);
     ~TrackingAction();
 
-    /// \brief Inserts the new track in the event (OutputManager::RecordTrack)
+    /// \brief Inserts the initial step of the new track (OutputManager::RecordStep, the step initialised by
+    /// the stepping manager) and the track (OutputManager::RecordTrack) in the event
     virtual void PreUserTrackingAction(const G4Track*);
     /// \brief Updates the track at its end (OutputManager::UpdateTrack)
     virtual void PostUserTrackingAction(const G4Track*);

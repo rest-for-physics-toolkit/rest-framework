@@ -42,8 +42,9 @@ bool fileExists(const std::string& filename);
 /// \brief Whether the file exists and starts with the ROOT magic bytes ("root")
 bool isRootFile(const std::string& filename);
 /// \brief Whether the file is a REST run file: a ROOT file with an AnalysisTree and a RESTMetadataStore
-/// holding the YAML of a TRestRun (the reason is logged, RESTWarning/RESTError, when it is not)
-bool isValidTRestRun(const std::string& filename);
+/// holding the YAML of a TRestRun (the reason is logged, RESTWarning/RESTError, when it is not, unless quiet:
+/// to check files that may be other ROOT files)
+bool isValidTRestRun(const std::string& filename, bool quiet = false);
 /// \brief Whether the file is a dataset (TRestDataSet: AnalysisTree and RESTDataSetInfo)
 bool isDataSet(const std::string& filename);
 /// \brief Copies the objects of a ROOT folder, and its subfolders, into another one (objects replaced). A
@@ -122,7 +123,8 @@ uint64_t ParseSizeToBytes(const std::string& size);
 std::vector<std::string> Split(const std::string& s, char delim);
 /// \brief Number of non-overlapping occurrences of `substring` in `in` (0 if either is empty)
 int CountString(const std::string& in, const std::string& substring);
-/// \brief Whether the whole string (trimmed) is a floating point number (std::strtod), e.g. "1.5e3"
+/// \brief Whether the whole string (trimmed) is a decimal floating point number, e.g. "1.5e3" (not "nan",
+/// "inf" or hexadecimal numbers, which std::strtod reads)
 bool isANumber(const std::string& str);
 /// \brief Integer value of a string: hexadecimal if it starts with "0x", otherwise a number truncated
 /// toward zero (e.g. "12.7" gives 12); 0 for an empty string or (with an error message) one that is not a
