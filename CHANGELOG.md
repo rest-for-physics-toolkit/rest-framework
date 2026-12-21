@@ -203,6 +203,13 @@ requests.
   - TRestDataSetCombine: a combined column named `<name>_entry` or `<name>_matched` is a clear error.
   - restG4: a GDML volume generator whose daughters fill the volume is an error after 10^7 points
     (an endless loop before).
+- Structure of the code review (no change of results):
+  - Tools and executables: the units map is constant (read by several threads); `TRestTools::isANumber`
+    accepts only decimal numbers (not "nan", "inf" or hexadecimal ones, which `std::stoi` then rejected);
+    the progress bar counts with 64-bit integers and its estimated time has a fraction of a second per
+    event (0 for fast loops); restManager corrects an invalid `--e` (ignored) or `--j` / `nThreads` (1
+    thread) with a warning; restRoot passes a plain ROOT file to ROOT without the warnings of a REST file,
+    and opens a REST file whose path has quotes or backslashes.
 
 ## 3.3.0 (2026-12-19)
 

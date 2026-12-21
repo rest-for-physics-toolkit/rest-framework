@@ -20,9 +20,11 @@
 /// - `--o`, `--output`: output file. It sets the outputFileName of the TRestRun, of the
 ///   TRestDataSetProcessManager if any, otherwise of the TRestDataSet.
 /// - `--v`, `--verbose`: global verbose level (TRestLogManager::GetVerboseLevelFromString).
-/// - `--e`, `--events`: eventsToProcess of the TRestEventProcessManager.
+/// - `--e`, `--events`: eventsToProcess of the TRestEventProcessManager (an integer >= 0; otherwise ignored
+///   with a warning).
 /// - `--j`, `--threads`: nThreads of the TRestEventProcessManager (ROOT thread safety is enabled with more
-///   than one thread).
+///   than one thread; an integer >= 1, otherwise 1 thread with a warning, also for nThreads of the
+///   configuration).
 /// - `--set`: sets a parameter of the section `parameters` of the configuration for this execution
 ///   (repeatable; the file is not changed), e.g. `--set meshVoltage=300V`. A parameter not used by the
 ///   configuration (or the geometries it reads) is an error.
@@ -79,6 +81,35 @@ void SignalWaiterThread(sigset_t waitSet) {
     std::_Exit(128 + signum);  // if the default action does not end the program
 }
 
+namespace {
+
+/// \brief Writes the usage of the program to std::cerr
+void PrintUsage(const char* program) {
+    std::cerr << "Usage: " << program
+              << " --c|--config <config.yaml> [--i|--input <input.root>]"
+                 " [--o|--output <output.root>] [--v|--verbose <level>]"
+                 " [--e|--events <n>] [--j|--threads <n>] [--r|--reference <process>=<dataset>]"
+                 " [--set <name>=<value>] [--maxRepeated <n>] [--repeatedInterval <s>] | --version\n";
+}
+
+/// \brief The value of a count option (--e, --j) if it is an integer >= minimum; otherwise a warning and
+/// the corrected value: `fallback` (an empty string to leave the value of the configuration)
+std::string CountOption(const std::string& option, const std::string& value, long long minimum,
+                        const std::string& fallback, const std::string& meaning) {
+    size_t end = 0;
+    long long count = minimum - 1;
+    try {
+        count = std::stoll(value, &end);
+    } catch (const std::exception&) {
+    }
+    if (count >= minimum && end == value.size()) return std::to_string(count);
+    RESTWarning << "restManager: " << option << " needs an integer >= " << minimum << ", not '" << value
+                << "': " << meaning << RESTendl;
+    return fallback;
+}
+
+}  // namespace
+
 /// \brief Parses the command line options (see the file documentation), applies them to the TRestManager
 /// section of the configuration and runs it.
 /// \return 0 on success, 1 on a usage or configuration error or an exception.
@@ -123,9 +154,10 @@ int main(int argc, char** argv) {
         } else if ((arg == "--v" || arg == "--verbose") && i + 1 < argc) {
             verboseLevel = argv[++i];
         } else if ((arg == "--e" || arg == "--events") && i + 1 < argc) {
-            eventsToProcess = argv[++i];
+            eventsToProcess =
+                CountOption(arg, argv[++i], 0, "", "ignored (eventsToProcess of the configuration)");
         } else if ((arg == "--j" || arg == "--threads") && i + 1 < argc) {
-            threadNumber = argv[++i];
+            threadNumber = CountOption(arg, argv[++i], 1, "1", "1 thread");
         } else if ((arg == "--r" || arg == "--reference") && i + 1 < argc) {
             const std::string reference = argv[++i];
             const size_t equal = reference.find('=');
@@ -170,21 +202,13 @@ int main(int argc, char** argv) {
                 return 1;
             }
         } else {
-            std::cerr << "Usage: " << argv[0]
-                      << " --c|--config <config.yaml> [--i|--input <input.root>]"
-                         " [--o|--output <output.root>] [--v|--verbose <level>]"
-                         " [--e|--events <n>] [--j|--threads <n>] [--r|--reference <process>=<dataset>]"
-                         " [--set <name>=<value>] [--maxRepeated <n>] [--repeatedInterval <s>] | --version\n";
+            PrintUsage(argv[0]);
             return 1;
         }
     }
 
     if (configPath.empty()) {
-        std::cerr << "Usage: " << argv[0]
-                  << " --c|--config <config.yaml> [--i|--input <input.root>]"
-                     " [--o|--output <output.root>] [--v|--verbose <level>]"
-                     " [--e|--events <n>] [--j|--threads <n>] [--r|--reference <process>=<dataset>]"
-                     " [--set <name>=<value>] [--maxRepeated <n>] [--repeatedInterval <s>] | --version\n";
+        PrintUsage(argv[0]);
         return 1;
     }
 
@@ -251,12 +275,20 @@ int main(int argc, char** argv) {
         if (pipelineNode && !pipelineNode.IsNull()) {
             YAML::Node nThreadsNode = pipelineNode["nThreads"];
             if (nThreadsNode && nThreadsNode.IsDefined() && !nThreadsNode.IsNull()) {
+                // An integer >= 1, otherwise 1 thread with a warning (also in the configuration run)
+                int threads = 0;
                 try {
-                    effectiveThreads = nThreadsNode.as<unsigned int>();
+                    threads = nThreadsNode.as<int>();
                 } catch (const std::exception&) {
-                    RESTWarning << "restManager: invalid thread number" << RESTendl;
-                    effectiveThreads = 1;
                 }
+                if (threads < 1) {
+                    RESTWarning
+                        << "restManager: nThreads of the configuration is not a number of threads >= 1 ('"
+                        << nThreadsNode.as<std::string>("") << "'): 1 thread" << RESTendl;
+                    threads = 1;
+                    pipelineNode["nThreads"] = 1;
+                }
+                effectiveThreads = static_cast<unsigned int>(threads);
             }
         }
 

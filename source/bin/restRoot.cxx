@@ -149,7 +149,8 @@ int main(int argc, char* argv[]) {
         std::string arg = argv[i];
         std::string fullPath = TRestTools::GetFullPath(arg);
 
-        if (TRestTools::isDataSet(fullPath) || TRestTools::isValidTRestRun(fullPath)) {
+        // Quiet: a plain ROOT file (or a macro) is passed to TRint, not an error
+        if (TRestTools::isDataSet(fullPath) || TRestTools::isValidTRestRun(fullPath, true)) {
             restFiles.push_back(fullPath);
             continue;
         }
@@ -175,7 +176,13 @@ int main(int argc, char* argv[]) {
     TRint theApp("App", &cleanArgc, cleanArgvPtr);
 
     if (!fileToOpen.empty()) {
-        std::string command = "REST_OpenInputFile(\"" + fileToOpen + "\");";
+        // The path as a C++ string literal: its backslashes and double quotes escaped
+        std::string literal;
+        for (const char c : fileToOpen) {
+            if (c == '\\' || c == '"') literal += '\\';
+            literal += c;
+        }
+        const std::string command = "REST_OpenInputFile(\"" + literal + "\");";
         gROOT->ProcessLine(command.c_str());
     }
 

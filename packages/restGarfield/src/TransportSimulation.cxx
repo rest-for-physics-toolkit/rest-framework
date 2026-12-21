@@ -30,7 +30,7 @@ namespace {
 // Garfield units: V/cm, cm/ns, eV, Torr. REST units: V/mm, mm/us, keV, bar
 constexpr double kVcmPerVmm = 10.;
 constexpr double kTorrPerBar = 750.062;
-const double kEV = REST_Units::REST_Units_Map["eV"].second;
+const double kEV = REST_Units::REST_Units_Map.at("eV").second;
 
 /// Garfield medium of the definition at a condition: gases (Magboltz computes their table) and solids of
 /// a single component known by Garfield

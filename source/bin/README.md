@@ -22,8 +22,8 @@ restManager --version
 | `--i`, `--input` | Input: `inputFileName` of the TRestRun; with a TRestDataSet its `filePattern`; with a TRestDataSetProcessManager and no TRestDataSet its `inputFileName`; with no run nor dataset, the `inputFileName` of every TRestAnalysisPlot. |
 | `--o`, `--output` | Output: `outputFileName` of the TRestRun, and of the TRestDataSetProcessManager if any, otherwise of the TRestDataSet. |
 | `--v`, `--verbose` | Global verbose level. |
-| `--e`, `--events` | `eventsToProcess` of the TRestEventProcessManager. |
-| `--j`, `--threads` | `nThreads` of the TRestEventProcessManager. |
+| `--e`, `--events` | `eventsToProcess` of the TRestEventProcessManager (an integer >= 0; otherwise ignored with a warning). |
+| `--j`, `--threads` | `nThreads` of the TRestEventProcessManager (an integer >= 1; otherwise 1 thread with a warning, also for `nThreads` of the configuration). |
 | `--r`, `--reference` | `referenceFileName` of a process of the TRestDataSetProcessManager (repeatable), e.g. `--r calib=D_00120_00122_Calibration.root`. |
 | `--set` | Sets a parameter of the `parameters` section for this execution (repeatable; the file is not changed), e.g. `--set meshVoltage=300V`. A parameter not used is an error. |
 | `--maxRepeated` | Similar messages (warning and info) from the same code line within the time window after which the next ones are suppressed (default 10, 0: no suppression; never with verbose debug). |

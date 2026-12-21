@@ -73,6 +73,10 @@ TEST(Tools, Numbers) {
     EXPECT_FALSE(TRestTools::isANumber("1.5x"));
     EXPECT_FALSE(TRestTools::isANumber(""));
     EXPECT_FALSE(TRestTools::isANumber("abc"));
+    // Read by strtod, not decimal numbers
+    EXPECT_FALSE(TRestTools::isANumber("nan"));
+    EXPECT_FALSE(TRestTools::isANumber("-inf"));
+    EXPECT_FALSE(TRestTools::isANumber("0x1p3"));
 
     EXPECT_EQ(TRestTools::StringToInteger("12.7"), 12);
     EXPECT_EQ(TRestTools::StringToInteger("0x1F"), 31);
@@ -289,8 +293,14 @@ TEST(Tools, RootFiles) {
         file.Close();
     }
     EXPECT_TRUE(TRestTools::isRootFile(root));
-    // No AnalysisTree nor RESTMetadataStore
+    // No AnalysisTree nor RESTMetadataStore: the reason is logged, unless quiet (restRoot checks every
+    // argument)
+    ::testing::internal::CaptureStdout();
     EXPECT_FALSE(TRestTools::isValidTRestRun(root));
+    EXPECT_NE(::testing::internal::GetCapturedStdout().find("AnalysisTree not found"), std::string::npos);
+    ::testing::internal::CaptureStdout();
+    EXPECT_FALSE(TRestTools::isValidTRestRun(root, true));
+    EXPECT_EQ(::testing::internal::GetCapturedStdout(), "");
     EXPECT_FALSE(TRestTools::isDataSet(root));
     EXPECT_FALSE(TRestTools::isValidTRestRun(text));
 }

@@ -3,6 +3,7 @@
 
 #include <atomic>
 #include <chrono>
+#include <cmath>
 #include <fstream>
 #include <iostream>
 #include <map>
@@ -27,7 +28,7 @@ class TRestProgressBar {
     /// \param totalEvents Count at 100%; with 0 or less the bar is not drawn
     /// \param barWidth Number of characters of the bar
     /// \param countUnit What is counted, written before the ETA (e.g. "Events", "Files")
-    void Reset(int totalEvents, int barWidth = 30, const std::string& countUnit = "Events") {
+    void Reset(long long totalEvents, int barWidth = 30, const std::string& countUnit = "Events") {
         total = totalEvents;
         width = barWidth;
         unit = countUnit;
@@ -39,7 +40,7 @@ class TRestProgressBar {
 
     /// \brief Redraws the bar with the current count (clamped to the total); the ETA assumes a constant
     /// rate since Reset
-    void Update(int currentEvent) {
+    void Update(long long currentEvent) {
         if (!started || total <= 0) return;
         current = currentEvent;
         if (current > total) current = total;
@@ -50,12 +51,13 @@ class TRestProgressBar {
         std::string etaStr = "inf";
         if (current > 0) {
             auto currentTime = std::chrono::steady_clock::now();
-            auto elapsed = std::chrono::duration_cast<std::chrono::seconds>(currentTime - startTime).count();
-            double secondsPerEvent = (double)elapsed / current;
-            int remainingEvents = total - current;
-            int etaSeconds = remainingEvents * secondsPerEvent;
+            // Elapsed time in seconds with its fraction: fast loops have a few ms per event
+            const double elapsed = std::chrono::duration<double>(currentTime - startTime).count();
+            const double secondsPerEvent = elapsed / current;
+            const long long remainingEvents = total - current;
+            const long long etaSeconds = std::llround(remainingEvents * secondsPerEvent);
 
-            int etaMinutes = etaSeconds / 60;
+            const long long etaMinutes = etaSeconds / 60;
             etaStr = std::to_string(etaMinutes) + "." + std::to_string((etaSeconds % 60) * 10 / 60);
         }
 
@@ -84,8 +86,8 @@ class TRestProgressBar {
     }
 
    private:
-    int total;
-    int current;
+    long long total;
+    long long current;
     int width;
     bool started;
     std::string unit = "Events";
@@ -113,7 +115,7 @@ class TRestLogManager {
     };
 
     /// Verbose level of each name of the configuration (`verbose: info`)
-    static inline std::unordered_map<std::string, REST_Verbose_Level> verboseMap{
+    static inline const std::unordered_map<std::string, REST_Verbose_Level> verboseMap{
         {"silent", REST_Verbose_Level::REST_Silent},
         {"error", REST_Verbose_Level::REST_Error},
         {"warning", REST_Verbose_Level::REST_Warning},
@@ -121,7 +123,7 @@ class TRestLogManager {
         {"debug", REST_Verbose_Level::REST_Debug}};
 
     /// Name of each verbose level (inverse of verboseMap)
-    static inline std::map<REST_Verbose_Level, std::string> inverseVerboseMap = [] {
+    static inline const std::map<REST_Verbose_Level, std::string> inverseVerboseMap = [] {
         std::map<REST_Verbose_Level, std::string> inv;
         for (const auto& [str, lvl] : verboseMap) {
             inv[lvl] = str;

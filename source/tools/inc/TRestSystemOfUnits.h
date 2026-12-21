@@ -42,8 +42,9 @@ enum Physical_Unit {
     NOT_A_UNIT = -1
 };
 
-/// Units known: symbol -> (quantity, factor to the REST unit of the quantity), e.g. "cm" -> (Length, 10)
-inline std::map<std::string, std::pair<Physical_Unit, double>> REST_Units_Map = {
+/// Units known: symbol -> (quantity, factor to the REST unit of the quantity), e.g. "cm" -> (Length, 10).
+/// Constant: read by several threads (use find or at)
+inline const std::map<std::string, std::pair<Physical_Unit, double>> REST_Units_Map = {
     // ================== Energy (base = keV) ==================
     {"meV", {Energy, 1e-6}},
     {"eV", {Energy, 1e-3}},
@@ -216,31 +217,31 @@ inline std::string FormatAs(T value, Physical_Unit quantity) {
 
     if (quantity == Energy) {
         baseUnitSymbol = "eV";
-        factorToBase = 1.0 / REST_Units_Map["eV"].second;  // keV -> eV
+        factorToBase = 1.0 / REST_Units_Map.at("eV").second;  // keV -> eV
     } else if (quantity == Time) {
         baseUnitSymbol = "s";
-        factorToBase = 1.0 / REST_Units_Map["s"].second;  // us -> s
+        factorToBase = 1.0 / REST_Units_Map.at("s").second;  // us -> s
     } else if (quantity == Length) {
         baseUnitSymbol = "m";
-        factorToBase = 1.0 / REST_Units_Map["m"].second;  // mm -> m
+        factorToBase = 1.0 / REST_Units_Map.at("m").second;  // mm -> m
     } else if (quantity == Voltage) {
         baseUnitSymbol = "V";
-        factorToBase = 1.0 / REST_Units_Map["V"].second;  // V -> V (1.0)
+        factorToBase = 1.0 / REST_Units_Map.at("V").second;  // V -> V (1.0)
     } else if (quantity == Mass) {
         baseUnitSymbol = "g";
-        factorToBase = 1.0 / REST_Units_Map["g"].second;  // kg -> g
+        factorToBase = 1.0 / REST_Units_Map.at("g").second;  // kg -> g
     } else if (quantity == MagneticField) {
         baseUnitSymbol = "T";
-        factorToBase = 1.0 / REST_Units_Map["T"].second;  // T -> T (1.0)
+        factorToBase = 1.0 / REST_Units_Map.at("T").second;  // T -> T (1.0)
     } else if (quantity == Pressure) {
         baseUnitSymbol = "bar";
-        factorToBase = 1.0 / REST_Units_Map["bar"].second;  // bar -> bar (1.0)
+        factorToBase = 1.0 / REST_Units_Map.at("bar").second;  // bar -> bar (1.0)
     } else if (quantity == Angle) {
         baseUnitSymbol = "rad";
-        factorToBase = 1.0 / REST_Units_Map["rad"].second;  // rad -> rad (1.0)
+        factorToBase = 1.0 / REST_Units_Map.at("rad").second;  // rad -> rad (1.0)
     } else if (quantity == Frequency) {
         baseUnitSymbol = "Hz";
-        factorToBase = 1.0 / REST_Units_Map["Hz"].second;  // MHz -> Hz
+        factorToBase = 1.0 / REST_Units_Map.at("Hz").second;  // MHz -> Hz
     } else {
         return std::to_string(val);
     }
@@ -344,7 +345,12 @@ using TRestPairWithUnits = std::pair<TRestWithUnits<Q>, TRestWithUnits<Q>>;
 
 namespace YAML {
 /// \brief yaml-cpp conversion of a number with units: decode checks the quantity of the units, parses them
-/// and replaces the node by the plain number in REST units; encode writes the plain number
+/// and replaces the node by the plain number in REST units; encode writes the plain number.
+///
+/// The replacement is done on the node read, although it is given as const (yaml-cpp nodes share their
+/// data, so the node of the configuration of the metadata changes too): a field read with units is stored
+/// as a plain number in REST units in the YAML of the metadata (fNode, written to the REST files), also by
+/// the classes that do not call UpdateYAMLFromParams, so a stored configuration never needs its units again.
 template <REST_Units::Quantity Q>
 struct convert<REST_Units::WithUnits<Q>> {
     /// \brief Node with the value in REST units
@@ -367,7 +373,7 @@ struct convert<REST_Units::WithUnits<Q>> {
         const double val = *parsed;
         rhs.value = val;
 
-        // Mutate the local node to a plain number so it exports clean later
+        // The node read becomes the plain number in REST units (see the class description)
         const_cast<Node&>(node) = val;
         return true;
     }
