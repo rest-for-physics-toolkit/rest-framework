@@ -82,6 +82,7 @@ bool CombineSpectra(Spectrum& s, const Spectrum& other, int from, int to, const 
         return false;
     }
     const int n = (int)s.size();
+    if (n == 0) return true;
     // Up to the Nyquist bin (n / 2) included
     if (to <= 0 || to > n / 2 + 1) to = n / 2 + 1;
     for (int i = std::max(0, from); i < to; i++) SetHermitian(s, i, op(s[i], other[i]));
@@ -140,7 +141,8 @@ Spectrum ProduceDelta(int t0, int nfft) {
 }
 
 Spectrum GaussianSecondOrderResponse(int nfft, double f1, double f2, double Ao, double sigma) {
-    Spectrum s(std::max(nfft, 0));
+    if (nfft <= 0) return {};
+    Spectrum s(nfft);
     const double a = std::sqrt(Ao);
     for (int i = 0; i <= nfft / 2; i++) {
         const double w = 2. * i / 3;  // scale factor of the legacy code
@@ -153,7 +155,8 @@ Spectrum GaussianSecondOrderResponse(int nfft, double f1, double f2, double Ao, 
 }
 
 Spectrum SecondOrderAnalyticalResponse(int nfft, double f1, double f2, double to) {
-    Spectrum s(std::max(nfft, 0));
+    if (nfft <= 0) return {};
+    Spectrum s(nfft);
     for (int i = 0; i <= nfft / 2; i++) {
         const double w = 2.59 * i;  // scale factor of the legacy code
         std::complex<double> value =
@@ -211,8 +214,21 @@ bool MultiplyBy(Spectrum& s, const Spectrum& other, int from, int to) {
 }
 
 bool DivideBy(Spectrum& s, const Spectrum& other, int from, int to) {
-    return CombineSpectra(s, other, from, to, "DivideBy",
-                          [](const std::complex<double>& a, const std::complex<double>& b) { return a / b; });
+    // A null divisor (e.g. the DC of SecondOrderAnalyticalResponse) removes its frequency instead of a NaN
+    int nullDivisors = 0;
+    auto divide = [&nullDivisors](const std::complex<double>& a, const std::complex<double>& b) {
+        if (b == std::complex<double>(0, 0)) {
+            nullDivisors++;
+            return std::complex<double>(0, 0);
+        }
+        return a / b;
+    };
+    const bool done = CombineSpectra(s, other, from, to, "DivideBy", divide);
+    if (nullDivisors > 0) {
+        RESTWarning << "TRestFFTAnalysis::DivideBy: " << nullDivisors
+                    << " frequencies with a null divisor set to 0" << RESTendl;
+    }
+    return done;
 }
 
 bool ApplyResponse(Spectrum& s, const Spectrum& response, int cutOff) {

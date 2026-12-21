@@ -225,6 +225,21 @@ TEST(FFTAnalysis, ResponseGeneratorsAreHermitian) {
     const auto analytical = TRestFFTAnalysis::SecondOrderAnalyticalResponse(64, 2, 3, 0.5);
     ASSERT_EQ(analytical.size(), 64u);
     ExpectHermitian(analytical);
+
+    // No bins: empty
+    EXPECT_TRUE(TRestFFTAnalysis::GaussianSecondOrderResponse(0, 2, 3, 4, 0.01).empty());
+    EXPECT_TRUE(TRestFFTAnalysis::SecondOrderAnalyticalResponse(-4, 2, 3, 0.5).empty());
+
+    // Its DC is 0 (the real part of -i / f2): divided by it, that frequency is removed, no NaN
+    EXPECT_EQ(analytical[0], std::complex<double>(0, 0));
+    Spectrum divided(64, 1.);
+    ASSERT_TRUE(TRestFFTAnalysis::DivideBy(divided, analytical));
+    EXPECT_EQ(divided[0], std::complex<double>(0, 0));
+    for (const auto& value : divided) EXPECT_TRUE(std::isfinite(std::abs(value)));
+    ExpectHermitian(divided);
+
+    Spectrum empty;
+    EXPECT_TRUE(TRestFFTAnalysis::DivideBy(empty, Spectrum()));
 }
 
 TEST(FFTAnalysis, WriteTextFiles) {

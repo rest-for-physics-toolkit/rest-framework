@@ -327,7 +327,7 @@ std::vector<TRestHitsAnalysis::Node> TRestHitsAnalysis::KMeansClustering(
     const std::vector<XYZVector>& centroids, int maxIt, bool fixBoundaries) {
     const int nPoints = (int)points.size();
     const int nodes = (int)centroids.size();
-    if (nodes < 2 || nPoints == 0) return {};
+    if (nodes < 2 || nPoints == 0 || points.size() != energies.size()) return {};
 
     auto isFixed = [&](int n) { return fixBoundaries && (n == 0 || n == nodes - 1); };
 
@@ -522,7 +522,7 @@ double TRestHitsAnalysis::GetLineResidual(const std::vector<XYZVector>& points,
 double TRestHitsAnalysis::GetTrackEnds(const std::vector<XYZVector>& points,
                                        const std::vector<double>& energies, XYZVector& origin,
                                        XYZVector& end) {
-    if (points.empty()) return 0;
+    if (points.empty() || points.size() != energies.size()) return 0;
     const XYZVector& first = points.front();
     const XYZVector& last = points.back();
     const XYZVector segment = last - first;
@@ -716,7 +716,7 @@ double TRestHitsAnalysis::GetGaussSigma(const std::vector<double>& values,
 }
 
 double TRestHitsAnalysis::GetTwist(const std::vector<XYZVector>& points, size_t n, size_t m) {
-    if (m == 0) m = points.size();
+    if (m == 0 || m > points.size()) m = points.size();
     if (m < n + 2) return 0;
 
     double sum = 0;
@@ -733,7 +733,8 @@ double TRestHitsAnalysis::GetTwist(const std::vector<XYZVector>& points, size_t 
 
 double TRestHitsAnalysis::GetTwistWeighted(const std::vector<XYZVector>& points,
                                            const std::vector<double>& energies, size_t n, size_t m) {
-    if (m == 0) m = points.size();
+    if (points.size() != energies.size()) return 0;
+    if (m == 0 || m > points.size()) m = points.size();
     if (m < n + 2) return 0;
 
     double sum = 0;

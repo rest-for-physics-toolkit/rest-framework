@@ -47,6 +47,16 @@ requests.
   - TRestBrowser: Next and Previous at the ends keep the entry; the geometry shown is the one of the open
     file (it could be that of the previous file). TRestEventViewer: a canvas per viewer (a second viewer
     deleted the canvas of the first). `TRestMetadata::ReadMetadata`: the parser error in the message.
+- Small fixes of the analysis library:
+  - TRestFFTAnalysis: `DivideBy` sets a bin with a null divisor to 0 with a warning (the DC of
+    `SecondOrderAnalyticalResponse` is 0, `ApplyResponse` with it gave NaN everywhere); the responses with
+    `nfft <= 0` are empty (they wrote out of an empty spectrum).
+  - `TRestPulseShapeAnalysis::GetIntWindow` with the times of delayed decays (window index beyond an int);
+    `TRestPeakFit::FindPeakWindow` of a negative peak (the window was reversed).
+  - TRestHitsAnalysis: `KMeansClustering`, `GetTrackEnds` and `GetTwistWeighted` without an energy per point
+    return no result (they read out of the energies); `GetTwist` with `m` beyond the points stops at the last.
+  - TRestDataSetTMVA: a reader per slot of the data frame (it took the global thread pool); TRestDataSetTMVA
+    and TRestDataSetCalibration no longer leak the ROC curve and the linear fit read from a file.
 - The `cuts` of a process on an observable of a later process are an error (they were evaluated before that
   process ran, on the value of the previous event).
 - `TRestHitsAnalysis::MergePoints` (TRestTrackReductionProcess) leaves out the points with a non-finite

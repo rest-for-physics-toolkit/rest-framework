@@ -56,7 +56,7 @@ struct Node {
 /// its energy their sum and its sigma their energy weighted spread. With `fixBoundaries`, the first and last
 /// nodes stay where they are, with no points, energy nor sigma.
 /// \return The nodes in order, without the empty ones (except the fixed boundaries). Empty if there are
-/// less than two centroids or no points.
+/// less than two centroids, no points, or not an energy per point.
 std::vector<Node> KMeansClustering(const std::vector<XYZVector>& points, const std::vector<double>& energies,
                                    const std::vector<XYZVector>& centroids, int maxIt = 100,
                                    bool fixBoundaries = false);
@@ -101,7 +101,8 @@ double GetLineResidual(const std::vector<XYZVector>& points, const std::vector<d
 /// for a single point or coinciding extremes). Using the energy of each half instead of the most
 /// energetic point (legacy) keeps a single noisy point from reversing the track.
 /// \return The energy asymmetry of the halves, (E_end - E_origin) / (E_end + E_origin), from 0 (no
-/// preferred direction, origin = first point) to 1: how reliable the direction is. 0 without energy.
+/// preferred direction, origin = first point) to 1: how reliable the direction is. 0 without energy, or
+/// without an energy per point.
 double GetTrackEnds(const std::vector<XYZVector>& points, const std::vector<double>& energies,
                     XYZVector& origin, XYZVector& end);
 
@@ -129,13 +130,13 @@ double GetTrackEnds(const std::vector<XYZVector>& points, const std::vector<doub
 double GetGaussSigma(const std::vector<double>& values, const std::vector<double>& energies,
                      double resolution = 0);
 
-/// \brief Mean twist of the points [n, m) in order (m = 0: up to the last one), as legacy
+/// \brief Mean twist of the points [n, m) in order (m = 0 or beyond them: up to the last one), as legacy
 /// TRestHits::GetHitsTwist: (1 - cos(angle)) / 2 at each inner point, from the directions to the next
 /// point. 0 with less than 2 points, -1 with no inner points.
 double GetTwist(const std::vector<XYZVector>& points, size_t n = 0, size_t m = 0);
 
 /// \brief GetTwist weighted at each inner point with the energy differences with its neighbours, as
-/// legacy TRestHits::GetHitsTwistWeighted.
+/// legacy TRestHits::GetHitsTwistWeighted. 0 without an energy per point.
 double GetTwistWeighted(const std::vector<XYZVector>& points, const std::vector<double>& energies,
                         size_t n = 0, size_t m = 0);
 

@@ -33,10 +33,12 @@ std::vector<double> BackwardFFT(const Spectrum& spectrum);
 /// \brief Spectrum of a unit delta at bin t0 of a signal of nfft bins (all zeros if t0 is outside)
 Spectrum ProduceDelta(int t0, int nfft);
 /// \brief Spectrum of nfft bins of a second order response f1 / (f1 f2 - w^2 + i f1 w) times sqrt(Ao)
-/// exp(-sigma w^2) (gaussian damping), with w = 2 k / 3 at bin k (scale factor of the legacy code)
+/// exp(-sigma w^2) (gaussian damping), with w = 2 k / 3 at bin k (scale factor of the legacy code); empty
+/// if nfft <= 0
 Spectrum GaussianSecondOrderResponse(int nfft, double f1, double f2, double Ao, double sigma);
 /// \brief Spectrum of nfft bins of a second order response f1 / (f1 w + i (f1 f2 - w^2)) delayed by `to`
-/// (exp(-i w to)), with w = 2.59 k at bin k (scale factor of the legacy code)
+/// (exp(-i w to)), with w = 2.59 k at bin k (scale factor of the legacy code); empty if nfft <= 0. Its DC
+/// bin is 0 (the real part of -i / f2): DivideBy removes that frequency
 Spectrum SecondOrderAnalyticalResponse(int nfft, double f1, double f2, double to);
 
 // --- In-place filters (they keep Hermitian symmetry), up to the Nyquist bin N/2 included ---
@@ -60,8 +62,8 @@ void RenormalizeNode(Spectrum& spectrum, int n, double factor);
 /// \brief Multiplies the bins [from, to) by those of `other` (convolution in time); false (error message)
 /// if the spectra have different sizes
 bool MultiplyBy(Spectrum& spectrum, const Spectrum& other, int from = 0, int to = 0);
-/// \brief Divides the bins [from, to) by those of `other` (deconvolution in time); false (error message) if
-/// the spectra have different sizes
+/// \brief Divides the bins [from, to) by those of `other` (deconvolution in time); a bin with a null
+/// divisor is set to 0 (a warning). False (error message) if the spectra have different sizes
 bool DivideBy(Spectrum& spectrum, const Spectrum& other, int from = 0, int to = 0);
 /// \brief Deconvolves a response: the bins below cutOff are divided by `response`, those from cutOff to
 /// the Nyquist bin are rescaled so their amplitude is continuous with bin cutOff - 1. False (error message)

@@ -174,6 +174,15 @@ TEST(PeakFit, FindPeakWindow) {
     EXPECT_DOUBLE_EQ(limited->first, 60);
     EXPECT_DOUBLE_EQ(limited->second, 80);
 
+    // A negative peak: the window is still [below, above] it
+    TH1D negative("negativeWindow", "", 100, -100, 0);
+    for (int i = 0; i < 1000; i++) negative.Fill(-50.5);
+    const auto negativeWindow = TRestPeakFit::FindPeakWindow(negative, {-100, 0}, 0.1);
+    ASSERT_TRUE(negativeWindow.has_value());
+    EXPECT_NEAR(negativeWindow->first, -50.5 * 1.1, 0.5);
+    EXPECT_NEAR(negativeWindow->second, -50.5 * 0.9, 0.5);
+    EXPECT_LT(negativeWindow->first, negativeWindow->second);
+
     TH1D flat = MakeHistogram("flatWindow");
     for (int bin = 1; bin <= flat.GetNbinsX(); bin++) flat.SetBinContent(bin, 100);
     EXPECT_FALSE(TRestPeakFit::FindPeakWindow(flat, {0, 100}, 0.1).has_value());

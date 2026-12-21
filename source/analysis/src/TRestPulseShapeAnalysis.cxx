@@ -286,9 +286,10 @@ std::vector<std::pair<double, double>> TRestPulseShapeAnalysis::GetIntWindow(TGr
     }
     const int nPoints = signal.GetN();
 
-    std::map<int, std::pair<int, double>> windowMap;
+    // long long: the times of delayed decays (up to ~1e13 us) over a short window overflow an int
+    std::map<long long, std::pair<int, double>> windowMap;
     for (int j = 0; j < nPoints; j++) {
-        const int index = static_cast<int>(std::floor(signal.GetPointX(j) / intWindow));
+        const auto index = static_cast<long long>(std::floor(signal.GetPointX(j) / intWindow));
         auto it = windowMap.find(index);
         if (it != windowMap.end()) {
             it->second.first++;
@@ -301,7 +302,7 @@ std::vector<std::pair<double, double>> TRestPulseShapeAnalysis::GetIntWindow(TGr
     std::vector<std::pair<double, double>> result;
 
     for (const auto& [index, pair] : windowMap) {
-        double hitTime = index * intWindow + intWindow / 2.;
+        double hitTime = static_cast<double>(index) * intWindow + intWindow / 2.;
         double energy = pair.second / pair.first;
         result.push_back(std::make_pair(hitTime, energy));
     }

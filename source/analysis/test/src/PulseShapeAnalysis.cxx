@@ -314,6 +314,13 @@ TEST(PulseShapeAnalysis, IntegrationWindows) {
     EXPECT_EQ(windows[1], std::make_pair(1., 2.));
     EXPECT_EQ(windows[2], std::make_pair(3., 6.));
 
+    // Times of delayed decays (1e13 us) over a short window: the window index beyond an int
+    TGraph delayed = MakeGraph({{1e13 + 0.25, 2}, {1e13 + 0.75, 4}});
+    const auto delayedWindows = PSA::GetIntWindow(delayed, 1);
+    ASSERT_EQ(delayedWindows.size(), 1u);
+    EXPECT_DOUBLE_EQ(delayedWindows[0].first, 1e13 + 0.5);
+    EXPECT_DOUBLE_EQ(delayedWindows[0].second, 3);
+
     EXPECT_THROW(PSA::GetIntWindow(graph, 0), std::invalid_argument);
     EXPECT_THROW(PSA::GetIntWindow(graph, -1), std::invalid_argument);
 }
