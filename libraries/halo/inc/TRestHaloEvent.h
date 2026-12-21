@@ -72,6 +72,9 @@ class TRestHaloEvent : public TRestEvent {
     /// \brief Sets the uncertainties of the spectrum (empty: removes them). Throws std::invalid_argument if
     /// the size is not the number of bins.
     void SetUncertainties(const std::vector<double>& uncertainties);
+    /// \brief Sets the uncertainty of every bin to the sample standard deviation of the values of the
+    /// spectrum (0 with one bin; none without bins)
+    void SetStdDevUncertainties();
 
     /// \brief Keeps only `count` bins from the bin `first` (fewer if the spectrum ends before).
     void Crop(size_t first, size_t count);

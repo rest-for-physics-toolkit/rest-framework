@@ -97,6 +97,37 @@ requests.
     GaussSigma (0, as a track at 0), and in SigmaBalance.
   - TRestTrackPathMinimizationProcess, `Branches`: the median step leaves out the steps of 0 (coincident
     nodes made it 0 and every other step a jump), and a `cyclic` path counts its step back to the first hit.
+- Small fixes of the geant4 library, restG4, restG4Optics and restGarfield:
+  - TRestGeant4Track: a track not valid (without event, or its index out of the tracks of the event) throws
+    std::out_of_range in the accessors of one value, as a hit index out of the track; the hit accessors read
+    the hits of other tracks and the others dereferenced a null event. The counts, sums and lists stay 0 or
+    empty.
+  - TRestGeant4Event: every lookup of a track ID, also `GetTrackIDToTrackIndex() const`, rebuilds the index
+    if its size differs from the tracks (the const getter never did). `GetFirstDepositTime` documents that
+    an active volume with `chance` < 1 moves the time origin in the events that store its hits.
+  - restG4 `resetGlobalTime`: only the products of the decay step get the global time 0; every secondary of
+    the decaying ion not yet tracked did (e.g. its delta electrons in flight, then placed at the time of
+    the decay).
+  - restG4: a world that is not a box (a tube, a sphere) is accepted; the cosmic sphere and the CRY world
+    use the box around it (it crashed). `-g/--geometry`: a file found from the launch directory is used
+    from it (as `-o`), otherwise from the directory of the configuration, then `geometryPath` (it was only
+    searched from the directory of the configuration). DetectorConstruction members initialised.
+  - restG4Optics, `fibre`: a photon is detected only by a step starting inside the fibre volume and not on
+    an end face; a photon of the surrounding medium reflected on an end face could be counted. The fibre
+    responses of the projects can be computed again (`overwrite: true`).
+  - restGarfield gain tables: the transparency (fraction of the avalanches with electrons at the anode) is
+    a new graph of the table, and the mean gain and theta are those of these avalanches (the avalanches of
+    size 0 lowered both, theta could be negative), as the amplification responses.
+    TRestDetectorAvalancheProcess amplifies each electron with that transparency (`transparency` given:
+    used instead). The gain tables must be computed again (`overwrite: true`).
+- Small fixes of connectors and halo:
+  - REST_DAQViewer: the step is at least 1 (0 froze the live mode), and a setting of the settings file that
+    cannot be read is ignored with a warning (the viewer did not open).
+  - TRestHaloTrimProcess `uncertainties: stdDev`: the uncertainties from the standard deviation of the bins
+    kept; that of TRestHaloGraphToEventProcess includes the edges of the band, which inflated them and biased
+    the weights of TRestHaloCombine (GraphToHalo.yaml uses it in the trim).
+  - TRestHaloGraphToEventProcess: graph numbers out of the range of int or repeated (_007 and _7) give a
+    warning and the order of the names (they threw or gave the same event ID).
 - The `cuts` of a process on an observable of a later process are an error (they were evaluated before that
   process ran, on the value of the previous event).
 - `TRestHitsAnalysis::MergePoints` (TRestTrackReductionProcess) leaves out the points with a non-finite

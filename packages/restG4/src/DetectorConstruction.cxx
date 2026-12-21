@@ -19,6 +19,7 @@
 #include <G4TransportationManager.hh>
 #include <G4UniformMagField.hh>
 #include <G4UserLimits.hh>
+#include <algorithm>
 #include <cmath>
 #include <filesystem>
 #include <functional>
@@ -89,10 +90,13 @@ G4VPhysicalVolume* DetectorConstruction::Construct() {
         throw runtime_error("Geant4 could not read the world volume from: " + gdmlFile);
     }
 
-    // The cosmic generator sphere, if no radius is given, circumscribes the world
-    const auto worldSolid = dynamic_cast<G4Box*>(worldVolume->GetLogicalVolume()->GetSolid());
-    const G4ThreeVector worldHalfSize = {worldSolid->GetXHalfLength(), worldSolid->GetYHalfLength(),
-                                         worldSolid->GetZHalfLength()};
+    // The cosmic generator sphere, if no radius is given, circumscribes the world: the box around the world
+    // solid centred at the origin (the world itself for a box world, a box around a tube or a sphere)
+    G4ThreeVector worldMin, worldMax;
+    worldVolume->GetLogicalVolume()->GetSolid()->BoundingLimits(worldMin, worldMax);
+    const G4ThreeVector worldHalfSize = {std::max(-worldMin.x(), worldMax.x()),
+                                         std::max(-worldMin.y(), worldMax.y()),
+                                         std::max(-worldMin.z(), worldMax.z())};
     restG4Metadata->GetGeant4PrimaryGeneratorInfo().SetCosmicRadius(worldHalfSize.mag());
 
     // The cry generator: as the cosmic one, only the particles crossing the world, from where they enter it

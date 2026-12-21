@@ -2203,7 +2203,7 @@ TEST(DetectorTransportTable, SeveralMediaInAFile) {
 
 TEST(DetectorAvalancheProcess, PolyaGainFromTheTable) {
     // Gain table of a 128 um gap at 1 bar and 293.15 K: gain 100 -> 1000 and theta 0.5 -> 1.5 from 2000 to
-    // 4000 V/mm
+    // 4000 V/mm, transparency 1; the same with a 200 um gap and transparency 0.5
     const std::string fileName = std::string(TESTS_WORK_DIR) + "/detector_test_gain.root";
     {
         std::unique_ptr<TFile> file(TFile::Open(fileName.c_str(), "RECREATE"));
@@ -2213,7 +2213,14 @@ TEST(DetectorAvalancheProcess, PolyaGainFromTheTable) {
         table.fFields = {2000., 4000.};
         table.fGain = {100., 1000.};
         table.fTheta = {0.5, 1.5};
-        table.Write(file.get(), YAML::Load("{name: ArIsoGain, state: gas}"), YAML::Load("{}"), {});
+        table.fTransparency = {1., 1.};
+        const YAML::Node medium = YAML::Load("{name: ArIsoGain, state: gas}"), generator = YAML::Load("{}");
+        table.Write(file.get(), medium, generator, {});
+        table.fTableGap = 0.2;
+        table.fTransparency = {0.5, 0.5};
+        table.Write(file.get(), medium, generator, {});
+        table.fTransparency.clear();
+        EXPECT_THROW(table.Write(file.get(), medium, generator, {}), std::runtime_error);
     }
     const auto manager =
         std::make_unique<TRestManager>("manager", YAML::Load("class: TRestManager\n"
@@ -2237,6 +2244,7 @@ TEST(DetectorAvalancheProcess, PolyaGainFromTheTable) {
     EXPECT_EQ(avalanche->fTable, "1bar_293.15K_gap128um_E20000-40000Vcm");
     EXPECT_NEAR(avalanche->fGain, std::sqrt(100. * 1000.), 1e-6);
     EXPECT_NEAR(avalanche->fTheta, 1, 1e-9);
+    EXPECT_DOUBLE_EQ(avalanche->fTransparency, 1);
 
     // One electron per hit: Polya gains, mean G and relative variance 1 / (theta + 1)
     const double wValue = 0.0262, gain = avalanche->fGain;
@@ -2269,6 +2277,27 @@ TEST(DetectorAvalancheProcess, PolyaGainFromTheTable) {
     EXPECT_NEAR(first.GetX(0), 1, 1e-6);
     EXPECT_NEAR(first.GetTime(0), 0.5, 1e-9);
 
+    // Transparency 0.5 (600 V / 200 um = 3000 V/mm): half of the one electron hits are removed, the others
+    // with the gain of the table; a hit of 1000 electrons with half of its gain
+    auto halfTransparent = makeAvalanche("{amplificationVoltage: 600 V, gap: 200 um, seed: 5}");
+    halfTransparent->Initialize();
+    EXPECT_NEAR(halfTransparent->fTransparency, 0.5, 1e-9);
+    int amplified = 0;
+    double amplifiedSum = 0;
+    for (int i = 0; i < n; i++) {
+        TRestDetectorHitsEvent single, output;
+        single.SetID(i);
+        single.AddHit(1, 2, 3, wValue, 0.5);
+        if (!halfTransparent->ProcessEvent(single, output)) continue;
+        amplified++;
+        amplifiedSum += output.GetEnergy(0) / wValue / gain;
+    }
+    EXPECT_NEAR(amplified / static_cast<double>(n), 0.5, 0.02);
+    EXPECT_NEAR(amplifiedSum / amplified, 1, 0.03);
+    TRestDetectorHitsEvent half;
+    ASSERT_TRUE(halfTransparent->ProcessEvent(input, half));
+    EXPECT_NEAR(half.GetEnergy(0) / (1000 * wValue * gain), 0.5, 0.05);
+
     // Given gain or theta: used instead of the table (both: no table needed, e.g. a legacy detectorGain)
     auto givenGain = makeAvalanche("{amplificationVoltage: 384 V, gap: 128 um, gain: 2000}");
     givenGain->Initialize();
@@ -2279,10 +2308,17 @@ TEST(DetectorAvalancheProcess, PolyaGainFromTheTable) {
     EXPECT_DOUBLE_EQ(noTable->fGain, 2000);
     EXPECT_DOUBLE_EQ(noTable->fTheta, 0.5);
     EXPECT_DOUBLE_EQ(noTable->fTransparency, 1);
-    // A configuration written by a run (transparency 1, sharingSigma 0 with a table) is accepted
+    // A configuration written by a run (sharingSigma 0 with a table) is accepted; a given transparency is
+    // used instead of the one of the table
     makeAvalanche("{gain: 2000, theta: 0.5, transparency: 1, sharingSigma: 0}")->Initialize();
+    auto givenTransparency = makeAvalanche("{gain: 2000, theta: 0.5, transparency: 0.5}");
+    givenTransparency->Initialize();
+    EXPECT_DOUBLE_EQ(givenTransparency->fTransparency, 0.5);
+    auto tableTransparency = makeAvalanche("{amplificationVoltage: 384 V, gap: 128 um, transparency: 0.8}");
+    tableTransparency->Initialize();
+    EXPECT_DOUBLE_EQ(tableTransparency->fTransparency, 0.8);
     EXPECT_THROW(makeAvalanche("{gain: 0, theta: 0.5}")->Initialize(), std::runtime_error);
-    EXPECT_THROW(makeAvalanche("{gain: 2000, theta: 0.5, transparency: 0.5}")->Initialize(),
+    EXPECT_THROW(makeAvalanche("{gain: 2000, theta: 0.5, sharingSigma: 0.1}")->Initialize(),
                  std::runtime_error);  // only with responseFile
 
     // Errors: field out of the range of the table, no table with the gap, no voltage, no manager

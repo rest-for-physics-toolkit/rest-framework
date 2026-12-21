@@ -199,8 +199,13 @@ class TRestGeant4Event : public TRestEvent {
     /// The metadata with the names of the IDs (set or found in the run, see GetGeant4Metadata)
     mutable const TRestGeant4Metadata* fMetadata = nullptr;
 
-    /// \brief Rebuilds fTrackIDToTrackIndex from trackIDs.
+    /// \brief Rebuilds fTrackIDToTrackIndex from trackIDs. Code that changes the track IDs or their order
+    /// without changing their number must call it (the index is rebuilt by itself only when its size
+    /// differs from the tracks, see TrackIndex).
     void RebuildTrackIndex() const;
+    /// \brief fTrackIDToTrackIndex, rebuilt first if its size differs from the number of tracks: every
+    /// lookup of a track ID goes through it
+    std::map<int, int>& TrackIndex() const;
     /// \brief Rebuilds the index of the volumes with energy (used by GetEnergyInVolume).
     void RebuildVolumeIndex();
     /// \brief Rebuilds the index of the volume, particle and process entries (cross*).
@@ -319,10 +324,10 @@ class TRestGeant4Event : public TRestEvent {
     /// \brief View of the track with Geant4 track ID `id` (throws std::runtime_error if not found)
     TRestGeant4Track GetTrackByID(int id) const;
 
-    /// \brief Index in the track vectors of each track ID
-    std::map<int, int>& GetTrackIDToTrackIndex() { return fTrackIDToTrackIndex; }
-    /// \brief Index in the track vectors of each track ID
-    const std::map<int, int>& GetTrackIDToTrackIndex() const { return fTrackIDToTrackIndex; }
+    /// \brief Index in the track vectors of each track ID (TrackIndex)
+    std::map<int, int>& GetTrackIDToTrackIndex() { return TrackIndex(); }
+    /// \brief Index in the track vectors of each track ID (TrackIndex)
+    const std::map<int, int>& GetTrackIDToTrackIndex() const { return TrackIndex(); }
 
     /// \brief All the hits of the event (of all the tracks), a view of hitsStorage
     TRestHits GetEventHits() const {
@@ -334,7 +339,9 @@ class TRestGeant4Event : public TRestEvent {
     /// volume), 0 without deposits. It is the time origin of the processes that read the event
     /// (TRestGeant4ToDetectorHitsProcess, TRestGeant4AnalysisProcess): their times are relative to it, the
     /// same for every detector of the event, so that the times of a radioactive decay (~1e13 us after the
-    /// generation) become those of the detector.
+    /// generation) become those of the detector. Only the stored hits count: deposits outside the active
+    /// volumes, or in an active volume not stored in the event by its `chance` < 1, do not; with such a
+    /// volume the origin moves in the events that store its hits.
     double GetFirstDepositTime() const {
         const auto& hits = fEventData.hitsStorage;
         double first = std::numeric_limits<double>::infinity();

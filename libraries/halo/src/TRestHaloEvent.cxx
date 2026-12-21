@@ -121,6 +121,24 @@ void TRestHaloEvent::SetUncertainties(const std::vector<double>& uncertainties) 
     fUncertainties = uncertainties;
 }
 
+void TRestHaloEvent::SetStdDevUncertainties() {
+    const size_t n = fValues.size();
+    if (n == 0) {
+        fUncertainties.clear();
+        return;
+    }
+    double sigma = 0;
+    if (n > 1) {
+        double mean = 0;
+        for (const double value : fValues) mean += value;
+        mean /= n;
+        double sum2 = 0;
+        for (const double value : fValues) sum2 += (value - mean) * (value - mean);
+        sigma = std::sqrt(sum2 / (n - 1));
+    }
+    fUncertainties.assign(n, sigma);
+}
+
 void TRestHaloEvent::Crop(size_t first, size_t count) {
     const size_t n = fValues.size();
     if (first >= n) {

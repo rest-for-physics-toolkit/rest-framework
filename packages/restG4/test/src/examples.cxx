@@ -629,6 +629,56 @@ TEST(restG4Examples, CosmicGenerator) {
     EXPECT_LE(primaries.energyMax, 5e9);
 }
 
+// A tube world (the cosmic sphere circumscribes the box around it) given with -g from the launch directory,
+// not the directory of the configuration
+TEST(restG4Examples, CosmicGeneratorTubeWorld) {
+    const fs::path launch = Examples() / "12.Generators" / "launch";
+    fs::create_directories(launch);
+    std::ofstream(launch / "tube.gdml")
+        << "<?xml version=\"1.0\" encoding=\"utf-8\" standalone=\"no\" ?>\n"
+           "<!DOCTYPE gdml [\n"
+           "  <!ENTITY materials SYSTEM \"https://github.com/rest-for-physics-toolkit/rest-common-materials/"
+           "releases/download/v1.0/materials.xml\">\n"
+           "]>\n"
+           "<gdml xmlns:xsi=\"http://www.w3.org/2001/XMLSchema-instance\" "
+           "xsi:noNamespaceSchemaLocation=\"http://service-spi.web.cern.ch/service-spi/app/releases/GDML/"
+           "schema/gdml.xsd\">\n"
+           "  &materials;\n"
+           "  <solids>\n"
+           "    <tube name=\"WorldSolid\" startphi=\"0\" deltaphi=\"360\" rmin=\"0\" rmax=\"100\" z=\"200\" "
+           "aunit=\"deg\" lunit=\"mm\"/>\n"
+           "    <tube name=\"gasSolid\" startphi=\"0\" deltaphi=\"360\" rmin=\"0\" rmax=\"50\" z=\"30\" "
+           "aunit=\"deg\" lunit=\"mm\"/>\n"
+           "  </solids>\n"
+           "  <structure>\n"
+           "    <volume name=\"gasVolume\">\n"
+           "      <materialref ref=\"Argon2%Isobutane1bar\"/>\n"
+           "      <solidref ref=\"gasSolid\"/>\n"
+           "    </volume>\n"
+           "    <volume name=\"World\">\n"
+           "      <materialref ref=\"Vacuum\"/>\n"
+           "      <solidref ref=\"WorldSolid\"/>\n"
+           "      <physvol name=\"gas\">\n"
+           "        <volumeref ref=\"gasVolume\"/>\n"
+           "        <position name=\"gasPos\" unit=\"mm\" x=\"0\" y=\"0\" z=\"0\"/>\n"
+           "      </physvol>\n"
+           "    </volume>\n"
+           "  </structure>\n"
+           "  <setup name=\"Default\" version=\"1.0\">\n"
+           "    <world ref=\"World\"/>\n"
+           "  </setup>\n"
+           "</gdml>\n";
+    ASSERT_TRUE(::Run("12.Generators", "cd launch && " + std::string(RESTG4_EXECUTABLE) +
+                                           " ../CosmicGenerator.yaml -g tube.gdml -e 200 -o tube.root"));
+    Simulation simulation((launch / "tube.root").string());
+    EXPECT_GE(simulation.run.GetEntries(), 200);
+    ASSERT_NE(simulation.metadata, nullptr);
+    EXPECT_EQ(fs::path(simulation.metadata->GetGdmlFilename()).filename().string(), "tube.gdml");
+    // The box around the tube: half sizes 100 mm, as the box world of the example
+    const double radius = std::sqrt(simulation.metadata->GetCosmicGeneratorSurfaceCm2() / M_PI) * 10;
+    EXPECT_LT(Relative(radius, 173.20508), 1e-6);
+}
+
 TEST(restG4Examples, MaxFileSize) {
     // The cosmic generator (with an exposure) with maxFileSize: the subruns split.root, split_1.root...,
     // whose events, entries and exposure add up to those of the same simulation in a single file. Small

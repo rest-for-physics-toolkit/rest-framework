@@ -275,6 +275,41 @@ TEST(Geant4Event, ParentsAndSecondaries) {
     EXPECT_EQ(event.GetTracks().size(), 4u);
 }
 
+TEST(Geant4Event, InvalidTracksAndTrackIndex) {
+    TRestGeant4Event event = MakeEvent();
+
+    // A hit out of the track is not read from the next track
+    const auto argon = event.GetTrackByID(2);
+    EXPECT_NEAR(argon.GetHitPosition(0).X(), 51, 1e-6);
+    EXPECT_THROW(argon.GetHitPosition(1), std::out_of_range);
+    EXPECT_THROW(argon.GetHitEnergy(1), std::out_of_range);
+    auto writable = event.GetTrackByID(2);
+    EXPECT_THROW(writable.SetHitEnergy(1, 0), std::out_of_range);
+
+    // Without event or with an index out of the tracks: the values throw, the counts and lists are empty
+    for (const auto& track : {TRestGeant4Track(), TRestGeant4Track(&event, 10)}) {
+        EXPECT_THROW(track.GetTrackID(), std::out_of_range);
+        EXPECT_THROW(track.GetGlobalTime(), std::out_of_range);
+        EXPECT_THROW(track.GetHitPosition(0), std::out_of_range);
+        EXPECT_EQ(track.GetNumberOfHits(), 0u);
+        EXPECT_EQ(track.GetHits().GetNumberOfHits(), 0u);
+        EXPECT_DOUBLE_EQ(track.GetEnergyInVolume(kGas), 0);
+        EXPECT_TRUE(track.GetSecondaryTrackIDs().empty());
+        EXPECT_TRUE(track.GetSecondaryTracks().empty());
+        EXPECT_FALSE(track.GetParentTrack().has_value());
+    }
+    EXPECT_FALSE(TRestGeant4Track().GetHadronicOk());
+
+    // The const index of the track IDs follows a track added after it was built
+    const TRestGeant4Event& constEvent = event;
+    EXPECT_EQ(constEvent.GetTrackIDToTrackIndex().size(), 4u);
+    AddTrack(event, 5, 4, kElectron, {{{-44, 0, 0}, 1, kScint, kIonisation}});
+    event.RebuildSecondaries();
+    ASSERT_EQ(constEvent.GetTrackIDToTrackIndex().count(5), 1u);
+    EXPECT_EQ(constEvent.GetTrackIDToTrackIndex().at(5), 4);
+    EXPECT_EQ(constEvent.GetTrackByID(5).GetParentTrack()->GetTrackID(), 4);
+}
+
 TEST(Geant4Event, CopyAndRemoveTrackHits) {
     TRestGeant4Event event = MakeEvent();
 

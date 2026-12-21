@@ -495,6 +495,14 @@ double TRestDetectorGainTable::GetTheta(double field) const {
     return TRestStatistics::InterpolateLinear(fFields, fTheta, field);
 }
 
+double TRestDetectorGainTable::GetTransparency(double field) const {
+    if (!InRange(field)) {
+        throw std::runtime_error("TRestDetectorGainTable: amplification field " + Format(field * kVcmPerVmm) +
+                                 " V/cm out of the range of table " + GetKey());
+    }
+    return TRestStatistics::InterpolateLinear(fFields, fTransparency, field);
+}
+
 YAML::Node TRestDetectorGainTable::GetTables(TFile* file, const std::string& medium) {
     return GetEntries(file, medium, kGainEntries);
 }
@@ -519,11 +527,12 @@ TRestDetectorGainTable TRestDetectorGainTable::Read(TFile* file, const std::stri
     const std::string path = kTablesDir + "/" + medium + "/" + key;
     auto* directory = file->GetDirectory(path.c_str());
     if (!directory) throw std::runtime_error(error + "no directory " + path);
-    const std::pair<const char*, std::vector<double>*> quantities[] = {{"gain", &table.fGain},
-                                                                       {"theta", &table.fTheta}};
+    const std::pair<const char*, std::vector<double>*> quantities[] = {
+        {"gain", &table.fGain}, {"theta", &table.fTheta}, {"transparency", &table.fTransparency}};
     for (const auto& [quantity, values] : quantities) {
         if (!ReadGraph(directory, medium + "_" + key + "_" + quantity, table.fFields, *values, error)) {
-            throw std::runtime_error(error + "no " + quantity + " graph");
+            throw std::runtime_error(error + "no " + quantity + " graph (a table of an older version: " +
+                                     "compute it again with overwrite: true)");
         }
     }
     CheckFields(table.fFields, error);
@@ -532,8 +541,10 @@ TRestDetectorGainTable TRestDetectorGainTable::Read(TFile* file, const std::stri
 
 void TRestDetectorGainTable::Write(TFile* file, const YAML::Node& medium, const YAML::Node& generator,
                                    const std::vector<std::vector<double>>& sizes) const {
-    if (fGain.size() != fFields.size() || fTheta.size() != fFields.size()) {
-        throw std::runtime_error("TRestDetectorGainTable: gain and theta must have a value per field");
+    if (fGain.size() != fFields.size() || fTheta.size() != fFields.size() ||
+        fTransparency.size() != fFields.size()) {
+        throw std::runtime_error(
+            "TRestDetectorGainTable: gain, theta and transparency must have a value per field");
     }
     const std::string key = GetKey();
     YAML::Node entry;
@@ -551,7 +562,9 @@ void TRestDetectorGainTable::Write(TFile* file, const YAML::Node& medium, const 
                                   " K, gap " + Format(fTableGap * 1000) + " #mum" +
                                   (fPenning > 0 ? ", Penning " + Format(fPenning) : "");
     const std::tuple<const char*, const char*, const std::vector<double>*> quantities[] = {
-        {"gain", "mean gain", &fGain}, {"theta", "Polya #theta", &fTheta}};
+        {"gain", "mean gain", &fGain},
+        {"theta", "Polya #theta", &fTheta},
+        {"transparency", "transparency", &fTransparency}};
     for (const auto& [quantity, title, values] : quantities) {
         WriteGraph(fMedium + "_" + key + "_" + quantity, condition + ";E (V/cm);" + title, fFields, *values);
     }

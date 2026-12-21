@@ -14,13 +14,17 @@
 /// them saves disk space and makes the fits of the central region easier. A spectrum left without bins is
 /// rejected (with a warning). The values and their unit are not changed (legacy halolib also converted
 /// V_RMS to W here: the conversion is now done when the spectra are read, TRestHaloGraphToEventProcess).
-/// No observables.
+/// `uncertainties: stdDev` sets the uncertainty of every bin to the standard deviation of the values of
+/// the bins kept (the weights of TRestHaloCombine; without the edges of the band, which
+/// TRestHaloGraphToEventProcess would include); empty (default), the uncertainties are trimmed as the
+/// values. No observables.
 ///
 /// \code{.yaml}
 /// trim:
 ///   class: "TRestHaloTrimProcess"
 ///   trimBins: 8000                            # removed at each end
 ///   frequencyRange: [8.40 GHz, 8.41 GHz]      # optional, kept (both included)
+///   uncertainties: "stdDev"                   # optional, from the bins kept
 /// \endcode
 ///
 /// \author Sophia
@@ -32,6 +36,8 @@ class TRestHaloTrimProcess : public TRestEventProcess {
     int fTrimBins = 0;
     /// Frequencies kept, MHz (YAML `frequencyRange`; not used if the second is not larger than the first)
     TRestPairWithUnits<REST_Units::Frequency> fFrequencyRange = {0, 0};
+    /// Uncertainties after trimming (YAML `uncertainties`): "" (those of the input, trimmed) or "stdDev"
+    std::string fUncertainties = "";
 
     /// \brief Default constructor (no configuration).
     TRestHaloTrimProcess();
@@ -40,7 +46,8 @@ class TRestHaloTrimProcess : public TRestEventProcess {
     /// \brief Constructor from a YAML file and the name of the process section.
     TRestHaloTrimProcess(const std::string& fileName, const std::string& sectionName);
 
-    /// \brief Reads `trimBins` and `frequencyRange`; throws for negative trimBins.
+    /// \brief Reads `trimBins`, `frequencyRange` and `uncertainties`; throws for negative trimBins or other
+    /// uncertainties than "" and "stdDev".
     void LoadConfig() override;
     void InitProcess() override {}
     /// \brief Copies the input spectrum and trims it; false if no bin is left.

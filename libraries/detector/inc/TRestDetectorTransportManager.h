@@ -189,9 +189,11 @@ class TRestDetectorTransportTable : public TRestMetadata {
 /// spaced): the gain depends on E/p (and p * gap), so the working range in E/p is about the same at every
 /// pressure and each pressure p gets the fields E = (E/p) * p. The table is stored versus the field.
 /// restGarfield simulates `avalanches` microscopic avalanches per node (Garfield++ AvalancheMicroscopic),
-/// each one started by one electron at the mesh side of the gap; the table keeps the mean gain G and the
-/// Polya parameter theta from the moments of the avalanche sizes (sigma^2 / G^2 = 1 / (1 + theta)), and the
-/// distribution of the sizes per field. pressures and temperatures, if empty, are those of the medium.
+/// each one started by one electron at the mesh side of the gap; the table keeps the transparency T, the
+/// fraction of the avalanches with electrons at the anode (the primary not attached nor out of the gap),
+/// the mean gain G and the Polya parameter theta from the moments of the sizes of those avalanches
+/// (sigma^2 / G^2 = 1 / (1 + theta)), as the amplification responses, and the distribution of all the
+/// sizes per field. pressures and temperatures, if empty, are those of the medium.
 /// usePenning and penningRate as in TRestDetectorTransportTable. Tables that already exist (same key) are
 /// skipped unless overwrite is set. `seed`: each avalanche is seeded from it, its table and its index (0,
 /// default: a random seed); the seed used is kept in the `generator` of the table.
@@ -206,12 +208,13 @@ class TRestDetectorTransportTable : public TRestMetadata {
 ///
 /// Medium file: an entry per table in `amplifications` of the metadata of the medium (key, pressure,
 /// temperature, gap, fieldRange, penningRate, avalanches and `generator`) and, in
-/// `amplification/<medium>/<key>/`, the TGraphs `<medium>_<key>_gain` and `<medium>_<key>_theta` versus
-/// the field in V/cm and the TH1D `<medium>_<key>_size_<i>` of the avalanche sizes at the field node i.
+/// `amplification/<medium>/<key>/`, the TGraphs `<medium>_<key>_gain`, `<medium>_<key>_theta` and
+/// `<medium>_<key>_transparency` versus the field in V/cm and the TH1D `<medium>_<key>_size_<i>` of the
+/// avalanche sizes at the field node i.
 /// The key is the condition, gap and field range, e.g.
 /// `1.4bar_293.15K_gap128um_E25000-35000Vcm_Penning0.3`. The gain does not scale with the pressure (it
 /// depends on E/p and p * gap): a table is only used at its pressure and temperature. The getters take the
-/// field in V/mm; log G and theta are interpolated linearly in the field, and a field out of the range of
+/// field in V/mm; log G, theta and T are interpolated linearly in the field, and a field out of the range of
 /// the table is an error.
 class TRestDetectorGainTable : public TRestMetadata {
    public:
@@ -250,10 +253,12 @@ class TRestDetectorGainTable : public TRestMetadata {
     double fPenning = 0;
     /// Amplification field in V/mm, increasing
     std::vector<double> fFields;
-    /// Mean gain at each field
+    /// Mean gain at each field (of the avalanches with electrons at the anode)
     std::vector<double> fGain;
-    /// Polya parameter at each field
+    /// Polya parameter at each field (of the avalanches with electrons at the anode)
     std::vector<double> fTheta;
+    /// Fraction of the avalanches with electrons at the anode at each field
+    std::vector<double> fTransparency;
 
     /// \brief Builds an empty table.
     TRestDetectorGainTable();
@@ -291,6 +296,9 @@ class TRestDetectorGainTable : public TRestMetadata {
     double GetGain(double field) const;
     /// \brief Polya parameter theta at a field (V/mm). Throws out of the range of the table
     double GetTheta(double field) const;
+    /// \brief Transparency (fraction of the avalanches with electrons at the anode) at a field (V/mm).
+    /// Throws out of the range of the table
+    double GetTransparency(double field) const;
 
     /// \brief Entries of the gain tables of a medium (`amplifications` of its metadata), empty if none
     static YAML::Node GetTables(TFile* file, const std::string& medium);

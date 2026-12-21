@@ -71,7 +71,9 @@ void ShowUsage() {
             "'30s', ... If the time limit is reached before simulation ends, it will end the simulation and "
             "save to disk all events"
          << endl
-         << "\t--geometry (-g) geometry.gdml | specify geometry file" << endl
+         << "\t--geometry (-g) geometry.gdml | specify geometry file (from the launch directory if it is "
+            "there, otherwise from the directory of the configuration, then geometryPath)"
+         << endl
          << "\t--seed (-s) seed | specify random seed (positive integer)" << endl
          << "\t--interactive (-i) | set interactive mode (disabled by default)" << endl
          << "\t--runNumber | explicitly set runNumber" << endl
@@ -372,6 +374,14 @@ bool Application::ResolveConfiguration(const CommandLineOptions::Options& option
                             " not found, please check file name!");
     }
 
+    // -g: a file found from the launch directory is used from it (as -o), otherwise it is searched from the
+    // directory of the configuration, then in geometryPath (as the gdmlFilename of the configuration)
+    std::string geometryFile = options.geometryFile;
+    if (!geometryFile.empty() && filesystem::path(geometryFile).is_relative() &&
+        TRestTools::fileExists(geometryFile)) {
+        geometryFile = filesystem::absolute(geometryFile).string();
+    }
+
     // Separating relative path and pure configuration filename: the configuration, its GDML and the files
     // they refer to are read from its directory
     const auto [inputConfigPath, inputConfigClean] = TRestTools::SeparatePathAndName(inputConfigFile);
@@ -445,8 +455,8 @@ bool Application::ResolveConfiguration(const CommandLineOptions::Options& option
         }
         metadata->SetNumberOfEvents(kMaxGeant4Events);
     }
-    if (!options.geometryFile.empty()) {
-        metadata->SetGdmlFilename(options.geometryFile);
+    if (!geometryFile.empty()) {
+        metadata->SetGdmlFilename(geometryFile);
     }
 
     gRandom->SetSeed(metadata->GetSeed());

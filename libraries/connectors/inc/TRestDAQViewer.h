@@ -33,7 +33,8 @@ class TTimer;
 /// The histograms, and what the viewer takes from the configuration (readouts, pulse parameters, binning of
 /// the spectra, drawAllPulses), are those of TRestDAQMonitor; the window reads the files, follows the runs
 /// and draws the monitor. The settings of the window (files, step) are kept in
-/// $REST_HOME/.rest/DAQViewer_settings (~/.rest without REST_HOME).
+/// $REST_HOME/.rest/DAQViewer_settings (~/.rest without REST_HOME); a setting that cannot be read is ignored
+/// with a warning. The step (events per refresh in the live mode) is at least 1.
 ///
 /// \author JuanAn García <juanangp@unizar.es>
 class TRestDAQViewer : public TGMainFrame {

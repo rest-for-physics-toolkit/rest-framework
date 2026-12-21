@@ -113,21 +113,26 @@ void RunGainSimulation(const TRestDetectorMedium& medium, TRestDetectorGainTable
                 sizes.push_back(SimulateAvalanches(*gas, gap * kCmPerMm, field * kVcmPerVmm,
                                                    simulation.fAvalanches, seed, "gain " + key,
                                                    static_cast<int>(sizes.size())));
-                // Mean gain and Polya theta from the moments: sigma^2 / G^2 = 1 / (1 + theta)
-                double sum = 0, sum2 = 0;
+                // The transparency, the fraction of the avalanches with electrons at the anode (the others:
+                // the primary attached or out of the gap), and the mean gain and Polya theta of those from
+                // the moments, sigma^2 / G^2 = 1 / (1 + theta), as AmplificationSimulation
+                double sum = 0, sum2 = 0, n = 0;
                 for (const double size : sizes.back()) {
+                    if (!(size > 0)) continue;
                     sum += size;
                     sum2 += size * size;
+                    n++;
                 }
-                const double n = sizes.back().size();
-                const double mean = sum / n;
-                const double variance = (sum2 - n * mean * mean) / (n - 1);
+                const double mean = n > 0 ? sum / n : 0;
+                const double variance = n > 1 ? (sum2 - n * mean * mean) / (n - 1) : 0;
                 table.fFields.push_back(field);
                 table.fGain.push_back(mean);
                 table.fTheta.push_back(variance > 0 ? mean * mean / variance - 1 : 0);
+                table.fTransparency.push_back(n / sizes.back().size());
                 if (verbose) {
-                    RESTInfo << "restGarfield: E = " << field * kVcmPerVmm << " V/cm, gain " << mean
-                             << ", theta " << table.fTheta.back() << RESTendl;
+                    RESTInfo << "restGarfield: E = " << field * kVcmPerVmm << " V/cm, transparency "
+                             << table.fTransparency.back() << ", gain " << mean << ", theta "
+                             << table.fTheta.back() << RESTendl;
                 }
             }
 

@@ -135,12 +135,17 @@ struct Setup {
     // Fibre: its centre, axis, radius and half length (mm)
     G4ThreeVector centre, axis;
     double radius = 0, halfLength = 0;
+    // Fibre: the placement of its volume (its daughters, core and claddings, are inside it)
+    std::vector<Level> fibreVolume;
     // Scintillator: the placement of the readout volume
     std::vector<Level> readout;
     // Arrival times (us) of the photons detected in each event
     std::vector<std::vector<double>> arrivals;
 
-    /// Whether a step from pre to post (positions) leaves the fibre through one of its end faces
+    /// Whether a step from pre to post (positions) reaches an end face of the fibre from inside it: the step
+    /// starts inside the fibre and not on an end face, so that a photon of the surrounding medium reflected
+    /// on the face (its next step starts on the face, in the volume of either side) is not counted; the
+    /// volume of the pre step point is also checked (InFibre)
     bool LeavesFibreByAnEnd(const G4ThreeVector& pre, const G4ThreeVector& post) const {
         auto local = [this](const G4ThreeVector& p, double& z, double& rho) {
             const G4ThreeVector v = p - centre;
@@ -150,20 +155,25 @@ struct Setup {
         double zPre, rhoPre, zPost, rhoPost;
         local(pre, zPre, rhoPre);
         local(post, zPost, rhoPost);
-        const bool inside = rhoPre <= radius + kTolerance && std::abs(zPre) <= halfLength + kTolerance;
+        const bool inside = rhoPre <= radius + kTolerance && std::abs(zPre) < halfLength - kTolerance;
         return inside && std::abs(zPost) >= halfLength - kTolerance && rhoPost <= radius + kTolerance;
     }
 
     /// Whether a touchable is the readout volume or inside it
-    bool InReadout(const G4VTouchable* touchable) const {
-        if (!touchable || readout.empty()) return false;
+    bool InReadout(const G4VTouchable* touchable) const { return Within(touchable, readout); }
+    /// Whether a touchable is the fibre volume or inside it
+    bool InFibre(const G4VTouchable* touchable) const { return Within(touchable, fibreVolume); }
+
+    /// Whether a touchable is the volume of a placement (from the world) or inside it
+    static bool Within(const G4VTouchable* touchable, const std::vector<Level>& placement) {
+        if (!touchable || placement.empty()) return false;
         const int depth = touchable->GetHistoryDepth();
-        const int levels = static_cast<int>(readout.size());
+        const int levels = static_cast<int>(placement.size());
         if (depth < levels - 1) return false;
         for (int level = 0; level < levels; level++) {
             const int up = depth - level;
-            if (touchable->GetVolume(up) != readout[level].volume ||
-                touchable->GetReplicaNumber(up) != readout[level].copy) {
+            if (touchable->GetVolume(up) != placement[level].volume ||
+                touchable->GetReplicaNumber(up) != placement[level].copy) {
                 return false;
             }
         }
@@ -255,8 +265,9 @@ G4ThreeVector NodeOrigin(TGeoManager* geometry, const std::string& path) {
     return {global[0], global[1], global[2]};
 }
 
-/// The emission points of the fibre response and its frame
-void SetUpFibre(TGeoManager* geometry, const TRestGeant4OpticsFibre& fibre, Setup& setup, YAML::Node& info) {
+/// The emission points of the fibre response and its frame; returns the path of the fibre volume (TGeo)
+std::string SetUpFibre(TGeoManager* geometry, const TRestGeant4OpticsFibre& fibre, Setup& setup,
+                       YAML::Node& info) {
     const std::string path =
         SinglePath(MatchingPaths(geometry, fibre.fVolume, "volume"), fibre.fVolume, "volume");
     geometry->cd(path.c_str());
@@ -293,6 +304,7 @@ void SetUpFibre(TGeoManager* geometry, const TRestGeant4OpticsFibre& fibre, Setu
     info["volumePath"] = path;
     info["radius"] = setup.radius;
     info["halfLength"] = setup.halfLength;
+    return path;
 }
 
 /// The emission points of the scintillator response and the path of its readout volume (TGeo)
@@ -416,9 +428,11 @@ class SteppingAction : public G4UserSteppingAction {
         G4Track* track = step->GetTrack();
         if (track->GetDefinition() != G4OpticalPhoton::Definition()) return;
         const auto* post = step->GetPostStepPoint();
-        const bool detected = fSetup.fibre ? fSetup.LeavesFibreByAnEnd(step->GetPreStepPoint()->GetPosition(),
-                                                                       post->GetPosition())
-                                           : fSetup.InReadout(post->GetTouchable());
+        const auto* pre = step->GetPreStepPoint();
+        const bool detected = fSetup.fibre
+                                  ? fSetup.InFibre(pre->GetTouchable()) &&
+                                        fSetup.LeavesFibreByAnEnd(pre->GetPosition(), post->GetPosition())
+                                  : fSetup.InReadout(post->GetTouchable());
         if (!detected) return;
         fEvent.Detected(post->GetGlobalTime() / CLHEP::microsecond);
         track->SetTrackStatus(fStopAndKill);
@@ -469,18 +483,23 @@ TRestGeant4OpticsResponse SimulateOpticalResponse(const TRestGeant4OpticsManager
     const TRestTools::GeometryPtr geoManager(TRestGDMLParser::Import(gdmlFile));
     if (!geoManager) throw std::runtime_error("restG4Optics: ROOT could not read the geometry " + gdmlFile);
     TGeoManager::SetVerboseLevel(0);
-    std::string readoutPath;
+    std::string readoutPath, fibrePath;
     if (manager.fFibre) {
-        SetUpFibre(geoManager.get(), *manager.fFibre, setup, geometry);
+        fibrePath = SetUpFibre(geoManager.get(), *manager.fFibre, setup, geometry);
     } else {
         readoutPath =
             SetUpScintillator(geoManager.get(), *manager.fScintillator, manager.fSeed, setup, geometry);
     }
-    // A point inside the readout volume (out of its daughters), to find it in the Geant4 geometry
-    G4ThreeVector readoutPoint;
+    // A point inside the readout volume, or the fibre (out of its daughters), to find it in the Geant4
+    // geometry
+    G4ThreeVector readoutPoint, fibrePoint;
     if (!readoutPath.empty()) {
         TRandom3 random(manager.fSeed);
         readoutPoint = SamplePoint(geoManager.get(), readoutPath, random);
+    }
+    if (!fibrePath.empty()) {
+        TRandom3 random(manager.fSeed);
+        fibrePoint = SamplePoint(geoManager.get(), fibrePath, random);
     }
 
     // Geant4
@@ -526,6 +545,7 @@ TRestGeant4OpticsResponse SimulateOpticalResponse(const TRestGeant4OpticsManager
         emission.spectrum = found->second;
     }
     if (!readoutPath.empty()) setup.readout = PlacementAt(navigator, readoutPoint);
+    if (!fibrePath.empty()) setup.fibreVolume = PlacementAt(navigator, fibrePoint);
 
     setup.arrivals.assign(setup.emissions.size(), {});
     runManager->SetPrintProgress(std::max<int>(1, setup.emissions.size() / 10));

@@ -8,10 +8,12 @@
 #include <algorithm>
 #include <cctype>
 #include <cmath>
+#include <limits>
+#include <map>
 #include <memory>
-#include <numeric>
 #include <set>
 #include <stdexcept>
+#include <utility>
 
 #include "TRestHaloMetadata.h"
 #include "TRestManager.h"
@@ -42,6 +44,14 @@ const bool kRegistered = []() {
 bool IsInteger(const std::string& text) {
     return !text.empty() &&
            std::all_of(text.begin(), text.end(), [](unsigned char c) { return std::isdigit(c); });
+}
+
+/// The value of an integer text (digits only) if it fits an int, -1 otherwise
+int IntegerValue(const std::string& text) {
+    const std::string digits = text.substr(std::min(text.find_first_not_of('0'), text.size()));
+    if (digits.size() > 10) return -1;
+    const long long value = digits.empty() ? 0 : std::stoll(digits);
+    return value > std::numeric_limits<int>::max() ? -1 : static_cast<int>(value);
 }
 }  // namespace
 
@@ -120,21 +130,42 @@ void TRestHaloGraphToEventProcess::InitProcess() {
                                  inputFileName);
     }
 
-    // In the order of the number after the prefix (the event ID), or by name if any is not a number
+    // In the order of the number after the prefix (the event ID), or by name (IDs 0, 1...) if any is not a
+    // number, is out of the range of int or is repeated (e.g. 007 and 7)
     const auto suffix = [this](const std::string& name) { return name.substr(fGraphPrefix.size()); };
-    const bool numbered = std::all_of(names.begin(), names.end(),
-                                      [&](const std::string& name) { return IsInteger(suffix(name)); });
-    if (numbered) {
-        std::stable_sort(names.begin(), names.end(), [&](const std::string& a, const std::string& b) {
-            return std::stoll(suffix(a)) < std::stoll(suffix(b));
-        });
-    } else {
-        std::stable_sort(names.begin(), names.end());
+    bool numbered = std::all_of(names.begin(), names.end(),
+                                [&](const std::string& name) { return IsInteger(suffix(name)); });
+    std::vector<std::pair<int, std::string>> numbers;
+    std::map<int, std::string> nameOfNumber;
+    for (size_t i = 0; numbered && i < names.size(); i++) {
+        const int number = IntegerValue(suffix(names[i]));
+        std::string reason;
+        if (number < 0) {
+            reason = "the number of " + names[i] + " is out of the range of int";
+        } else if (nameOfNumber.count(number)) {
+            reason = nameOfNumber[number] + " and " + names[i] + " have the same number";
+        }
+        if (!reason.empty()) {
+            RESTWarning << "TRestHaloGraphToEventProcess: " << reason
+                        << ": the graphs are read in the order of their names, event IDs 0, 1..." << RESTendl;
+            numbered = false;
+            break;
+        }
+        nameOfNumber[number] = names[i];
+        numbers.emplace_back(number, names[i]);
     }
-    fGraphNames = names;
+    fGraphNames.clear();
     fGraphIDs.clear();
-    for (size_t i = 0; i < names.size(); i++) {
-        fGraphIDs.push_back(numbered ? std::stoi(suffix(names[i])) : static_cast<int>(i));
+    if (numbered) {
+        std::sort(numbers.begin(), numbers.end());  // the numbers are distinct
+        for (const auto& [number, name] : numbers) {
+            fGraphNames.push_back(name);
+            fGraphIDs.push_back(number);
+        }
+    } else {
+        std::sort(names.begin(), names.end());  // the names are distinct
+        fGraphNames = names;
+        for (size_t i = 0; i < names.size(); i++) fGraphIDs.push_back(static_cast<int>(i));
     }
     fNextGraph = 0;
 
@@ -182,18 +213,8 @@ void TRestHaloGraphToEventProcess::GraphToEvent(const TGraph& graph, TRestHaloEv
     event.SetSpectrum(x[0] * fFrequencyFactor, step * fFrequencyFactor, values, fInputUnit, uncertainties);
     event.ConvertTo(fOutputUnit, fImpedance);
 
-    if (fUncertainties == "stdDev") {
-        // Sample standard deviation of the values of the spectrum, the same for every bin
-        const auto& converted = event.GetValues();
-        double sigma = 0;
-        if (n > 1) {
-            const double mean = std::accumulate(converted.begin(), converted.end(), 0.0) / n;
-            double sum2 = 0;
-            for (const double value : converted) sum2 += (value - mean) * (value - mean);
-            sigma = std::sqrt(sum2 / (n - 1));
-        }
-        event.SetUncertainties(std::vector<double>(n, sigma));
-    }
+    // Sample standard deviation of the values of the whole spectrum, the same for every bin
+    if (fUncertainties == "stdDev") event.SetStdDevUncertainties();
 }
 
 bool TRestHaloGraphToEventProcess::ProcessEvent(const TRestEvent& input, TRestEvent& output) {
