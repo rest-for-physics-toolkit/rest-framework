@@ -226,6 +226,13 @@ requests.
     as `localCapture`: the same distribution, other photoelectrons with the same seed (reference of the
     veto pipeline regenerated). With `shiftsFile` and nThreads > 1, TRestRawSignalTimeShiftProcess measures
     the shifts once, in the first thread, instead of once per thread.
+  - Geant4 and restG4: the energy and angle units of a joint histogram (`TH2D`, `cosmic`) are read from the
+    titles of its axes (TeV, GeV, MeV or keV; deg, rad or mrad), MeV and degrees without them as before.
+    The particles of the selections of TRestGeant4AnalysisProcess are compared by their IDs. The drawings
+    of TRestGeant4Event give colours to mu+, neutron and proton and no message for the other particles; the
+    3D viewer checks that the event is a TRestGeant4Event. restG4 records the first point of each track in
+    its tracking action (no stepping verbose, Geant4 without G4VERBOSE works), has no `-i/--interactive`
+    option (never implemented) and does not install its headers (generic names such as `Application.h`).
 
 ## 3.3.0 (2026-12-19)
 

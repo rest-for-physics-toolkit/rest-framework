@@ -71,7 +71,7 @@ bool EventBuilder::InsertTrack(TRestGeant4Event& event, const G4Track* track) {
 
     if (!fHasPendingInitialStep) {
         G4Exception("EventBuilder::InsertTrack", "REST_G4_MISSING_INITIAL_STEP", FatalException,
-                    "Track has no initial step! SteppingVerbose pipeline is broken for this thread.");
+                    "Track without its initial step (recorded by TrackingAction::PreUserTrackingAction)");
     }
 
     auto& d = event.fEventData;

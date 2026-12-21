@@ -104,10 +104,11 @@ class TRestGeant4AnalysisProcess : public TRestEventProcess {
     /// A selection resolved to IDs, and its observables
     struct Selection {
         std::string name;
-        std::set<int> volumeIDs;  ///< The sensitive volumes if none is given
-        std::set<std::string> particles;
+        std::set<int> volumeIDs;    ///< The sensitive volumes if none is given
+        std::set<int> particleIDs;  ///< Empty: any particle
         std::set<int> processIDs;
         std::vector<std::string> splitParticles;
+        std::vector<int> splitParticleIDs;  ///< The IDs of splitParticles
         bool entering = false;
         bool interactions = false;
         std::set<int> trackEdepVolumeIDs;  ///< Empty: all the volumes

@@ -100,8 +100,8 @@ class TRestGeant4Track {
 
     /// \brief As GetInitialPosition
     ROOT::Math::XYZVector GetTrackOrigin() const { return GetInitialPosition(); }
-    /// \brief Colour of the particle in the event drawings: e- red, e+ blue, alpha orange, mu- violet,
-    /// gamma green, other gray
+    /// \brief Colour of the particle in the event drawings: e- red, e+ blue, alpha orange, mu- violet, mu+
+    /// magenta, gamma green, neutron cyan, proton pink, the other particles gray (no message).
     EColor GetParticleColor() const;
 
     /// \brief Number of hits of the track, in the volume `volID` if not negative

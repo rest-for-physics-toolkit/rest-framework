@@ -330,17 +330,21 @@ void TRestGeant4AnalysisProcess::InitProcess() {
         selection.name = info.fSelectionName;
         selection.volumeIDs =
             info.fVolumes.empty() ? sensitiveIDs(what) : resolveVolumes(info.fVolumes, what);
-        selection.particles = checkNames(info.fParticles, knownParticles, what + ", particle");
+        // The particles as IDs, compared with the particle ID of each track
+        const auto particles = checkNames(info.fParticles, knownParticles, what + ", particle");
+        for (const auto& particle : particles)
+            selection.particleIDs.insert(physicsInfo.GetParticleID(particle));
         // Processes sharing type and subtype (e.g. eIoni and ionIoni) share the ID
         for (const auto& process : checkNames(info.fProcesses, knownProcesses, what + ", process")) {
             selection.processIDs.insert(physicsInfo.GetProcessID(process));
         }
         for (const auto& particle : checkNames(info.fSplitByParticle, knownParticles, what + ", particle")) {
-            if (!selection.particles.empty() && !selection.particles.count(particle)) {
+            if (!particles.empty() && !particles.count(particle)) {
                 throw std::runtime_error("TRestGeant4AnalysisProcess: " + what + ", splitByParticle '" +
                                          particle + "' not in its particles");
             }
             selection.splitParticles.push_back(particle);
+            selection.splitParticleIDs.push_back(physicsInfo.GetParticleID(particle));
         }
         selection.splitEnergy.assign(selection.splitParticles.size(), 0);
         selection.entering = info.fEntering;
@@ -493,7 +497,7 @@ void TRestGeant4AnalysisProcess::ProcessSelections(const TRestGeant4Event& event
     bool anyHit = false;
 
     for (size_t t = 0; t < data.trackIDs.size(); t++) {
-        const auto particle = event.GetParticleName(data.trackParticleIDs[t]);
+        const int particleID = data.trackParticleIDs[t];
         const size_t start = data.trackStartIndices[t];
         const size_t end = start + data.trackNHits[t];
 
@@ -508,7 +512,7 @@ void TRestGeant4AnalysisProcess::ProcessSelections(const TRestGeant4Event& event
         }
 
         for (auto& selection : fSelectionObs) {
-            if (!selection.particles.empty() && !selection.particles.count(particle)) continue;
+            if (!selection.particleIDs.empty() && !selection.particleIDs.count(particleID)) continue;
             double trackEnergy = 0;
             bool any = false;
             for (size_t h = start; h < end; h++) {
@@ -535,7 +539,7 @@ void TRestGeant4AnalysisProcess::ProcessSelections(const TRestGeant4Event& event
             selection.energy += trackEnergy;
             selection.nTracks++;
             for (size_t p = 0; p < selection.splitParticles.size(); p++) {
-                if (selection.splitParticles[p] == particle) selection.splitEnergy[p] += trackEnergy;
+                if (selection.splitParticleIDs[p] == particleID) selection.splitEnergy[p] += trackEnergy;
             }
             selection.trackIndices.push_back(t);
         }
@@ -699,13 +703,13 @@ void TRestGeant4AnalysisProcess::ProcessInteractions(const TRestGeant4Event& eve
     };
 
     for (size_t t = 0; t < data.trackIDs.size(); t++) {
-        const auto particle = event.GetParticleName(data.trackParticleIDs[t]);
+        const int particleID = data.trackParticleIDs[t];
         const size_t start = data.trackStartIndices[t];
         const size_t end = start + data.trackNHits[t];
 
         for (auto& selection : fSelectionObs) {
             if (!selection.interactions) continue;
-            if (!selection.particles.empty() && !selection.particles.count(particle)) continue;
+            if (!selection.particleIDs.empty() && !selection.particleIDs.count(particleID)) continue;
 
             // Selected hits of this track: their index in the vectors and their hit index
             std::vector<std::pair<size_t, size_t>> selected;

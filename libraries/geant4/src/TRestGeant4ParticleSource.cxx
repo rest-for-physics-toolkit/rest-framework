@@ -7,6 +7,7 @@
 #include <fstream>
 #include <map>
 #include <stdexcept>
+#include <utility>
 #include <vector>
 
 #include "TRestGeant4PrimaryGeneratorTypes.h"
@@ -43,6 +44,23 @@ const map<string, string> kCosmicParticles = {
     {"neutron_above_10GeV", "neutron"},
     {"neutron_between_1MeV_and_10GeV", "neutron"},
 };
+
+/// The unit (keV) of the energy axis of a joint histogram from its title: TeV, GeV, MeV or keV; MeV (as
+/// legacy) for a title without them
+double JointEnergyUnit(const string& title) {
+    for (const auto& [name, unit] :
+         {pair<const char*, double>{"TeV", 1e9}, {"GeV", 1e6}, {"MeV", 1e3}, {"keV", 1}}) {
+        if (title.find(name) != string::npos) return unit;
+    }
+    return 1e3;
+}
+
+/// The unit (rad) of the angular axis of a joint histogram from its title: mrad or rad if it says so and not
+/// deg; degrees (as legacy) otherwise
+double JointAngleUnit(const string& title) {
+    if (title.find("deg") != string::npos || title.find("rad") == string::npos) return TMath::DegToRad();
+    return title.find("mrad") != string::npos ? 1e-3 : 1;
+}
 
 /// The value given in the energy or in the angular section (an error if both differ)
 string Pick(const string& energyValue, const string& angularValue, const string& key) {
@@ -304,12 +322,12 @@ void TRestGeant4ParticleSource::LoadJointDistribution() {
         return;
     }
 
-    // As legacy, the histograms have the energy in MeV and the angle in deg; the units of the content from
-    // the title of the z axis: a content per energy is multiplied by the width of its bin (the counts of the
-    // bin), to sample it and for the flux
+    // The units of the axes from their titles, MeV and deg (as legacy) by default; the units of the content
+    // from the title of the z axis: a content per energy is multiplied by the width of its bin (the counts of
+    // the bin), to sample it and for the flux
     fJointHistogram = ReadHistogram2D(fJointFile, fJointName);  // Any 2D histogram, as a TH2D
-    fJointEnergyUnit = 1000;
-    fJointAngleUnit = TMath::DegToRad();
+    fJointEnergyUnit = JointEnergyUnit(fJointHistogram->GetXaxis()->GetTitle());
+    fJointAngleUnit = JointAngleUnit(fJointHistogram->GetYaxis()->GetTitle());
     const std::string title = fJointHistogram->GetZaxis()->GetTitle();
     const auto units = ParseHistogramContentUnits(title);
     for (int i = 1; i <= fJointHistogram->GetNbinsX(); i++) {

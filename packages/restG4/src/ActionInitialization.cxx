@@ -10,7 +10,6 @@
 #include "SimulationManager.h"
 #include "StackingAction.h"
 #include "SteppingAction.h"
-#include "SteppingVerbose.h"
 #include "TrackingAction.h"
 
 using namespace std;
@@ -31,8 +30,4 @@ void ActionInitialization::Build() const {
     SetUserAction(new SteppingAction(fSimulationManager));
     SetUserAction(new StackingAction(fSimulationManager));
     SetUserAction(new TrackingAction(fSimulationManager));
-}
-
-G4VSteppingVerbose* ActionInitialization::InitializeSteppingVerbose() const {
-    return new SteppingVerbose(fSimulationManager);
 }

@@ -184,7 +184,9 @@ class TRestGeant4EnergyDistributionTH1D : public TRestGeant4EnergyDistribution {
 /// \class TRestGeant4EnergyDistributionJoint
 /// \brief `type: "formula2"`, `"TH2D"` or `"cosmic"`: the energy axis of a distribution of energy and
 /// angle, which must have the same type in `angular` (see TRestGeant4ParticleSource): `formula`,
-/// `filename`, `nameInFile`, `range` and `formulaNPoints`.
+/// `filename`, `nameInFile`, `range` and `formulaNPoints`. The histograms (TH2D, cosmic) have the energy on
+/// the x axis and the angle on the y axis, in the units of their titles (TeV, GeV, MeV or keV; deg, rad or
+/// mrad), MeV and degrees by default.
 class TRestGeant4EnergyDistributionJoint : public TRestGeant4EnergyDistribution {
    public:
     std::string fFormula;     ///< `formula` (formula2): CosmicMuons

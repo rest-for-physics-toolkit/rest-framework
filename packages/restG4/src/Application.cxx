@@ -28,7 +28,6 @@
 #include <CLHEP/Random/MixMaxRng.h>
 
 #include <G4UImanager.hh>
-#include <G4VSteppingVerbose.hh>
 #include <cerrno>
 #include <cmath>
 #include <cstdlib>
@@ -40,7 +39,6 @@
 #include "G4Version.hh"
 #include "PhysicsList.h"
 #include "PrimaryGeneratorAction.h"
-#include "SteppingVerbose.h"
 
 using namespace std;
 
@@ -75,7 +73,6 @@ void ShowUsage() {
             "there, otherwise from the directory of the configuration, then geometryPath)"
          << endl
          << "\t--seed (-s) seed | specify random seed (positive integer)" << endl
-         << "\t--interactive (-i) | set interactive mode (disabled by default)" << endl
          << "\t--runNumber | explicitly set runNumber" << endl
          << "\t--set name=value | sets a parameter of the section `parameters` of the configuration for this "
             "execution (the file is not changed), repeatable"
@@ -93,7 +90,6 @@ void PrintOptions(const Options& options) {
          << "\t- Configuration file: " << options.configFile << endl
          << (!options.outputFile.empty() ? "\t- Output file: " + options.outputFile + "\n" : "")
          << (!options.geometryFile.empty() ? "\t- Geometry file: " + options.geometryFile + "\n" : "")
-         << (options.interactive ? "\t- Interactive: True\n" : "")  //
          << "\t- Execution mode: "
          << (options.nThreads == 0 ? "serial\n"
                                    : "multithreading (N = " + to_string(options.nThreads) + ")\n")
@@ -215,10 +211,6 @@ Options ProcessCommandLineOptions(int argc, char* const argv[]) {
             } else {
                 throw runtime_error("--geometry option requires one argument");
             }
-        } else if ((arg == "-i") || (arg == "--interactive")) {
-            options.interactive = true;
-            // TODO: not yet implemented
-            throw runtime_error("--interactive option not yet implemented");
         } else if ((arg == "-j") || (arg == "--threads") || (arg == "-t")) {
             if (i + 1 < argc) {  // Make sure we aren't at the end of argv!
                 options.nThreads = static_cast<int>(
@@ -531,8 +523,6 @@ G4RunManager* Application::CreateRunManager(int nThreads) {
     CLHEP::HepRandom::setTheEngine(new CLHEP::MixMaxRng);
     const long seed = fSimulationManager.GetRestMetadata()->GetSeed();
     CLHEP::HepRandom::setTheSeed(seed);
-
-    G4VSteppingVerbose::SetInstance(new SteppingVerbose(&fSimulationManager));
 
 #ifndef GEANT4_WITHOUT_G4RunManagerFactory
     auto runManagerType = G4RunManagerType::Default;

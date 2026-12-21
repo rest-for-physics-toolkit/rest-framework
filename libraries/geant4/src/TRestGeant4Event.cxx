@@ -709,7 +709,7 @@ void TRestGeant4Event::DrawGraphs(TVirtualPad* pad, const std::vector<std::strin
         }
     }
 
-    // A colour per track, by particle (once per track, GetParticleColor warns for unknown particles)
+    // A colour per track, by particle
     std::vector<Color_t> colors;
     std::vector<std::pair<std::string, Color_t>> particles;
     for (size_t t = 0; t < GetNumberOfTracks(); t++) {

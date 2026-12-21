@@ -172,23 +172,16 @@ std::string TRestGeant4Track::GetProcessName(int processID) const {
 }
 
 EColor TRestGeant4Track::GetParticleColor() const {
-    EColor color = kGray;
-
     const std::string particle = GetParticleName();
-    if (particle == "e-")
-        color = kRed;
-    else if (particle == "e+")
-        color = kBlue;
-    else if (particle == "alpha")
-        color = kOrange;
-    else if (particle == "mu-")
-        color = kViolet;
-    else if (particle == "gamma")
-        color = kGreen;
-    else
-        cout << "TRestGeant4Track::GetParticleColor. Particle NOT found! Returning gray color." << endl;
-
-    return color;
+    if (particle == "e-") return kRed;
+    if (particle == "e+") return kBlue;
+    if (particle == "alpha") return kOrange;
+    if (particle == "mu-") return kViolet;
+    if (particle == "mu+") return kMagenta;
+    if (particle == "gamma") return kGreen;
+    if (particle == "neutron") return kCyan;
+    if (particle == "proton") return kPink;
+    return kGray;
 }
 
 size_t TRestGeant4Track::GetNumberOfHits(int volID) const {
