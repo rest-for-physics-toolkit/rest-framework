@@ -121,9 +121,16 @@ By default `restG4` is executed in serial mode (one single thread) and is equiva
 With threads, the results are determined by the random seed only: the primaries of each event are drawn from
 the seed and the event ID (also the CRY showers), Geant4 (MixMax engine, seeded with the whole seed) seeds
 each event from the seed, and the events are written in event ID order. The same seed gives the same output
-with any number of threads (`-t 1`, `-t 8`...); the serial mode (`-t 0`) gives the same primaries but another
+with any number of threads (`-t 1`, `-t 8`...; with `-e` the events running at the stop add a few entries that
+depend on the threads); the serial mode (`-t 0`) gives the same primaries but another
 Geant4 tracking (Geant4 does not re-seed each event there). Jobs with different seeds, consecutive ones
 included, draw independent numbers.
+
+The events are written by one thread at a time; with threads, the output trees compress the baskets of their
+branches in parallel (ROOT implicit multithreading with the same number of threads), since compressing events
+with many hits (tens of kB each) is slower than simulating them. The events finished and not written yet
+(waiting for the compression, or for a slow event of a lower ID) are bounded to about 1 GB of memory,
+estimated from their hits and tracks: above it the threads wait for the writing before their next event.
 
 We encourage our users to use the multithreading feature especially when performing exploratory simulations.
 
@@ -152,13 +159,12 @@ The simulation run will naturally end when the selected number of events have be
 be specified in the configuration file or via the `-n` flag on the CLI. However, the user can also specify
 additional conditions to end the simulation early.
 
-- `restG4 simulation.yaml -e 1000` will signal the simulation to stop once 1000 events have been marked as valid
-  (saved on the output file). The final simulation will probably have a slightly higher number of entries than
-  the value specified in the case of multithreading as the worker threads may still be working on valid events,
-  or they may not have been saved yet. The number of processed events (the equivalent of `nEvents`) will be
-  adjusted to the real number of processed events, overriding the selected value of the user, so the resulting
-  simulation would be equivalent to a plain simulation using this value as `nEvents`. This holds more accurately
-  the larger the `-e` parameter.
+- `restG4 simulation.yaml -e 1000` stops the simulation once the events finished have 1000 entries: no event
+  starts after it, the events running are finished, and every event simulated is written and counted in the
+  number of events of the metadata (`nEvents`, the exposure). The file has at least 1000 entries, a few more
+  with threads (the events running at the stop), so their number depends on the threads. A Geant4 event
+  taking more than 30 s is named in a warning (the writing, in event ID order, waits for it; the progress line
+  says so).
 - `restG4 simulation.yaml --time 1h20m30s` will signal the simulation to stop after 1 hour 20 minutes and 30
   seconds have elapsed since the start. You can specify any value using this format such as `1h15m`, `30s`, etc.
 - Sending the interrupt signal (typically via `CTRL+C`) will signal the simulation to stop at the start of the next

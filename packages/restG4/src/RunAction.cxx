@@ -30,8 +30,12 @@ void RunAction::BeginOfRunAction(const G4Run*) {
                                  " are stopped and stored)")
                    << G4endl;
         }
+        const int eventsToBeProcessed = G4RunManager::GetRunManager()->GetNumberOfEventsToBeProcessed();
         G4cout << "Events to be simulated: "
-               << G4RunManager::GetRunManager()->GetNumberOfEventsToBeProcessed() << G4endl;
+               << (eventsToBeProcessed >= SimulationManager::kMaxGeant4Events
+                       ? std::string("no limit")
+                       : std::to_string(eventsToBeProcessed))
+               << G4endl;
         if (fSimulationManager->GetRestMetadata()->GetNumberOfRequestedEntries() > 0) {
             G4cout << "Requested number of entries in file: "
                    << fSimulationManager->GetRestMetadata()->GetNumberOfRequestedEntries() << G4endl;

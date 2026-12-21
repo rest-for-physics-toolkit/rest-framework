@@ -33,6 +33,9 @@ class TRestRun : public TRestRunInfo {
     /// \brief Address of the data of the observable `name` of the output analysis tree, checked to be of
     /// type `type` (see GetObservable)
     const void* GetObservableAddress(const std::string& name, const std::type_info& type) const;
+    /// \brief Throws if the branch of the observable `name` is not of type `type` (GetObservable, and
+    /// SetObservable of a branch that exists, e.g. copied from the input analysis tree)
+    void CheckObservableType(TBranch* branch, const std::string& name, const std::type_info& type) const;
 
     /// Pointers to the objects bound to the observable branches (SetObservable of a non-fundamental type),
     /// owned here so they live as long as the output analysis tree
@@ -46,8 +49,8 @@ class TRestRun : public TRestRunInfo {
     /// fInputAnalysisStorage)
     bool CopiesInputAnalysisTree() const { return fAnalysisTree && fInputAnalysisStorage; }
 
-    /// Current entry of the input file (GetEntry).
-    long long fEntry = 0;
+    /// Current entry of the input file (GetEntry), -1 before the first one (GetNextEntry reads entry 0).
+    long long fEntry = -1;
     /// Entries of the input analysis tree.
     long long fInputEntries = 0;
 
@@ -274,7 +277,7 @@ class TRestRun : public TRestRunInfo {
     /// \return `true` if entry was loaded.
     bool GetNextEntry();
 
-    /// \brief Index of the current entry.
+    /// \brief Index of the current entry, -1 before any entry is read.
     long long GetCurrentEntry() const { return fEntry; }
 
     /// \brief Checks whether an input event tree exists.
@@ -332,7 +335,8 @@ class TRestRun : public TRestRunInfo {
         }
     }
 
-    /// \brief Registers an observable branch in the output analysis tree (or binds the existing one).
+    /// \brief Registers an observable branch in the output analysis tree (or binds the existing one, which
+    /// must be of the same type: throws otherwise).
     /// \tparam T Observable value type.
     /// \param name Observable branch name.
     /// \param variable Variable bound to branch.
@@ -340,6 +344,7 @@ class TRestRun : public TRestRunInfo {
     void SetObservable(const std::string& name, T& variable) {
         if (!fOutputAnalysisTree) throw std::runtime_error("TRestRun: Output file not open");
         TBranch* branch = fOutputAnalysisTree->GetBranch(name.c_str());
+        if (branch) CheckObservableType(branch, name, typeid(T));
 
         if constexpr (std::is_fundamental_v<T>) {
             if (!branch)

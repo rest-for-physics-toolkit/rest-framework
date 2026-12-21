@@ -363,6 +363,26 @@ plots:
          {"Entries 5", "Mean 30.0", "Tag Test", "Fraction 0.60", "Typo ?", "Integer 5", "Percent 100%"}) {
         EXPECT_NE(std::find(texts.begin(), texts.end(), text), texts.end()) << text;
     }
+    file.reset();
+
+    // A later plot of the same manager adds to the file; a plot of another manager creates it again (PLOT-5)
+    YAML::Node again = YAML::Load(
+        "class: TRestAnalysisPlot\npreviewPlot: false\n"
+        "plots: [{name: again, histos: [{name: again,\n"
+        "  variables: [{name: ana_energy, range: [0, 60], nBins: 6}]}]}]\n");
+    again["outputFileName"] = config["outputFileName"];
+    TRestAnalysisPlot sameManager("sameManager", again);
+    sameManager.PlotCombinedCanvas(runFile, &manager);
+    file.reset(TFile::Open(output.string().c_str(), "READ"));
+    EXPECT_NE(file->Get<TH1>("all"), nullptr);
+    EXPECT_NE(file->Get<TH1>("again"), nullptr);
+    file.reset();
+    TRestManager otherManager("otherManager", YAML::Load("class: TRestManager\n"));
+    TRestAnalysisPlot newManager("newManager", again);
+    newManager.PlotCombinedCanvas(runFile, &otherManager);
+    file.reset(TFile::Open(output.string().c_str(), "READ"));
+    EXPECT_EQ(file->Get<TH1>("all"), nullptr);
+    EXPECT_NE(file->Get<TH1>("again"), nullptr);
 }
 
 TEST(AnalysisPlot, Errors) {

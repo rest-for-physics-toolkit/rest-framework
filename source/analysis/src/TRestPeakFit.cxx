@@ -234,8 +234,9 @@ std::optional<std::pair<double, double>> FindPeakWindow(const TH1& histogram,
                                                         const std::pair<double, double>& fractions) {
     const auto peak = FindPeak(histogram, zone.first, zone.second);
     if (!peak) return std::nullopt;
-    return std::make_pair(std::max(zone.first, *peak * (1 - fractions.first)),
-                          std::min(zone.second, *peak * (1 + fractions.second)));
+    // |peak|: the window stays [below, above] the peak for a negative peak
+    return std::make_pair(std::max(zone.first, *peak - std::abs(*peak) * fractions.first),
+                          std::min(zone.second, *peak + std::abs(*peak) * fractions.second));
 }
 
 std::pair<double, double> EstimateWindow(const TH1& histogram, double maximumEnergy, double energy,

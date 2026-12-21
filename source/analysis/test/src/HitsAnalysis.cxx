@@ -127,6 +127,8 @@ TEST(HitsAnalysis, KMeansClustering) {
     // Less than two centroids or no points
     EXPECT_TRUE(HA::KMeansClustering(points, energies, {{0, 0, 0}}).empty());
     EXPECT_TRUE(HA::KMeansClustering({}, {}, {{0, 0, 0}, {1, 0, 0}}).empty());
+    // Not an energy per point
+    EXPECT_TRUE(HA::KMeansClustering(points, {1, 2}, {{2, 0, 0}, {8, 0, 0}}).empty());
 }
 
 TEST(HitsAnalysis, KMeansClusteringFixedBoundaries) {
@@ -251,6 +253,8 @@ TEST(HitsAnalysis, TrackEnds) {
 
     // No energy
     EXPECT_EQ(HA::GetTrackEnds(points, std::vector<double>(points.size(), 0), origin, end), 0);
+    // Not an energy per point
+    EXPECT_EQ(HA::GetTrackEnds(points, {1, 6}, origin, end), 0);
 }
 
 TEST(HitsAnalysis, GaussSigma) {
@@ -341,4 +345,8 @@ TEST(HitsAnalysis, Twist) {
     // Two points: no inner points; one point: 0
     EXPECT_EQ(HA::GetTwist(PointsAlongX({0, 1})), -1);
     EXPECT_EQ(HA::GetTwist(PointsAlongX({0})), 0);
+    // m beyond the points: up to the last one; not an energy per point
+    EXPECT_NEAR(HA::GetTwist(corner, 0, 10), HA::GetTwist(corner), 1e-12);
+    EXPECT_NEAR(HA::GetTwistWeighted(corner, {1, 2, 1}, 0, 10), 1, 1e-12);
+    EXPECT_EQ(HA::GetTwistWeighted(corner, {1, 2}), 0);
 }

@@ -587,11 +587,12 @@ void TRestDataSetTMVA::ReadObjects(TDirectory* directory) {
     fROC.reset();
     fScores.clear();
     if (!directory) return;
-    if (auto* roc = directory->Get<TGraph>("roc")) fROC.reset(static_cast<TGraph*>(roc->Clone()));
+    // Owned once read: a TGraph is not attached to the directory, a histogram is detached from it
+    fROC.reset(directory->Get<TGraph>("roc"));
     for (const auto& name : kScoreNames) {
         if (auto* histogram = directory->Get<TH1D>(name.c_str())) {
-            fScores[name].reset(static_cast<TH1D*>(histogram->Clone()));
-            fScores[name]->SetDirectory(nullptr);
+            histogram->SetDirectory(nullptr);
+            fScores[name].reset(histogram);
         }
     }
 }
@@ -611,7 +612,9 @@ void TRestDataSetTMVA::Apply(TRestDataSet& dataSet) const {
         std::vector<TMVA::MethodBase*> methods;
         std::vector<float> values;
     };
-    const unsigned nSlots = std::max(1u, ROOT::GetThreadPoolSize());
+    // The slots of the data frame (fixed when it was built, whatever the implicit MT now)
+    ROOT::RDF::RNode frame = dataSet.GetDataFrame();
+    const unsigned nSlots = std::max(1u, frame.GetNSlots());
     const bool debug = fVerboseLevel >= TRestLogManager::REST_Verbose_Level::REST_Debug;
     const auto methodType = TMVA::Types::Instance().GetMethodType(fMethod.c_str());
     auto readers = std::make_shared<std::vector<SlotReader>>(nSlots);
@@ -631,7 +634,6 @@ void TRestDataSetTMVA::Apply(TRestDataSet& dataSet) const {
     }
 
     // The observables in a vector and the fold (hidden columns), then the score
-    ROOT::RDF::RNode frame = dataSet.GetDataFrame();
     std::string inputs = "ROOT::RVecD{";
     for (size_t i = 0; i < fObservables.size(); i++)
         inputs += (i ? ", " : "") + std::string("static_cast<double>(") + fObservables[i] + ")";

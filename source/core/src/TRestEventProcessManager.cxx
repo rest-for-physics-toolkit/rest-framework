@@ -292,6 +292,13 @@ void TRestEventProcessManager::Run() {
                                  std::to_string(loopStart));
     }
 
+    // Nothing to process (e.g. an empty input, or a generator without its own number of events and without
+    // eventsToProcess): said, not silent
+    if (loopEnd <= loopStart) {
+        RESTWarning << "TRestEventProcessManager: no entries to process (entries [" << loopStart << ", "
+                    << loopEnd << "): empty input, or a generator without eventsToProcess?)" << RESTendl;
+    }
+
     const bool showProgress = (fEntryStart <= 0);
     // Progress by the fraction of file read if the number of events is not known
     const bool progressByFile = readUntilEnd && loopEnd == std::numeric_limits<long long>::max();

@@ -51,8 +51,8 @@ const std::map<std::string, int> kFillStyles = {
     {"stars1", kFStars1},     {"stars2", kFStars2},         {"pyramids", kFPyramids}, {"frieze", kFFrieze},
     {"metopes", kFMetopes}};
 
-/// Statistic of an observable, e.g. mean(trackLineAnalysis_Angle)
-const std::regex kStatistic(R"((mean|sigma|min|max)\s*\(\s*([A-Za-z_]\w*)\s*\))");
+/// Statistic of an observable, e.g. mean(trackLineAnalysis_Angle); a whole word (not fmax(x))
+const std::regex kStatistic(R"(\b(mean|sigma|min|max)\s*\(\s*([A-Za-z_]\w*)\s*\))");
 /// Column types of the statistics (Mean, StdDev, Min, Max of a scalar number)
 const std::set<std::string> kScalarTypes = {"double",  "Double_t",  "float",          "Float_t",
                                             "int",     "Int_t",     "unsigned int",   "UInt_t",

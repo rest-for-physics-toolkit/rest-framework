@@ -272,10 +272,10 @@ void TRestDataSetCalibration::WriteObjects(TDirectory* directory) const {
 
 void TRestDataSetCalibration::ReadObjects(TDirectory* directory) {
     if (!directory) return;
+    // Owned once read: a TGraph is not attached to the directory, a histogram is detached from it
     if (auto* spectrum = directory->Get<TH1D>("spectrum")) {
-        fSpectrum.reset(static_cast<TH1D*>(spectrum->Clone()));
-        fSpectrum->SetDirectory(nullptr);
+        spectrum->SetDirectory(nullptr);
+        fSpectrum.reset(spectrum);
     }
-    if (auto* graph = directory->Get<TGraph>("linearFit"))
-        fLinearFit.reset(static_cast<TGraph*>(graph->Clone()));
+    if (auto* graph = directory->Get<TGraph>("linearFit")) fLinearFit.reset(graph);
 }

@@ -10,7 +10,9 @@
 #include <G4ThreeVector.hh>
 #include <atomic>
 #include <chrono>
+#include <condition_variable>
 #include <cstdint>
+#include <limits>
 #include <map>
 #include <mutex>
 #include <set>
@@ -73,6 +75,13 @@ struct BiasingParticle {
 /// particle i / biasingFactor. Only the events of the last stage are written.
 class SimulationManager {
    public:
+    /// The events of a Geant4 run (nEvents), below the limit of int: G4MTRunManager::SetUpNEvents (Geant4
+    /// 11.0) adds the events of the next block (the event modulo, at most sqrt(nEvents) ~ 46341) to the
+    /// events processed in an int, which overflows in the last block of a run near the limit (G4Exception
+    /// Run0115 in G4RNGHelper::GetSeed, the job aborted at its end). Also the events without nEvents (-e or
+    /// --time only)
+    static constexpr int kMaxGeant4Events = std::numeric_limits<int>::max() - 1000000;
+
     /// \brief Only in the master thread (a Geant4 fatal exception otherwise)
     SimulationManager();
     /// \brief Deletes the TRestRun, the TRestGeant4Metadata, the TRestGeant4PhysicsLists and the output
@@ -166,6 +175,14 @@ class SimulationManager {
     int GetNumberOfProcessedEvents() const { return fNumberOfProcessedEvents; }
     /// \brief Events stored in the output files so far
     int GetNumberOfStoredEvents() const { return fNumberOfStoredEvents; }
+    /// \brief For the progress: the event being written, or the event the writing waits for (event ID
+    /// order), and the events finished after it; empty if the writing is idle with nothing pending
+    std::string GetWritingWait();
+    /// \brief After a Geant4 event of a worker: while the events finished and not written take more than
+    /// kMaxUnwrittenBytes, the worker writes what it can (WriteEvents) and waits, before its next event. The
+    /// writing is slower than the simulation (compression) or waits for a slow event: the memory is bounded.
+    /// Never a deadlock: the worker holds no event, and the event the writing waits for runs in another one
+    void WaitForWriting();
 
     /* Subruns (maxFileSize of the metadata) */
     /// \brief A file of the simulation closed when it reached the maximum size (WriteEvents)
@@ -237,6 +254,29 @@ class SimulationManager {
     std::map<int, std::vector<std::unique_ptr<TRestGeant4Event>>> fPendingEvents;
     /// Next Geant4 event ID to write (fSimulationManagerMutex)
     int fNextEventID = 0;
+    /// Entries (sub-events) of fPendingEvents (fSimulationManagerMutex)
+    int64_t fPendingEntries = 0;
+    /// Entries taken from fPendingEvents to be written, with those written before the run
+    /// (fSimulationManagerMutex): with fPendingEntries, the entries of the finished events, also those of a
+    /// batch being written (fNumberOfStoredEvents only counts them once written)
+    int64_t fTakenEntries = 0;
+    /// Estimated memory of the events finished and not written, pending or in the batch being written
+    /// (fSimulationManagerMutex; EstimateEventBytes)
+    int64_t fUnwrittenBytes = 0;
+    /// \brief Subtracts the estimated memory of an event written, and wakes the waiting workers
+    void ReleaseUnwrittenBytes(int64_t bytes);
+    /// Above it the workers wait for the writing (WaitForWriting)
+    static constexpr int64_t kMaxUnwrittenBytes = int64_t(1) << 30;  // 1 GB
+    /// Notified when events are written (fUnwrittenBytes decreases)
+    std::condition_variable fWritingDone;
+    /// The Geant4 event being written, -1 while the writing is idle (for the progress)
+    std::atomic<int> fWritingEventID{-1};
+    /// The stop at the requested entries was printed and asked
+    std::atomic<bool> fRequestedEntriesReached{false};
+    /// \brief Stops the run (StopSimulation, once) when the entries of the events finished reach the
+    /// requested entries: no event starts after it, the events running are finished, and every event
+    /// finished is written (more entries than requested, by the events running then)
+    void StopAtRequestedEntries();
     /// Seconds between two saves of the output trees (TTree::AutoSave) by WriteEvents
     static constexpr double kAutoSaveSeconds = 300;
     /// Elapsed time (GetElapsedTime) of the last save of the output trees (fWriteMutex)
@@ -408,6 +448,12 @@ class OutputManager {
     SimulationManager* fSimulationManager = nullptr;
 
     std::atomic<int> fProcessedEventsCounter{0};
+
+    /// Start of the current Geant4 event (all its sub-events), for the warning of a slow event
+    std::chrono::steady_clock::time_point fGeant4EventStart;
+    /// Seconds of a Geant4 event above which a warning names it: the events after it wait for it to be
+    /// written in event ID order
+    static constexpr double kSlowEventSeconds = 30;
 
     // start time
     double fEventTimeWallPrimaryGeneration = 0;

@@ -16,6 +16,47 @@ requests.
   TRestGeant4PhysicsLists ignored with a warning (they were errors). A configuration of a newer version
   gives a warning. The datasets and the history of the REST files compare the configurations without
   `configVersion`.
+- restG4 `-e` (requested entries) with threads: a slow Geant4 event no longer stalls the run. The events are
+  written in event ID order, and one long event kept every later event in memory (8 GB in a 39Ar simulation
+  of IAXO), the stop came only once it was written, and the end of the run waited for other slow events. Now
+  the run stops when the entries of the events finished (written or waiting to be written) reach the requested
+  ones; the events running then are finished, and every event simulated is written and counted in the events
+  of the metadata (a few more entries than requested with threads). The events finished and not written are
+  bounded to about 1 GB of memory (estimated from their hits and tracks): above it the threads wait for the
+  writing before their next event. With threads, the output trees compress their baskets in parallel (ROOT
+  implicit multithreading): one thread wrote about 1700 39Ar entries per second (44 kB each) while 32 threads
+  simulated 20000 events per second. An event taking more than 30 s is named in a warning; the progress line
+  gives one number per quantity (entries written, updated per event, and the requested ones; Geant4 events
+  simulated and their rate; time) and the event the writing waits for.
+- Small fixes of core and tools:
+  - `TRestRun::GetNextEntry` on a run just opened reads the entry 0 (it skipped it; `GetCurrentEntry` is -1
+    before the first read); `SetObservable` on a branch of another type (e.g. copied from the input analysis
+    tree) is an error, not wrong values; an `AnalysisTree` that is not a TTree is an error, not a crash.
+  - Without input file the number of input events of a process is unknown (-1, it was 0): a generator that
+    does not give its own number runs `eventsToProcess` events instead of none; an empty event loop warns.
+  - TRestDataSetProcessManager keeps the pattern of `outputFileName` for another Run of the same object (it
+    resolved the name already resolved); the dataset written is `fWrittenFileName`, and the stored
+    configuration has the name resolved.
+  - TRestAnalysisPlot: `binSize` (in `scale`) of a 2D histogram is the bin area; a statistic (`mean(x)`...)
+    is a whole word (not `fmax(x)`), computed only for the `{...}` of a label; a plot updates the files
+    written by the earlier plots of the same manager only (not those of another manager of the process).
+  - `TRestTools::StringToInteger`: the whole text is the number, hexadecimal only with a leading `0x`, and
+    in the range of int (0 with an error otherwise: "10x5" gave 10, a large value overflowed);
+    `ReadGeometry` reads again a file or a geometry written again.
+  - REST_MergeRuns: the eventID of merged simulations must fit in an int once shifted (it wrapped).
+  - TRestBrowser: Next and Previous at the ends keep the entry; the geometry shown is the one of the open
+    file (it could be that of the previous file). TRestEventViewer: a canvas per viewer (a second viewer
+    deleted the canvas of the first). `TRestMetadata::ReadMetadata`: the parser error in the message.
+- Small fixes of the analysis library:
+  - TRestFFTAnalysis: `DivideBy` sets a bin with a null divisor to 0 with a warning (the DC of
+    `SecondOrderAnalyticalResponse` is 0, `ApplyResponse` with it gave NaN everywhere); the responses with
+    `nfft <= 0` are empty (they wrote out of an empty spectrum).
+  - `TRestPulseShapeAnalysis::GetIntWindow` with the times of delayed decays (window index beyond an int);
+    `TRestPeakFit::FindPeakWindow` of a negative peak (the window was reversed).
+  - TRestHitsAnalysis: `KMeansClustering`, `GetTrackEnds` and `GetTwistWeighted` without an energy per point
+    return no result (they read out of the energies); `GetTwist` with `m` beyond the points stops at the last.
+  - TRestDataSetTMVA: a reader per slot of the data frame (it took the global thread pool); TRestDataSetTMVA
+    and TRestDataSetCalibration no longer leak the ROC curve and the linear fit read from a file.
 - The `cuts` of a process on an observable of a later process are an error (they were evaluated before that
   process ran, on the value of the previous event).
 - `TRestHitsAnalysis::MergePoints` (TRestTrackReductionProcess) leaves out the points with a non-finite

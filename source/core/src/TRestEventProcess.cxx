@@ -66,7 +66,11 @@ void TRestEventProcess::LoadConfig() {
     UpdateYAMLFromParams<TRestEventProcess>(fNode);
 }
 
-long long TRestEventProcess::GetInputEventCount() const { return fRunInfo ? fRunInfo->GetEntries() : -1; }
+long long TRestEventProcess::GetInputEventCount() const {
+    // Without input file the count is unknown (-1), not 0: a generator that does not give its own count
+    // would otherwise run no event (TRestEventProcessManager takes the first count >= 0)
+    return fRunInfo && fRunInfo->IsOpen() ? fRunInfo->GetEntries() : -1;
+}
 
 bool TRestEventProcess::ShouldRegisterObservable(const std::string& name) const {
     // Two variables with the same name would share the branch, the last one replacing the other
