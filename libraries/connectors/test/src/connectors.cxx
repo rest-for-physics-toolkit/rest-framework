@@ -492,7 +492,9 @@ namespace {
 /// A gain map (dataset processed by a TRestDataSetGainMap) of 2 x 2 segments of 10 mm around the centre: the
 /// segment x > 0, y > 0 with twice the slope of the whole readout (half the gain), the others with its slope
 std::string WriteGainMap() {
-    const std::string path = std::string(TESTS_WORK_DIR) + "/TrackGainMap.root";
+    // A file per test: ctest runs the tests in parallel
+    const auto* test = ::testing::UnitTest::GetInstance()->current_test_info();
+    const std::string path = std::string(TESTS_WORK_DIR) + "/TrackGainMap_" + test->name() + ".root";
     TRestDataSetGainMap gainMap(
         "gainMap", YAML::Load("{class: TRestDataSetGainMap, observable: e, spatialObservableX: x, "
                               "spatialObservableY: y, peaks: [{energy: 6}], splitX: [-10, 0, 10], "
