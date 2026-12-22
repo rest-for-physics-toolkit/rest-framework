@@ -24,13 +24,15 @@
 /// kept between the readout plane and the cathode, as legacy. A readout without maximum distance (NaN, e.g.
 /// a Micromegas readout without gasThickness) has no cathode: no upper cut.
 ///
-/// `maxHits` bounds the electrons of an event (time and memory): if the energy of the hits drifted (those
-/// not removed by the cuts) over the W-value exceeds it, each simulated electron is a macro-electron carrying
-/// the charge of several (an effective W-value, energy / maxHits), as legacy. Each one is diffused and
-/// attached as a single electron: the mean shape of the cloud and the energy are kept, but the charge
-/// collected by each channel fluctuates as for maxHits electrons (e.g. with 2000 in argon, events above
-/// about 52 keV such as alphas and muons). TRestDetectorAvalancheProcess draws the gain of the n electrons of
-/// a hit (a sum of n Polya). `maxHits: 0` drifts every electron.
+/// Every electron is drifted by default (`maxHits: 0`). `maxHits` > 0 bounds the electrons of an event (time
+/// and memory): if the energy of the hits drifted (those not removed by the cuts) over the W-value exceeds
+/// it, each simulated electron is a macro-electron carrying the charge of several (an effective W-value,
+/// energy / maxHits), as legacy. Each one is diffused and attached as a single electron: the mean shape of
+/// the cloud and the energy are kept, but the charge collected by each channel fluctuates as for maxHits
+/// electrons (e.g. with 2000 in argon, events above about 52 keV such as alphas). For the 5.3 MeV alphas of
+/// AlphaCAMM, 2000 gave the same energy, track widths and strips over threshold as every electron, but the
+/// highest strip 8 % higher and the residual of the line fit 11 % larger; every electron took about twice
+/// the time. TRestDetectorAvalancheProcess draws the gain of the n electrons of a hit (a sum of n Polya).
 ///
 /// In a non-uniform field (special simulations), `responseFile` is a drift response computed by restGarfield
 /// in a field map (TRestDetectorDriftResponse, the `drift` key of a TRestDetectorTransportManager) and
@@ -59,8 +61,8 @@
 /// the same transport table as the gaussian diffusion (microscopic simulations are done with restGarfield).
 ///
 /// Parameters: readout (empty: the data readout of the TRestDetectorReadoutManager), medium (empty:
-/// the only one with `charge`), fluctuations ("fano", "poisson" or "none"), maxHits (1000, 0: no
-/// limit), diffusion (true), responseFile (empty: the uniform drift field of the medium), transSpread and
+/// the only one with `charge`), fluctuations ("fano", "poisson" or "none"), maxHits (0: every
+/// electron), diffusion (true), responseFile (empty: the uniform drift field of the medium), transSpread and
 /// longSpread (0 mm), seed (0: random
 /// seed; otherwise the generator is re-seeded at each event from the seed, the process name and the event
 /// and subevent IDs, TRestEvent::EventSeed, so the result does not depend on the number of threads).
@@ -72,7 +74,6 @@
 ///
 ///    hitsDrift:
 ///      class: "TRestDetectorHitsDriftProcess"
-///      maxHits: 1000
 ///      transSpread: 0.2 mm   # optional constant spreads
 ///      longSpread: 0.1 mm
 ///
@@ -81,7 +82,6 @@
 ///    hitsDrift:
 ///      class: "TRestDetectorHitsDriftProcess"
 ///      responseFile: "drift_response.root"
-///      maxHits: 1000
 
 #include "TRestDetectorHitsDriftProcess.h"
 

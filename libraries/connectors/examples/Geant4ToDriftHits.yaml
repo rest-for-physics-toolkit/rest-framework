@@ -78,7 +78,8 @@ manager:
     hitsDrift:
       class: "TRestDetectorHitsDriftProcess"
       fluctuations: "fano"
-      maxHits: 1000
+      maxHits: 1000                    # macro-electrons for the 241Am alphas (faster pipeline test); 0:
+                                       # every electron (default)
       seed: 1
 #      responseFile: "ArIso_drift.root"   # drift in a CST field map (restGarfield `drift` section)
 #    avalanche:            # gain of the 50 um gap at 300 V (6 kV/mm), from the gain table of the medium

@@ -7,6 +7,11 @@ requests.
 
 ## Unreleased
 
+- TRestDetectorHitsDriftProcess drifts every electron by default (`maxHits` 0, was 1000). With macro-electrons
+  the charge of each channel fluctuates as for maxHits electrons: for the 5.3 MeV alphas of AlphaCAMM, 2000
+  gave the same energy, track widths and strips over threshold as every electron, but the highest strip 8 %
+  higher and the residual of the line fit 11 % larger, for half of the time. Changes the simulations of
+  events above 26 keV (1000 x W in argon) without `maxHits`; the examples of libraries/connectors keep 1000.
 - Configuration versions: the keys of each metadata class have a version (`configVersion`, written with the
   stored metadata; 1 when not given). A class renaming or removing a key increases it and upgrades the older
   configurations when they are read, with a warning per old key, so the YAML files and the REST files of

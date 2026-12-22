@@ -50,7 +50,7 @@ class TRestDetectorHitsDriftProcess : public TRestEventProcess {
 
     /// Maximum number of electrons per event (0: no limit). Above it, each electron carries the energy of
     /// several (as legacy, an effective W-value), to limit the processing time.
-    int fMaxHits = 1000;
+    int fMaxHits = 0;
 
     /// `responseFile`: file of a drift response in a field map (restGarfield, `drift` key of
     /// TRestDetectorTransportManager). Empty: the uniform drift field of the medium

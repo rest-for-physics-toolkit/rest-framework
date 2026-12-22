@@ -60,7 +60,8 @@ manager:
     hitsDrift:
       class: "TRestDetectorHitsDriftProcess"
       fluctuations: "fano"
-      maxHits: 1000
+      maxHits: 1000                    # macro-electrons for the 241Am alphas (faster pipeline test); 0:
+                                       # every electron (default)
       # transSpread: 0.2 mm  # constant spreads added to the diffusion (e.g. avalanche, electronics)
       # longSpread: 0.1 mm
       seed: 1
