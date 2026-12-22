@@ -34,7 +34,7 @@
 /// (inputFormat), otherwise from the run of the input file if inheritInputRun is true; startTime, endTime,
 /// mergedSubRuns, exposureTime and runInfo always come from the input run unless the configuration gives
 /// them (the keys of the configuration replace those of runInfo). Input files that are not REST run files
-/// (e.g. DAQ files) are not opened: they are read by a process. A pattern with wildcards (`*`, `?`) is not
+/// (e.g. DAQ files) are not opened: they are read by a process. A pattern (`*`, the only wildcard) is not
 /// opened either (used by TRestAnalysisPlot).
 ///
 /// A REST run file contains the `AnalysisTree` (event info and observables), one tree per saved event
@@ -172,9 +172,9 @@ void TRestRun::LoadConfig() {
         fInputFileName = ResolveFilePattern(fInputFormat);
     }
 
-    // A pattern of several files (e.g. R*_ANA.root) is not opened: it is only for the tasks
-    // (TRestAnalysisPlot), the pipeline reads one file
-    const bool isPattern = fInputFileName.find_first_of("*?") != std::string::npos;
+    // A pattern of several files (e.g. R*_ANA.root; `*` is the only wildcard, as GetFilesMatchingPattern) is
+    // not opened: it is only for the tasks (TRestAnalysisPlot), the pipeline reads one file
+    const bool isPattern = fInputFileName.find('*') != std::string::npos;
     if (!fInputFileName.empty() && fInputFileName != "Null" && !isPattern) {
         // Other files (e.g. a DAQ file) are not opened: they are the input of a process reading it
         if (isValidTRestRun(GetFullPath(fInputFileName))) {

@@ -99,10 +99,10 @@ class TRestDataSet : public TRestMetadata {
     /// Dataset file already generated, opened as it is (as TRestDataSet(fileName)); its stored
     /// configuration is not changed (fInputFileNode)
     std::string fInputFileName = "";
-    /// Files the dataset is generated from (Generate): pattern with * and ? (TRestTools::
+    /// Files the dataset is generated from (Generate): pattern with * (TRestTools::
     /// GetFilesMatchingPattern) of run files or datasets
     std::string fFilePattern = "";
-    /// Patterns (* and ?) of the analysis tree columns written, e.g. "trackLineAnalysis_*". Empty: all.
+    /// Patterns (*) of the analysis tree columns written, e.g. "trackLineAnalysis_*". Empty: all.
     /// eventID, subEventID, timeSeconds, available timeNanoSecs and runIndex are always written
     std::vector<std::string> fObservables = {};
     /// Conditions on the TRestRunInfo of each run (name: expression, as TRestCut) to select the runs

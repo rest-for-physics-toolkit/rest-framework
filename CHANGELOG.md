@@ -19,6 +19,9 @@ requests.
   the fits of 30 mm segments. `fillRejected`: a rejected segment takes the mean calibration of its valid
   neighbours instead of that of the whole readout, far from it when the gain changes by 20 % between
   regions.
+- File and observable patterns: `*` is the only wildcard (`?` is a literal character, as it already was in
+  the matching); the documentation of TRestDataSet, TRestDataSetProcess and TRestDataSetCombine said `*` and
+  `?`, and TRestRun did not open an input file with `?` in its name.
 
 ## 3.4.0 (2026-12-22)
 

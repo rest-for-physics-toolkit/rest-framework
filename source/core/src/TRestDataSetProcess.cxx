@@ -13,7 +13,7 @@
 /// Parameters common to all the dataset processes:
 /// * referenceFileName: dataset where the parameters are computed, used as it is (the previous processes
 ///   of the pipeline are not applied to it). Empty: the dataset processed, with the columns of the
-///   previous processes. A pattern (* and ?) must match a single dataset, unless referenceSelection is
+///   previous processes. A pattern (*) must match a single dataset, unless referenceSelection is
 ///   given. `restManager --r <process>=<file>` sets it.
 /// * referenceSelection: how a dataset is chosen among those matching referenceFileName: "closest" in time
 ///   to the dataset processed (the smallest gap between their start and end times, 0 if they overlap;

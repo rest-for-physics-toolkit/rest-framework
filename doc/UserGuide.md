@@ -644,7 +644,7 @@ padded). Any other placeholder is an error (the legacy `[fRunTag]` names no long
   (plots of the pipeline output are then an error).
 - An `outputFileName` that resolves to the input file is an error.
 - An input that is not a REST run file (e.g. a DAQ file) is not opened by the run: it is read by the reader
-  process of the pipeline. A pattern with `*` or `?` is not opened either (it is the input of plots).
+  process of the pipeline. A pattern (with `*`) is not opened either (it is the input of plots).
 
 ### 5.3 Structure of a REST file
 
@@ -810,7 +810,7 @@ dataSet:
 
 | Key | Meaning |
 |---|---|
-| `filePattern` | Files the dataset is generated from (`*` and `?` in the file name): run files, or datasets to merge (not mixed). |
+| `filePattern` | Files the dataset is generated from (`*` in the file name, the only wildcard): run files, or datasets to merge (not mixed). |
 | `observables` | Patterns of the columns written (empty: all). `eventID`, `subEventID`, `timeSeconds`, `timeNanoSecs` (when available) and `runIndex` are always written. |
 | `runConditions` | name: expression on the parameters of each run, as written in its `TRestRunInfo` (`runNumber`, `subRunNumber`, `runTag`, `runType`, `runUser`, `experimentName`, `startTime`, `endTime`, `entriesSaved`, `runInfo.key`). Numbers (also with units) are compared in REST units, and **a literal with units such as `300 V` is converted to REST units**; texts as strings (`runTag == "Calibration"`); dates with `date("YYYY/MM/DD HH:MM")` (local time; also `YYYY-MM-DD`, with or without the time). A run is selected if it fulfills all of them. The files without a run selected are not read (they may have another analysis tree, e.g. an older processing). |
 | `cuts` | `TRestCut` names (sections of the same YAML) applied to the entries. |

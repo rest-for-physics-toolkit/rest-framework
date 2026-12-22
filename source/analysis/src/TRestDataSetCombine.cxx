@@ -32,7 +32,7 @@
 /// `vetoCombine_matched == 0 || vetoAna_MaxPeakAmplitude < 100`. Without keepUnmatched only the matched
 /// entries are kept (as a filter: the selectedEntries of the runs are those of the output).
 ///
-/// The columns combined are those of combineFileName matching `observables` (patterns with * and ?; all if
+/// The columns combined are those of combineFileName matching `observables` (patterns with *; all if
 /// empty), but eventID, subEventID, timeSeconds and runIndex, with `prefix` before their name. The names of
 /// the observables have the instance name of their process (e.g. vetoAna_...), so different pipelines do not
 /// collide; a column that already exists in the dataset (e.g. the same TRestGeant4AnalysisProcess in both

@@ -21,7 +21,7 @@ class TRestDataSetCombine : public TRestDataSetProcess {
    public:
     /// `combineFileName`: the dataset whose columns are added
     std::string fCombineFileName = "";
-    /// `observables`: patterns (* and ?) of its columns added; empty: all (but eventID, subEventID,
+    /// `observables`: patterns (*) of its columns added; empty: all (but eventID, subEventID,
     /// timeSeconds and runIndex)
     std::vector<std::string> fObservables = {};
     /// `prefix`: added to the names of the columns (needed if a column already exists in the dataset)
