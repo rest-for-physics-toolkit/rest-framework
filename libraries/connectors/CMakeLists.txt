@@ -33,6 +33,9 @@ endmacro()
 
 rest_add_connector(TRestRawToDetectorSignalProcess ${RAW_LIB} ${DETECTOR_LIB})
 rest_add_connector(TRestDetectorHitsToTrackProcess ${DETECTOR_LIB} ${TRACK_LIB})
+# Gain map of the readout (TRestDataSetGainMap) applied to the hits of the
+# tracks
+rest_add_connector(TRestTrackGainMapProcess ${DETECTOR_LIB} ${TRACK_LIB})
 rest_add_connector(TRestGeant4ToDetectorHitsProcess ${GEANT4_LIB}
                    ${DETECTOR_LIB})
 rest_add_connector(TRestDetectorSignalToRawSignalProcess ${DETECTOR_LIB}

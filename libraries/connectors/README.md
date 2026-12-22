@@ -21,6 +21,7 @@ disabled); the library is not built if no class is enabled.
 | `TRestRawToDetectorSignalProcess` | `TRestRawSignalEvent` to `TRestDetectorSignalEvent` | raw, detector | Converts ADC samples into time and amplitude points, optionally with zero suppression; channel activity observables. |
 | `TRestDetectorSignalToRawSignalProcess` | `TRestDetectorSignalEvent` to `TRestRawSignalEvent` | detector, raw | Digitizes the signals: samples in an acquisition window from a trigger time, in ADC units with saturation (simulation to raw data). |
 | `TRestDetectorHitsToTrackProcess` | `TRestDetectorHitsEvent` to `TRestTrackEvent` | detector, track | Groups in tracks the hits closer than a distance, optionally attaching the isolated low energy hits (time walk). |
+| `TRestTrackGainMapProcess` | `TRestTrackEvent` to `TRestTrackEvent` | detector, track | Corrects the energy of each hit for the gain of the readout at its position (gain map of a `TRestDataSetGainMap`); with two complementary `projections` (e.g. strips, `[XZ, YZ]`) the missing coordinate of a hit comes from the straight line of the main track of the other projection, at the same fraction of the track. |
 
 The configuration keys, the observables and a YAML example of each process are given in its class
 documentation.
@@ -59,7 +60,7 @@ files to be generated first (see the comments at the top of each file).
 | `Geant4ToRaw.yaml` | Full simulation chain: Geant4 hits, drift, smearing, readout signals, shaping, digitization and noise, to raw signals, with the pulse observables of the data analysis. |
 | `Geant4ToRawVeto.yaml` | Raw signals of the vetoes with the acquisition window of the Micromegas (trigger time from an observable); `light=optics`: the light collection computed by restG4Optics (`packages/restG4/examples/13.IAXO/VetoOptics.yaml`) instead of the attenuation of the medium. |
 | `RawToHits.yaml` | `TRestRawSignalEvent` to `TRestDetectorSignalEvent` to `TRestDetectorHitsEvent`, with a selection of the events (`TRestSelectionProcess` with a `TRestCut` on an observable of the raw to signal conversion). |
-| `HitsToTrack.yaml` | `TRestDetectorHitsEvent` to `TRestTrackEvent`, with hits and track observables, reduction, path minimization and blob analysis. |
+| `HitsToTrack.yaml` | `TRestDetectorHitsEvent` to `TRestTrackEvent`, with hits and track observables, reduction, path minimization and blob analysis; optional (commented) gain map correction of the hits of the tracks. |
 | `DAQViewer.yaml` | Configuration of the DAQ viewer (readouts, pulse parameters and spectrum binning). |
 | `ChannelActivity.yaml` | Plots of the activity per DAQ and readout channel and of the maximum amplitude of the signals (observables of `TRestRawToDetectorSignalProcess`; legacy channel activity process). |
 
@@ -92,3 +93,4 @@ The example configurations using each process of this component (paths from the 
 | `TRestDetectorSignalToRawSignalProcess` | `libraries/connectors/examples/Geant4ToRawVeto.yaml`, `libraries/connectors/examples/Geant4ToRaw.yaml` |
 | `TRestGeant4ToDetectorHitsProcess` | `libraries/connectors/examples/Geant4ToDriftHits.yaml`, `libraries/connectors/examples/Geant4ToHits.yaml`, `libraries/connectors/examples/Geant4ToRawVeto.yaml`, `libraries/connectors/examples/Geant4ToRaw.yaml` |
 | `TRestRawToDetectorSignalProcess` | `examples/FemDAQToTracks.yaml`, `examples/TREXDMToTracks.yaml`, `libraries/connectors/examples/RawToHits.yaml`, `libraries/raw/examples/FeminosRootToRaw.yaml` |
+| `TRestTrackGainMapProcess` | `libraries/connectors/examples/HitsToTrack.yaml` (commented) |

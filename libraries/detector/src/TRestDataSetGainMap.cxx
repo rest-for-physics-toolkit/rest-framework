@@ -41,7 +41,10 @@
 /// The fit window of each peak is its `range` if it is given; otherwise ±window (20%) of its position
 /// estimated from the maximum of the spectrum, which should be the first peak (position = energy *
 /// maximum / first energy). The fits are made with TRestPeakFit (RooFit): a gaussian (as legacy) or a
-/// Crystal Ball, optionally with a constant or linear background under the peak.
+/// Crystal Ball, optionally with a constant or linear background under the peak. With `peakEstimator:
+/// median` the position of a peak is instead the median of the counts in its window
+/// (TRestPeakFit::MedianPeak, kept and drawn as a gaussian of that mean and of the width of its central
+/// 68 %): robust for segments of few entries or asymmetric peaks (e.g. alphas), where the fits fluctuate.
 ///
 /// ### Parameters
 /// * observable: the observable calibrated.
@@ -64,6 +67,9 @@
 /// * zeroPoint: add the point (0, 0) to the linear fits (false; added anyway if there is only one peak).
 /// * peakModel: "gaussian" (default, as legacy) or "crystalBall" (low energy tail).
 /// * background: "none" (default, as legacy), "constant" or "linear" under each peak.
+/// * peakEstimator: "fit" (default: peakModel and background) or "median" (the median of the counts in the
+///   window of each peak; e.g. a single peak with a `range` covering the spectrum: the median of the
+///   segment).
 /// * window: half width of the fit window of the peaks without range, relative to their estimated
 ///   position (0.2).
 /// * peakSearch: search each peak in its range (or its estimated window) and fit it in ±window around the
@@ -74,17 +80,22 @@
 ///   window of a peak is rejected (0, no limit; e.g. 500).
 /// * maxGainDeviation: a segment whose gain relative to the whole readout (fullSlope / slope) differs from 1
 ///   by more than this is rejected (0, no limit; e.g. 0.3).
+/// * fillRejected: a rejected segment takes the mean slope and intercept of its valid neighbours (the 8
+///   around it), the whole readout if it has none (false). For gains that differ much between regions,
+///   where the calibration of the whole readout is far from that of the segment.
 /// * referenceFileName, cuts: see TRestDataSetProcess.
 ///
 /// A segment with fewer than minEntries (in its spectrum or in the window of a peak), a peak fitted at the
 /// edge of its window (the mean of the fit is bounded to it), no calibration line or a gain beyond
 /// maxGainDeviation is rejected, with a warning giving the reason (only warned: a fit status other than 0,
 /// which RooFit gives to good fits, and no significant peak with peakSearch, as the maximum of a wide peak
-/// may be at the edge of its search zone). Its events are calibrated with the
-/// whole readout (its slope and intercept are fullSlope and fullIntercept), so the gain map does not spoil
-/// the resolution with the segments of low statistics or bad fits. A refit of a segment (Refit) that gives a
-/// calibration line accepts it again. An empty spectrum or a failed line fit is not calibrated (NaN slope
-/// and intercept): without a calibration of the whole readout every energy column is NaN.
+/// may be at the edge of its search zone). Its events are calibrated with the whole readout (its slope and
+/// intercept are fullSlope and fullIntercept), so the gain map does not spoil the resolution with the
+/// segments of low statistics or bad fits; with fillRejected, with the mean of its valid neighbours
+/// ("filled with N neighbours" added to its reason; still rejected, 0 in the gain map). A refit of a segment
+/// (Refit) that gives a calibration line accepts it again. An empty spectrum or a failed line fit is not
+/// calibrated (NaN slope and intercept): without a calibration of the whole readout every energy column is
+/// NaN.
 ///
 /// ### Results
 /// splitX, splitY (edges of the segments), slope and intercept of each segment ([x][y]), fullSlope and
@@ -158,10 +169,12 @@ static const bool TRestDataSetGainMap_FieldsRegistered = []() {
     reg.RegisterField<G>("zeroPoint", &G::fZeroPoint);
     reg.RegisterField<G>("peakModel", &G::fPeakModel);
     reg.RegisterField<G>("background", &G::fBackground);
+    reg.RegisterField<G>("peakEstimator", &G::fPeakEstimator);
     reg.RegisterField<G>("window", &G::fWindow);
     reg.RegisterField<G>("peakSearch", &G::fPeakSearch);
     reg.RegisterField<G>("minEntries", &G::fMinEntries);
     reg.RegisterField<G>("maxGainDeviation", &G::fMaxGainDeviation);
+    reg.RegisterField<G>("fillRejected", &G::fFillRejected);
     reg.RegisterField<G>("rejected", &G::fRejected);
     reg.RegisterField<G>("rejectionReasons", &G::fRejectionReasons);
     reg.RegisterField<G>("slope", &G::fSlope);
@@ -197,6 +210,19 @@ std::vector<double> EqualSplit(int segments, double first, double last) {
 }
 
 std::string FitName(size_t peak) { return "g" + std::to_string(peak); }
+
+/// Ways to obtain the position of a peak (peakEstimator)
+const std::vector<std::string> kPeakEstimators = {"fit", "median"};
+
+/// Position of a peak in [start, end] of a spectrum, kept in it as the function `name`: fitted (model and
+/// background) or the median of its counts
+TRestPeakFit::Peak EstimatePeak(TH1& spectrum, double start, double end, const std::string& name,
+                                const std::string& estimator, const std::string& model,
+                                const std::string& background) {
+    if (estimator == "median") return TRestPeakFit::MedianPeak(spectrum, start, end, name);
+    return TRestPeakFit::FitPeak(spectrum, start, end, name, TRestPeakFit::ModelFromString(model),
+                                 TRestPeakFit::BackgroundFromString(background));
+}
 std::string SegmentName(const std::string& prefix, int x, int y) {
     return prefix + "_" + std::to_string(x) + "_" + std::to_string(y);
 }
@@ -257,6 +283,7 @@ void TRestDataSetGainMap::LoadConfig() {
     if (fMaxGainDeviation < 0) throw std::runtime_error(context + ": maxGainDeviation must not be negative");
     fPeakModel = TRestTools::NormalizeOption("peakModel", fPeakModel, TRestPeakFit::kModels);
     fBackground = TRestTools::NormalizeOption("background", fBackground, TRestPeakFit::kBackgrounds);
+    fPeakEstimator = TRestTools::NormalizeOption("peakEstimator", fPeakEstimator, kPeakEstimators);
     for (const auto* split : {&fSplitX, &fSplitY}) {
         if (split->empty()) continue;
         if (split->size() < 2 || !std::is_sorted(split->begin(), split->end()) ||
@@ -368,8 +395,7 @@ std::pair<double, double> TRestDataSetGainMap::FitPeaks(TH1D& spectrum, TGraph& 
         }
         const auto [start, end] = window;
         const auto fit =
-            TRestPeakFit::FitPeak(spectrum, start, end, FitName(c), TRestPeakFit::ModelFromString(fPeakModel),
-                                  TRestPeakFit::BackgroundFromString(fBackground));
+            EstimatePeak(spectrum, start, end, FitName(c), fPeakEstimator, fPeakModel, fBackground);
         const double counts = spectrum.Integral(spectrum.FindFixBin(start), spectrum.FindFixBin(end));
         if (counts < fMinEntries) {
             report(TRestTools::Format("%g counts in the window of %g keV (%g, %g), minEntries %d", counts,
@@ -378,7 +404,7 @@ std::pair<double, double> TRestDataSetGainMap::FitPeaks(TH1D& spectrum, TGraph& 
             // The mean of the fit is bounded to the window: at its edge (within a bin), not a peak
             report(TRestTools::Format("the peak of %g keV fitted at %g, at the edge of its window (%g, %g)",
                                       energy, fit.mean, start, end));
-        } else if (!fit.valid) {
+        } else if (!fit.valid && fPeakEstimator == "fit") {
             // Not a reason to reject: RooFit gives a status other than 0 for good fits (HESSE warnings)
             RESTWarning << "TRestDataSetGainMap '" << fName << "': " << spectrum.GetName() << ": fit of "
                         << energy << " keV not good (status " << fit.status << ", covariance quality "
@@ -532,7 +558,10 @@ void TRestDataSetGainMap::ComputeParameters(const TRestDataSet& reference, ROOT:
             const std::string reason = Rejection(spectrum.GetEntries(), problem, fSlope[i][j]);
             if (!reason.empty()) {
                 RESTWarning << "TRestDataSetGainMap '" << fName << "': segment [" << i << "][" << j
-                            << "] rejected (" << reason << "): calibrated with the whole readout" << RESTendl;
+                            << "] rejected (" << reason << "): calibrated with "
+                            << (fFillRejected ? "its valid neighbours (or the whole readout)"
+                                              : "the whole readout")
+                            << RESTendl;
                 fRejected.push_back({i, j});
                 fRejectionReasons.push_back(reason);
                 fSlope[i][j] = fFullSlope;
@@ -542,7 +571,39 @@ void TRestDataSetGainMap::ComputeParameters(const TRestDataSet& reference, ROOT:
     }
     RESTInfo << "TRestDataSetGainMap '" << fName << "': " << fRejected.size() << " of " << nX * nY
              << " segments rejected" << RESTendl;
+    if (fFillRejected) FillRejected();
     UpdateYAMLFromParams<TRestDataSetGainMap>(fNode);
+}
+
+void TRestDataSetGainMap::FillRejected() {
+    const int nX = static_cast<int>(fSlope.size());
+    const int nY = nX > 0 ? static_cast<int>(fSlope[0].size()) : 0;
+    std::vector<std::vector<bool>> valid(nX, std::vector<bool>(nY, true));
+    for (const auto& segment : fRejected) valid[segment[0]][segment[1]] = false;
+    // The calibrations of the valid segments, not changed by the filling
+    const auto slope = fSlope, intercept = fIntercept;
+    int filled = 0;
+    for (size_t r = 0; r < fRejected.size(); r++) {
+        const int i = fRejected[r][0], j = fRejected[r][1];
+        double slopeSum = 0, interceptSum = 0;
+        int neighbours = 0;
+        for (int a = std::max(i - 1, 0); a <= std::min(i + 1, nX - 1); a++) {
+            for (int b = std::max(j - 1, 0); b <= std::min(j + 1, nY - 1); b++) {
+                if (!valid[a][b]) continue;
+                slopeSum += slope[a][b];
+                interceptSum += intercept[a][b];
+                neighbours++;
+            }
+        }
+        if (neighbours == 0) continue;
+        fSlope[i][j] = slopeSum / neighbours;
+        fIntercept[i][j] = interceptSum / neighbours;
+        if (r < fRejectionReasons.size())
+            fRejectionReasons[r] += TRestTools::Format("; filled with %d neighbours", neighbours);
+        filled++;
+    }
+    RESTInfo << "TRestDataSetGainMap '" << fName << "': " << filled << " rejected segments filled with their "
+             << "valid neighbours" << RESTendl;
 }
 
 void TRestDataSetGainMap::Apply(TRestDataSet& dataSet) const {
@@ -597,9 +658,8 @@ void TRestDataSetGainMap::Refit(int x, int y, size_t peak, const std::pair<doubl
         RESTError << "TRestDataSetGainMap '" << fName << "': no peak " << peak << RESTendl;
         return;
     }
-    TRestPeakFit::FitPeak(*spectrum, range.first, range.second, FitName(peak),
-                          TRestPeakFit::ModelFromString(fPeakModel),
-                          TRestPeakFit::BackgroundFromString(fBackground));
+    EstimatePeak(*spectrum, range.first, range.second, FitName(peak), fPeakEstimator, fPeakModel,
+                 fBackground);
     std::tie(fIntercept[x][y], fSlope[x][y]) = UpdateLinearFit(*spectrum, *graph);
     // A refit giving a calibration line accepts a rejected segment; otherwise the whole readout
     const auto found = std::find(fRejected.begin(), fRejected.end(), std::vector<int>{x, y});
@@ -640,9 +700,8 @@ void TRestDataSetGainMap::RefitFull(size_t peak, const std::pair<double, double>
         RESTError << "TRestDataSetGainMap '" << fName << "': no peak " << peak << RESTendl;
         return;
     }
-    TRestPeakFit::FitPeak(*fFullSpectrum, range.first, range.second, FitName(peak),
-                          TRestPeakFit::ModelFromString(fPeakModel),
-                          TRestPeakFit::BackgroundFromString(fBackground));
+    EstimatePeak(*fFullSpectrum, range.first, range.second, FitName(peak), fPeakEstimator, fPeakModel,
+                 fBackground);
     std::tie(fFullIntercept, fFullSlope) = UpdateLinearFit(*fFullSpectrum, *fFullLinearFit);
     UpdateYAMLFromParams<TRestDataSetGainMap>(fNode);
 }

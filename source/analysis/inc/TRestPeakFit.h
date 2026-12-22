@@ -74,6 +74,14 @@ struct Peak {
 Peak FitPeak(TH1& histogram, double start, double end, const std::string& name, Model model = Model::Gaussian,
              Background background = Background::None);
 
+/// \brief Position of a peak of a histogram in [start, end] (the bins with their center inside) by the median
+/// of its counts, interpolated in its bin, instead of a fit: robust with few entries or asymmetric peaks. The
+/// sigma is half the interval between the 15.87 % and 84.13 % quantiles, the errors those of a gaussian
+/// (sqrt(pi / 2) sigma / sqrt(counts) for the median). It is kept in the histogram as FitPeak does, the TF1
+/// `name`: a gaussian with that mean and sigma and the counts in the window. Not computed (valid false,
+/// mean NaN) with less than 3 bins or no counts in the range; not valid at the edge of the window.
+Peak MedianPeak(TH1& histogram, double start, double end, const std::string& name);
+
 /// \brief Mean of the peak fit `name` kept in a histogram (FitPeak), NaN if there is none
 double GetPeakMean(const TH1& histogram, const std::string& name);
 

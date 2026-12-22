@@ -20,6 +20,7 @@
 #include <THStack.h>
 #include <TROOT.h>
 #include <TRestDAQMonitor.h>
+#include <TRestDataSetGainMap.h>
 #include <TRestDetectorHitsEvent.h>
 #include <TRestDetectorHitsToTrackProcess.h>
 #include <TRestDetectorSignalEvent.h>
@@ -31,7 +32,9 @@
 #include <TRestRawSignalEvent.h>
 #include <TRestRawToDetectorSignalProcess.h>
 #include <TRestRun.h>
+#include <TRestTrack.h>
 #include <TRestTrackEvent.h>
+#include <TRestTrackGainMapProcess.h>
 #include <TTree.h>
 #include <gtest/gtest.h>
 #include <yaml-cpp/yaml.h>
@@ -479,6 +482,137 @@ TEST(HitsToTrack, EmptyEventAndInvalidConfiguration) {
     auto negative = MakeProcess<TRestDetectorHitsToTrackProcess>(
         "hitsToTrack", "attachEnergy: 1\nattachDistance: [-1, 3, 10]");
     EXPECT_THROW(negative->Initialize(), std::runtime_error);
+}
+
+// ---------------------------------------------------------------------------------------------------------
+// TRestTrackGainMapProcess
+// ---------------------------------------------------------------------------------------------------------
+
+namespace {
+/// A gain map (dataset processed by a TRestDataSetGainMap) of 2 x 2 segments of 10 mm around the centre: the
+/// segment x > 0, y > 0 with twice the slope of the whole readout (half the gain), the others with its slope
+std::string WriteGainMap() {
+    const std::string path = std::string(TESTS_WORK_DIR) + "/TrackGainMap.root";
+    TRestDataSetGainMap gainMap(
+        "gainMap", YAML::Load("{class: TRestDataSetGainMap, observable: e, spatialObservableX: x, "
+                              "spatialObservableY: y, peaks: [{energy: 6}], splitX: [-10, 0, 10], "
+                              "splitY: [-10, 0, 10], slope: [[1, 1], [1, 2]], intercept: [[0, 0], [0, 0]], "
+                              "fullSlope: 1}"));
+    TFile file(path.c_str(), "RECREATE");
+    gainMap.Save(&file);
+    return path;
+}
+
+/// A track of `type` (XZ or YZ) along its coordinate from -5 to 5 mm (z = 0, parallel to the readout), hits
+/// of energy 1 except the last one, 3 (the Bragg peak at +5 mm, or at -5 mm with `reversed`)
+void AddStraightTrack(TRestTrackEvent& event, int id, TRestHitsData::REST_HitType type, bool reversed) {
+    event.AddTrack(id, 0);
+    const double nan = std::numeric_limits<double>::quiet_NaN();
+    for (double c : {-5., -3., 3., 5.}) {
+        const double energy = (reversed ? c == -5 : c == 5) ? 3 : 1;
+        const ROOT::Math::XYZVector position =
+            type == TRestHitsData::XZ ? ROOT::Math::XYZVector(c, nan, 0) : ROOT::Math::XYZVector(nan, c, 0);
+        event.AddHitToTrack(position, energy, 0, type);
+    }
+}
+
+std::vector<double> HitEnergies(const TRestTrackEvent& event, int track) {
+    const TRestHits hits = event.GetTrack(track).GetHits();
+    std::vector<double> energies;
+    for (size_t n = 0; n < hits.GetNumberOfHits(); n++) energies.push_back(hits.GetEnergy(n));
+    return energies;
+}
+
+void ExpectEnergies(const std::vector<double>& energies, const std::vector<double>& expected) {
+    ASSERT_EQ(energies.size(), expected.size());
+    for (size_t n = 0; n < energies.size(); n++) EXPECT_NEAR(energies[n], expected[n], 1e-5) << n;
+}
+}  // namespace
+
+TEST(TrackGainMap, ProjectionsPairedAlongTheTracks) {
+    const std::string path = WriteGainMap();
+    auto process = MakeProcess<TRestTrackGainMapProcess>(
+        "trackGainMap", "gainMap: \"" + path + "\"\nprojections: [xz, YZ]\nobservables: [all]");
+    EXPECT_EQ(process->GetInputEvent(), "TRestTrackEvent");
+    EXPECT_EQ(process->GetOutputEvent(), "TRestTrackEvent");
+    EXPECT_EQ(process->fProjections, (std::vector<std::string>{"XZ", "YZ"}));
+    ObservableRun obs;
+    obs.Init(*process);
+
+    // Both tracks from -5 to +5 mm: the hits at +3 and +5 mm of each one are at x > 0 and y > 0 (factor 2), a
+    // secondary XZ track (ID 3) is not corrected
+    TRestTrackEvent input;
+    input.SetID(4);
+    AddStraightTrack(input, 1, TRestHitsData::XZ, false);
+    AddStraightTrack(input, 2, TRestHitsData::YZ, false);
+    input.AddTrack(3, 1);
+    input.AddHitToTrack(ROOT::Math::XYZVector(8, std::numeric_limits<double>::quiet_NaN(), 0), 0.5, 0,
+                        TRestHitsData::XZ);
+    TRestTrackEvent output;
+    ASSERT_TRUE(process->ProcessEvent(input, output));
+    EXPECT_EQ(output.GetID(), 4);
+    ASSERT_EQ(output.GetNumberOfTracks(), 3);
+    EXPECT_EQ(output.GetTrackID(2), 3);
+    EXPECT_EQ(output.GetParentID(2), 1);
+    EXPECT_TRUE(output.isXZ(0));
+    EXPECT_TRUE(output.isYZ(1));
+    ExpectEnergies(HitEnergies(output, 0), {1, 1, 2, 6});
+    ExpectEnergies(HitEnergies(output, 1), {1, 1, 2, 6});
+    ExpectEnergies(HitEnergies(output, 2), {0.5});
+    EXPECT_NEAR(obs.Get<double>("trackGainMap_CorrectedEnergyFraction"), 12 / 12.5, 1e-9);
+    EXPECT_NEAR(obs.Get<double>("trackGainMap_MeanCorrection"), 20. / 12, 1e-9);
+
+    // The YZ track the other way (Bragg peak at -5 mm): the X of +5 mm goes with the Y of -5 mm, no hit in
+    // the segment x > 0, y > 0
+    TRestTrackEvent crossed;
+    AddStraightTrack(crossed, 1, TRestHitsData::XZ, false);
+    AddStraightTrack(crossed, 2, TRestHitsData::YZ, true);
+    ASSERT_TRUE(process->ProcessEvent(crossed, output));
+    ExpectEnergies(HitEnergies(output, 0), {1, 1, 1, 3});
+    ExpectEnergies(HitEnergies(output, 1), {3, 1, 1, 1});
+    EXPECT_NEAR(obs.Get<double>("trackGainMap_CorrectedEnergyFraction"), 1, 1e-9);
+    EXPECT_NEAR(obs.Get<double>("trackGainMap_MeanCorrection"), 1, 1e-9);
+
+    // Without a YZ track nothing is corrected
+    TRestTrackEvent single;
+    AddStraightTrack(single, 1, TRestHitsData::XZ, false);
+    ASSERT_TRUE(process->ProcessEvent(single, output));
+    ExpectEnergies(HitEnergies(output, 0), {1, 1, 1, 3});
+    EXPECT_NEAR(obs.Get<double>("trackGainMap_CorrectedEnergyFraction"), 0, 1e-9);
+    EXPECT_NEAR(obs.Get<double>("trackGainMap_MeanCorrection"), 1, 1e-9);
+    process->EndProcess();
+
+    // Events without tracks are rejected
+    TRestTrackEvent empty;
+    EXPECT_FALSE(process->ProcessEvent(empty, output));
+}
+
+TEST(TrackGainMap, HitsAtTheirPositionAndInvalidConfiguration) {
+    const std::string path = WriteGainMap();
+    auto process = MakeProcess<TRestTrackGainMapProcess>("trackGainMap", "gainMap: \"" + path + "\"");
+    process->Initialize();
+    TRestTrackEvent input;
+    input.AddTrack(1, 0);
+    input.AddHitToTrack(ROOT::Math::XYZVector(5, 5, 1), 1, 0, TRestHitsData::XYZ);
+    input.AddHitToTrack(ROOT::Math::XYZVector(-5, 5, 1), 1, 0, TRestHitsData::XYZ);
+    // Outside the edges: the last segment
+    input.AddHitToTrack(ROOT::Math::XYZVector(20, 20, 1), 1, 0, TRestHitsData::XYZ);
+    TRestTrackEvent output;
+    ASSERT_TRUE(process->ProcessEvent(input, output));
+    ExpectEnergies(HitEnergies(output, 0), {2, 1, 2});
+
+    for (const std::string projections : {"[XZ]", "[XZ, XZ]", "[XZ, XYZ]", "[XZ, Z]"}) {
+        EXPECT_THROW(MakeProcess<TRestTrackGainMapProcess>("trackGainMap", "projections: " + projections),
+                     std::runtime_error)
+            << projections;
+    }
+    EXPECT_THROW(MakeProcess<TRestTrackGainMapProcess>("trackGainMap", "projections: [XZ, UV]"),
+                 std::exception);
+    auto noMap = MakeProcess<TRestTrackGainMapProcess>("trackGainMap", "projections: [XZ, YZ]");
+    EXPECT_THROW(noMap->Initialize(), std::runtime_error);
+    auto missing = MakeProcess<TRestTrackGainMapProcess>(
+        "trackGainMap", "gainMap: \"" + std::string(TESTS_WORK_DIR) + "/no_such_file.root\"");
+    EXPECT_THROW(missing->Initialize(), std::runtime_error);
 }
 
 // ---------------------------------------------------------------------------------------------------------

@@ -7,6 +7,19 @@ requests.
 
 ## Unreleased
 
+- TRestTrackGainMapProcess (connectors library): the gain map of a dataset (TRestDataSetGainMap) applied to
+  each hit of the tracks of an event, for the tracks that cross regions of different gain (e.g. alphas): the
+  energy of each hit multiplied by the calibration of its segment relative to that of the whole readout.
+  With two complementary `projections` (strips, `[XZ, YZ]`), the missing coordinate of a hit comes from the
+  straight line of the main track of the other projection, oriented by its Bragg peak, at the same fraction
+  of the track.
+- TRestDataSetGainMap: `peakEstimator: median`, the position of each peak by the median of the counts in its
+  window instead of a fit (TRestPeakFit::MedianPeak), robust for segments of few entries or asymmetric
+  peaks: for the alphas of AlphaCAMM, 15 mm segments with 50 to 300 tracks each give a narrower line than
+  the fits of 30 mm segments. `fillRejected`: a rejected segment takes the mean calibration of its valid
+  neighbours instead of that of the whole readout, far from it when the gain changes by 20 % between
+  regions.
+
 ## 3.4.0 (2026-12-22)
 
 The rest of the code review (#30 to #37): bugs fixed, open decisions, robustness, structure and tests;
