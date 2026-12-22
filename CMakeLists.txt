@@ -1,7 +1,7 @@
 cmake_minimum_required(VERSION 3.18)
 project(
   REST
-  VERSION 3.3.0
+  VERSION 3.4.0
   LANGUAGES CXX)
 
 # ---------------------------------------------------------------------------
