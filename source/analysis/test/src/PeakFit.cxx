@@ -200,6 +200,40 @@ TEST(PeakFit, NotFittedWithoutBinsOrCounts) {
     EXPECT_TRUE(std::isnan(noCounts.mean));
 }
 
+TEST(PeakFit, MedianPeak) {
+    // The median and the half width of the central 68 % of a gaussian, its errors those of a gaussian
+    TH1D histogram = GaussianSpectrum("median", 20000, 50, 5);
+    const auto peak = TRestPeakFit::MedianPeak(histogram, 20, 80, "g0");
+    EXPECT_TRUE(peak.valid);
+    EXPECT_NEAR(peak.mean, 50, 0.15);
+    EXPECT_NEAR(peak.sigma, 5, 0.15);
+    EXPECT_NEAR(peak.meanError, std::sqrt(M_PI / 2) * peak.sigma / std::sqrt(20000.), 1e-9);
+    EXPECT_NEAR(peak.signal, 20000, 5);
+    // Kept in the histogram as a fit: a gaussian in counts per bin (width 1) with the counts of the window
+    EXPECT_DOUBLE_EQ(TRestPeakFit::GetPeakMean(histogram, "g0"), peak.mean);
+    TF1* stored = histogram.GetFunction("g0");
+    ASSERT_NE(stored, nullptr);
+    EXPECT_NEAR(stored->Integral(20, 80), 20000, 50);
+
+    // A low energy tail shifts the median less than the mean of the window
+    TH1D tail = GaussianSpectrum("tail", 20000, 50, 5);
+    TRandom3 random(99);
+    for (int i = 0; i < 2000; i++) tail.Fill(random.Uniform(25, 45));
+    const auto withTail = TRestPeakFit::MedianPeak(tail, 20, 80, "g0");
+    EXPECT_GT(withTail.mean, tail.GetMean() + 0.5);
+    EXPECT_NEAR(withTail.mean, 50, 1.5);
+
+    // Not computed with less than 3 bins or no counts
+    const auto narrow = TRestPeakFit::MedianPeak(histogram, 50, 51, "g1");
+    EXPECT_FALSE(narrow.valid);
+    EXPECT_TRUE(std::isnan(narrow.mean));
+    TH1D empty = MakeHistogram("emptyMedian");
+    const auto noCounts = TRestPeakFit::MedianPeak(empty, 20, 80, "g0");
+    EXPECT_FALSE(noCounts.valid);
+    EXPECT_TRUE(std::isnan(noCounts.mean));
+    EXPECT_EQ(empty.GetFunction("g0"), nullptr);
+}
+
 TEST(PeakFit, EstimateWindow) {
     TH1D histogram = MakeHistogram("window");
     histogram.SetBinContent(51, 100);  // maximum at 50.5

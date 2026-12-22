@@ -525,7 +525,7 @@ are not migrated.
 | TRestDetectorHitmapAnalysisProcess | Not migrated: TRestDetectorHitsTransformationProcess + MeanX/Y/Z |
 | TRestDetectorHitsReductionProcess | Not migrated: TRestTrackReductionProcess |
 | TRestDetectorSingleChannelAnalysisProcess | TRestDataSetChannelGain (dataset process: least squares gains of all the channels, groups balanced) + TRestDetectorHitsToSignalProcess `channelGains` (the gains given to the simulation, the data not corrected) |
-| TRestDetectorGainMap, TRestDetectorPositionMappingProcess | Not migrated: TRestDataSetGainMap |
+| TRestDetectorGainMap, TRestDetectorPositionMappingProcess | Not migrated: TRestDataSetGainMap (TRestTrackGainMapProcess applies it to the hits of the tracks) |
 | TRestDetectorSignalChannelActivityProcess | Not migrated: TRestAnalysisPlot of SignalsID/SignalsPhysicalID (`connectors/examples/ChannelActivity.yaml`) |
 | TRestDetectorHitsShuffleProcess, TRestDetectorHits3DReconstructionProcess, TRestDetectorTriggerAnalysisProcess, TRestDetectorDaqChannelSwitchingProcess, TRestDetector | Not migrated |
 | TRestDetectorHitsEventViewer, TRestDetectorReadoutEventViewer, TRestDetectorSignalViewerProcess | Not migrated (DrawEvent, TRestBrowser, TRestEventViewer) |
@@ -567,7 +567,7 @@ are not migrated.
 | TRestGeant4ToDetectorHitsProcess, TRestDetectorHitsToTrackProcess | Same names |
 | TRestDetectorHitsToTrackFastProcess | Not migrated (TRestDetectorHitsToTrackProcess is as fast) |
 | TRestTrackToDetectorHitsProcess, TRestRawReadoutAnalysisProcess, TRestRawReadoutMetadataProcess | Not migrated |
-| — | New: TRestDAQViewer |
+| — | New: TRestDAQViewer, TRestTrackGainMapProcess |
 
 ### Halo (`libraries/halo`, legacy halolib, its own repository)
 

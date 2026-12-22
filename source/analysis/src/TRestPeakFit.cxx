@@ -168,6 +168,54 @@ Peak FitPeak(TH1& histogram, double start, double end, const std::string& name, 
     return peak;
 }
 
+Peak MedianPeak(TH1& histogram, double start, double end, const std::string& name) {
+    Peak peak;
+    RemoveFunction(histogram, name);
+
+    // The bins with their center in [start, end], as FitPeak
+    const TAxis* axis = histogram.GetXaxis();
+    int first = std::max(axis->FindFixBin(start), 1);
+    int last = std::min(axis->FindFixBin(end), axis->GetNbins());
+    if (axis->GetBinCenter(first) < start) first++;
+    if (axis->GetBinCenter(last) > end) last--;
+    if (last - first < 2) return peak;
+    double total = 0;
+    for (int bin = first; bin <= last; bin++) total += std::max(histogram.GetBinContent(bin), 0.);
+    if (total <= 0) return peak;
+
+    // Quantile of the counts, interpolated linearly in its bin
+    auto quantile = [&](double fraction) {
+        const double target = fraction * total;
+        double cumulative = 0;
+        for (int bin = first; bin <= last; bin++) {
+            const double content = std::max(histogram.GetBinContent(bin), 0.);
+            if (content > 0 && cumulative + content >= target)
+                return axis->GetBinLowEdge(bin) + axis->GetBinWidth(bin) * (target - cumulative) / content;
+            cumulative += content;
+        }
+        return axis->GetBinUpEdge(last);
+    };
+    peak.mean = quantile(0.5);
+    peak.sigma = 0.5 * (quantile(0.841345) - quantile(0.158655));
+    peak.meanError = std::sqrt(M_PI / 2) * peak.sigma / std::sqrt(total);
+    peak.sigmaError = peak.sigma / std::sqrt(2 * total);
+    peak.signal = total;
+    peak.valid = peak.sigma > 0 && !IsAtWindowEdge(histogram, peak.mean, start, end);
+
+    // A gaussian with the scale of the histogram (counts per bin), kept in it as a fit
+    const double low = axis->GetBinLowEdge(first), high = axis->GetBinUpEdge(last);
+    const double binWidth = (high - low) / (last - first + 1);
+    auto* fit =
+        new TF1(name.c_str(), "[Constant]*exp(-0.5*((x-[Mean])/[Sigma])^2)", low, high, TF1::EAddToList::kNo);
+    fit->SetParameter("Constant", peak.sigma > 0 ? total * binWidth / (std::sqrt(2 * M_PI) * peak.sigma) : 0);
+    fit->SetParameter("Mean", peak.mean);
+    fit->SetParameter("Sigma", peak.sigma);
+    fit->SetParError(fit->GetParNumber("Mean"), peak.meanError);
+    fit->SetParError(fit->GetParNumber("Sigma"), peak.sigmaError);
+    histogram.GetListOfFunctions()->Add(fit);
+    return peak;
+}
+
 double GetPeakMean(const TH1& histogram, const std::string& name) {
     const TF1* fit = histogram.GetFunction(name.c_str());
     const int parameter = fit ? fit->GetParNumber("Mean") : -1;

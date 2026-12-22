@@ -46,6 +46,9 @@ class TRestDataSetGainMap : public TRestDataSetProcess {
     /// \brief The calibration line from the peak fits g0, g1... kept in the spectrum (after a refit):
     /// (intercept, slope)
     std::pair<double, double> UpdateLinearFit(TH1D& spectrum, TGraph& graph) const;
+    /// \brief fillRejected: each rejected segment gets the mean slope and intercept of its valid neighbours
+    /// (the 8 around it, those not rejected); the whole readout if it has none
+    void FillRejected();
 
    protected:
     /// \brief Divides the extent of the readout of the reference in segments (splitX, splitY, unless
@@ -92,6 +95,9 @@ class TRestDataSetGainMap : public TRestDataSetProcess {
     std::string fPeakModel = "gaussian";
     /// Background under the peaks: "none" (as legacy), "constant" or "linear" (TRestPeakFit)
     std::string fBackground = "none";
+    /// Position of the peaks: "fit" (peakModel and background) or "median" (the median of the counts in the
+    /// window of the peak, TRestPeakFit::MedianPeak)
+    std::string fPeakEstimator = "fit";
     /// Half width of the fit window of a peak without range, relative to its estimated position
     double fWindow = 0.2;
     /// Search each peak in its range (or estimated window) and fit it around the peak found
@@ -102,7 +108,10 @@ class TRestDataSetGainMap : public TRestDataSetProcess {
     int fMinEntries = 0;
     /// A segment with a relative gain (fullSlope / slope) further from 1 is rejected; 0: no limit
     double fMaxGainDeviation = 0;
-    /// Results: the rejected segments [x, y], calibrated with the whole readout
+    /// A rejected segment takes the mean calibration of its valid neighbours (the 8 around it), instead of
+    /// the whole readout (if it has none)
+    bool fFillRejected = false;
+    /// Results: the rejected segments [x, y], calibrated with the whole readout (or their neighbours)
     std::vector<std::vector<int>> fRejected = {};
     /// Results: the reason of each rejected segment (as rejected)
     std::vector<std::string> fRejectionReasons = {};

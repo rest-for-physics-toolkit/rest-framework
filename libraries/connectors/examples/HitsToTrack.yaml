@@ -41,6 +41,15 @@ manager:
       # strips in X and Y)
       attachEnergy: 0
       attachDistance: [2.5mm, 2.5mm, 4mm]
+    # Optional: energy of the hits corrected for the gain of the readout at their position, with the gain
+    # map of a dataset processed by a TRestDataSetGainMap (see libraries/detector/examples)
+    # trackGainMap:
+    #   class: "TRestTrackGainMapProcess"
+    #   gainMap: "<dataset with the gain map>"
+    #   projections: ["XZ", "YZ"]  # strips: the missing coordinate from the track of the other projection
+    #   observables:
+    #     - "CorrectedEnergyFraction"
+    #     - "MeanCorrection"
     trackAnalysis:
       class: "TRestTrackAnalysisProcess"
       projections: ["XZ", "YZ"]  # strip readout: X and Y tracks

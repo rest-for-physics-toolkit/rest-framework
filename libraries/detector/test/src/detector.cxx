@@ -3481,6 +3481,43 @@ TEST(DataSetGainMap, RejectedSegments) {
     EXPECT_NE(title.find("rejected"), std::string::npos) << title;
 }
 
+TEST(DataSetGainMap, MedianAndFilledSegments) {
+    // The position of the peaks by the median of their windows: the same calibration as the fits
+    YAML::Node config = YAML::Load(kGainMapConfig);
+    config["peakEstimator"] = "Median";
+    TRestDataSet dataSet(WriteGainMapDataSet());
+    TRestDataSetGainMap median("gainMap", config);
+    EXPECT_EQ(median.fPeakEstimator, "median");
+    median.ObtainParameters(dataSet, nullptr);
+    EXPECT_TRUE(median.fRejected.empty());
+    EXPECT_NEAR(median.GetSlope(-5, 0), 0.01, 1e-4);
+    EXPECT_NEAR(median.GetSlope(5, 0), 0.005, 5e-5);
+    EXPECT_NEAR(median.fFullSlope, 0.01, 1e-4);
+    // A refit uses the median too
+    median.RefitAt(5, 0, 22.5, {4000, 5000});
+    EXPECT_NEAR(median.GetSlope(5, 0), 0.005, 5e-5);
+
+    // fillRejected: the right half rejected (maxGainDeviation) takes the calibration of its only valid
+    // neighbour, the left half, instead of the whole readout
+    config["maxGainDeviation"] = 0.3;
+    config["fillRejected"] = true;
+    TRestDataSetGainMap filled("gainMap", config);
+    filled.ObtainParameters(dataSet, nullptr);
+    EXPECT_TRUE(filled.IsRejected(1, 0));
+    EXPECT_NE(filled.GetRejection(1, 0).find("filled with 1 neighbours"), std::string::npos)
+        << filled.GetRejection(1, 0);
+    EXPECT_DOUBLE_EQ(filled.GetSlope(5, 0), filled.GetSlope(-5, 0));
+    EXPECT_DOUBLE_EQ(filled.GetIntercept(5, 0), filled.GetIntercept(-5, 0));
+
+    // Both rejected (minEntries): no valid neighbour, the whole readout
+    config["minEntries"] = 7000;
+    TRestDataSetGainMap none("gainMap", config);
+    none.ObtainParameters(dataSet, nullptr);
+    EXPECT_EQ(none.fRejected.size(), 2u);
+    EXPECT_DOUBLE_EQ(none.GetSlope(5, 0), none.fFullSlope);
+    EXPECT_EQ(none.GetRejection(1, 0).find("filled"), std::string::npos);
+}
+
 TEST(DataSetGainMap, EmptySpectrumNotCalibrated) {
     // A range above every event: the spectra are empty, the energies NaN (not 0 keV, a valid energy)
     YAML::Node config = YAML::Load(kGainMapConfig);
@@ -3517,6 +3554,9 @@ TEST(DataSetGainMap, Errors) {
     negative = YAML::Load(kGainMapConfig);
     negative["maxGainDeviation"] = -0.1;
     EXPECT_THROW(TRestDataSetGainMap("gainMap", negative), std::runtime_error);
+    YAML::Node estimator = YAML::Load(kGainMapConfig);
+    estimator["peakEstimator"] = "mode";
+    EXPECT_THROW(TRestDataSetGainMap("gainMap", estimator), std::invalid_argument);
 
     // Segments without edges need the readout of the dataset (none here)
     YAML::Node segments = YAML::Load(kGainMapConfig);
