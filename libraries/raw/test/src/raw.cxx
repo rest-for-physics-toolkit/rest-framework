@@ -2,9 +2,13 @@
 /// TRestRawSignalData and the processing processes, with events built in memory and the processes configured
 /// from YAML strings. The observables are read from an analysis tree in memory bound to a TRestRun without
 /// files (TRestRun::fOutputAnalysisTree), as the process managers do. A pipeline (TRestEventProcessManager)
-/// is run by a TRestManager on a small feminos-daq file written in the work directory; a small .aqs file of
-/// the Feminos cards cut in an event is read by TRestRawMultiFEMINOSToSignalProcess. The event is also
-/// drawn (DrawEvent) in a canvas in batch mode.
+/// is run by a TRestManager on a small feminos-daq file written in the work directory; small .aqs files of
+/// the Feminos cards (synthetic frames: several cards in a built event, the header of the next event at the
+/// end of a frame, time bins of zero suppression, the 48-bit timestamp, files cut in an event or a frame)
+/// are read by TRestRawMultiFEMINOSToSignalProcess, and FEMDAQ files with restarted and repeated event IDs by
+/// TRestRawFemDAQToSignalProcess. TRestRawDAQMetadata (sizes and limits) and TRestRawDAQSignalEvent (FEM
+/// entries copied, moved and stored in a tree) are also tested. The event is also drawn (DrawEvent) in a
+/// canvas in batch mode.
 
 #include <TCanvas.h>
 #include <TFile.h>
@@ -21,6 +25,8 @@
 #include <TRestPulseShapeAnalysis.h>
 #include <TRestRawBaseLineCorrectionProcess.h>
 #include <TRestRawCommonNoiseReductionProcess.h>
+#include <TRestRawDAQMetadata.h>
+#include <TRestRawDAQSignalEvent.h>
 #include <TRestRawFemDAQToSignalProcess.h>
 #include <TRestRawFeminosRootToSignalProcess.h>
 #include <TRestRawMultiFEMINOSToSignalProcess.h>
@@ -41,11 +47,13 @@
 #include <climits>
 #include <cmath>
 #include <cstdlib>
+#include <filesystem>
 #include <fstream>
 #include <memory>
 #include <numeric>
 #include <stdexcept>
 #include <string>
+#include <tuple>
 #include <vector>
 
 namespace {
@@ -1656,4 +1664,414 @@ TEST(RawMultiFEMINOSToSignal, IncompleteEventAtTheEndOfTheFile) {
     EXPECT_NE(warning.find("event 2 incomplete at the end of the file (1 signals"), std::string::npos)
         << warning;
     process.EndProcess();
+}
+
+// ---------------------------------------------------------------------------------------------------------
+// Feminos frames (.aqs), FEMDAQ event IDs, restDAQ metadata and events
+// ---------------------------------------------------------------------------------------------------------
+
+namespace {
+
+/// An .aqs file in the work directory: the header (string prefix, start time of the run 1700000000 s,
+/// unless `header` is false) and the blocks of short words one after the other
+std::string WriteAqs(const std::string& name, const std::vector<std::vector<unsigned short>>& blocks,
+                     bool header = true) {
+    const std::string path = std::string(TESTS_WORK_DIR) + "/multifeminos_" + name + ".aqs";
+    std::ofstream file(path, std::ios::binary);
+    auto write = [&file](const std::vector<unsigned short>& words) {
+        file.write(reinterpret_cast<const char*>(words.data()), words.size() * sizeof(unsigned short));
+    };
+    if (header) {
+        write({0x0100});
+        const int startTime = 1700000000;
+        file.write(reinterpret_cast<const char*>(&startTime), sizeof(int));
+    }
+    for (const auto& block : blocks) write(block);
+    return path;
+}
+
+/// A data frame: its prefix, its size in bytes (the whole frame: prefix, size, content and end of frame),
+/// the content and the end of frame
+std::vector<unsigned short> Frame(const std::vector<unsigned short>& content) {
+    std::vector<unsigned short> frame = {0x0800, static_cast<unsigned short>(2 * (content.size() + 3))};
+    frame.insert(frame.end(), content.begin(), content.end());
+    frame.push_back(0x000F);
+    return frame;
+}
+
+/// The word of a channel: 14-bit content, card (5 bits), chip (2 bits), channel (7 bits)
+unsigned short Channel(int card, int chip, int channel) {
+    return static_cast<unsigned short>(0xC000 | (card << 9) | (chip << 7) | channel);
+}
+
+/// A FEMDAQ file (tree SignalEvent) with one event per ID, at the time 10 s times its entry, each with
+/// the signal 1 (512 samples of 250)
+std::string WriteFemDAQFile(const std::string& name, const std::vector<int>& eventIDs) {
+    const std::string path = std::string(TESTS_WORK_DIR) + "/femdaq_" + name + ".root";
+    TFile file(path.c_str(), "RECREATE");
+    TTree tree("SignalEvent", "SignalEvent");
+    double timestamp = 0;
+    int eventID = 0;
+    std::vector<int> ids = {1};
+    std::vector<short> pulses(512, 250);
+    tree.Branch("timestamp", &timestamp);
+    tree.Branch("eventID", &eventID);
+    tree.Branch("signalsID", &ids);
+    tree.Branch("pulses", &pulses);
+    for (size_t n = 0; n < eventIDs.size(); n++) {
+        timestamp = 10. * n;
+        eventID = eventIDs[n];
+        tree.Fill();
+    }
+    tree.Write();
+    return path;
+}
+
+}  // namespace
+
+TEST(RawMultiFEMINOSToSignal, BuiltEventOfSeveralCards) {
+    // A built event with its size (PFX_SOBE_SIZE and two words) and the frames of two cards with the same
+    // Start of Event: timestamp words (16 LSBs first) 1, 2, 3 and event count words (16 LSBs first) 2, 1.
+    // Card 0: chip 0 channel 5 and chip 3 channel 71; card 2: chip 1 channel 10
+    const std::vector<unsigned short> start = {0x00F0, 0x0001, 0x0002, 0x0003, 0x0002, 0x0001};
+    std::vector<unsigned short> card0 = start, card2 = start;
+    card0.insert(card0.end(), {Channel(0, 0, 5), 0x3064, Channel(0, 3, 71), 0x3020, 0x00E0, 0x0000});
+    card2.insert(card2.end(), {Channel(2, 1, 10), 0x3050, 0x00E0, 0x0000});
+    const std::string path =
+        WriteAqs("built_event", {{0x0006, 0x0040, 0x0000}, Frame(card0), Frame(card2), {0x0008}});
+
+    TRestRun run;
+    run.SetInputFileName(path);
+    TRestRawMultiFEMINOSToSignalProcess process("feminos", YAML::Load("{verbose: warning}"));
+    process.SetRunInfo(&run);
+    process.Initialize();
+
+    TRestRawSignalEvent input, output;
+    ::testing::internal::CaptureStdout();
+    ASSERT_TRUE(process.ProcessEvent(input, output));
+    std::string warning = ::testing::internal::GetCapturedStdout();
+    EXPECT_EQ(warning.find("out of sync"), std::string::npos) << warning;
+    // The event count of 32 bits: 1 * 65536 + 2
+    EXPECT_EQ(output.GetID(), 65538);
+    // The 48-bit timestamp in 10 ns ticks: 3 * 2^32 + 2 * 2^16 + 1
+    const double time = 1700000000. + (3. * 4294967296. + 2. * 65536. + 1.) * 1e-8;
+    EXPECT_NEAR(output.GetTime(), time, 1e-6);
+    EXPECT_NEAR(run.GetStartTime(), time, 1e-6);
+    EXPECT_NEAR(run.GetEndTime(), time, 1e-6);
+    // The signals of both cards in one event, DAQ id channel + 72 * (4 * card + chip)
+    ASSERT_EQ(output.GetNumberOfSignals(), 3);
+    EXPECT_EQ(output.GetSignalByID(5).GetPoint(0), 100);
+    EXPECT_EQ(output.GetSignalByID(71 + 72 * 3).GetPoint(0), 32);
+    EXPECT_EQ(output.GetSignalByID(10 + 72 * 9).GetPoint(0), 80);
+    EXPECT_EQ(output.GetSignalByID(10 + 72 * 9).GetNPoints(), 512);
+
+    EXPECT_FALSE(process.ProcessEvent(input, output));
+    EXPECT_TRUE(process.InputFinished());
+    ::testing::internal::CaptureStdout();
+    process.EndProcess();
+    warning = ::testing::internal::GetCapturedStdout();
+    EXPECT_EQ(warning.find("out of sync"), std::string::npos) << warning;
+
+    // Initialized twice without EndProcess: the file opened first is closed (no descriptor left open)
+    // and the event is read again from the start of the file
+    auto openFiles = [] {
+        const std::filesystem::directory_iterator fds("/dev/fd");
+        return std::distance(std::filesystem::begin(fds), std::filesystem::end(fds));
+    };
+    const auto filesBefore = openFiles();
+    process.Initialize();
+    process.Initialize();
+    ASSERT_TRUE(process.ProcessEvent(input, output));
+    EXPECT_EQ(output.GetID(), 65538);
+    process.EndProcess();
+    EXPECT_EQ(openFiles(), filesBefore);
+}
+
+TEST(RawMultiFEMINOSToSignal, NextEventHeaderAndTimeBins) {
+    // Frames outside built events, timestamps in 10 ns ticks.
+    // Event 1 (timestamp 1000): channel 5 with two pulses (zero suppression), from the time bins 10 (100,
+    // 50) and 20 (16); its frame ends with the Start of Event of the event 2 (timestamp 65536)
+    std::vector<unsigned short> event1 = {0x00F0, 1000, 0, 0, 1, 0, Channel(0, 0, 5)};
+    event1.insert(event1.end(), {0x0E0A, 0x3064, 0x3032, 0x0E14, 0x3010, 0x00E0, 0});
+    event1.insert(event1.end(), {0x00F0, 0, 1, 0, 2, 0});
+    // Event 2: its channel 7 in the next frame, without its own Start of Event
+    const std::vector<unsigned short> event2 = {Channel(0, 0, 7), 0x3050, 0x00E0, 0};
+    // Event 3 without signals; event 4 (timestamp 3 * 65536) with the channel 8 without samples and the
+    // channel 9 with a sample at the time bin 31
+    const std::vector<unsigned short> event3 = {0x00F0, 0, 2, 0, 3, 0, 0x00E0, 0};
+    const std::vector<unsigned short> event4 = {
+        0x00F0, 0, 3, 0, 4, 0, Channel(0, 0, 8), Channel(0, 0, 9), 0x0E1F, 0x3001, 0x00E0, 0};
+    const std::string path =
+        WriteAqs("next_header", {Frame(event1), Frame(event2), Frame(event3), Frame(event4)});
+
+    TRestRun run;
+    run.SetInputFileName(path);
+    TRestRawMultiFEMINOSToSignalProcess process("feminos", YAML::Load("{verbose: warning}"));
+    process.SetRunInfo(&run);
+    process.Initialize();
+
+    TRestRawSignalEvent input, output;
+    ASSERT_TRUE(process.ProcessEvent(input, output));
+    EXPECT_EQ(output.GetID(), 1);
+    EXPECT_NEAR(output.GetTime(), 1700000000. + 1000e-8, 1e-6);
+    ASSERT_EQ(output.GetNumberOfSignals(), 1);
+    const auto& signal = output.GetSignal(0);
+    EXPECT_EQ(signal.GetSignalID(), 5);
+    ASSERT_EQ(signal.GetNPoints(), 512);
+    // The samples at their time bins, 0 in the bins not sent
+    const std::vector<std::pair<int, short>> samples = {{0, 0},  {9, 0},  {10, 100}, {11, 50},
+                                                        {12, 0}, {19, 0}, {20, 16},  {21, 0}};
+    for (const auto& [bin, value] : samples) {
+        EXPECT_EQ(signal.GetPoint(bin), value) << bin;
+    }
+
+    // The header of the event 2 from the end of the previous frame
+    ASSERT_TRUE(process.ProcessEvent(input, output));
+    EXPECT_EQ(output.GetID(), 2);
+    EXPECT_NEAR(output.GetTime(), 1700000000. + 65536e-8, 1e-6);
+    ASSERT_EQ(output.GetNumberOfSignals(), 1);
+    EXPECT_EQ(output.GetSignal(0).GetSignalID(), 7);
+    EXPECT_EQ(output.GetSignal(0).GetPoint(0), 80);
+
+    // The event 3 skipped with a warning; the channel 8 of the event 4 not added
+    ::testing::internal::CaptureStdout();
+    ASSERT_TRUE(process.ProcessEvent(input, output));
+    std::string warning = ::testing::internal::GetCapturedStdout();
+    EXPECT_NE(warning.find("event 3 without signals, skipped"), std::string::npos) << warning;
+    EXPECT_EQ(output.GetID(), 4);
+    ASSERT_EQ(output.GetNumberOfSignals(), 1);
+    EXPECT_EQ(output.GetSignal(0).GetSignalID(), 9);
+    EXPECT_EQ(output.GetSignal(0).GetPoint(30), 0);
+    EXPECT_EQ(output.GetSignal(0).GetPoint(31), 1);
+
+    EXPECT_FALSE(process.ProcessEvent(input, output));
+    EXPECT_TRUE(process.InputFinished());
+    // The run from the first event to the last one read
+    EXPECT_NEAR(run.GetStartTime(), 1700000000. + 1000e-8, 1e-6);
+    EXPECT_NEAR(run.GetEndTime(), 1700000000. + 3. * 65536e-8, 1e-6);
+    // The header of the next event at the end of a frame is not a channel after the end of the event
+    ::testing::internal::CaptureStdout();
+    process.EndProcess();
+    warning = ::testing::internal::GetCapturedStdout();
+    EXPECT_EQ(warning.find("channels after the end"), std::string::npos) << warning;
+}
+
+TEST(RawMultiFEMINOSToSignal, TruncatedFrameAndInvalidWords) {
+    // Event 1, then a frame of 26 bytes cut after its first 6 words (the file ends in the frame)
+    std::vector<unsigned short> cut = Frame({0x00F0, 0, 0, 0, 2, 0, Channel(0, 0, 6), 0x3064, 0x00E0, 0});
+    ASSERT_EQ(cut[1], 26);
+    cut.resize(6);
+    const std::vector<unsigned short> event1 = {0x00F0, 0, 0, 0, 1, 0, Channel(0, 0, 5), 0x3064, 0x00E0, 0};
+    const std::string truncated = WriteAqs("truncated_frame", {Frame(event1), cut});
+
+    TRestRun run;
+    run.SetInputFileName(truncated);
+    TRestRawMultiFEMINOSToSignalProcess process("feminos", YAML::Load("{verbose: warning}"));
+    process.SetRunInfo(&run);
+    process.Initialize();
+    TRestRawSignalEvent input, output;
+    ASSERT_TRUE(process.ProcessEvent(input, output));
+    EXPECT_EQ(output.GetID(), 1);
+    ::testing::internal::CaptureStdout();
+    EXPECT_FALSE(process.ProcessEvent(input, output));
+    const std::string warning = ::testing::internal::GetCapturedStdout();
+    EXPECT_NE(warning.find("incomplete frame at the end of the file"), std::string::npos) << warning;
+    EXPECT_TRUE(process.InputFinished());
+    process.EndProcess();
+
+    // A word that is not a prefix of the format, a frame of 2 bytes (shorter than its prefix and size)
+    auto expectThrow = [&](const std::string& name, const std::vector<unsigned short>& words) {
+        run.SetInputFileName(WriteAqs(name, {words}));
+        process.Initialize();
+        EXPECT_THROW(process.ProcessEvent(input, output), std::runtime_error) << name;
+        process.EndProcess();
+    };
+    expectThrow("invalid_word", {0x1234});
+    expectThrow("short_frame", {0x0800, 2});
+    // A file without the string prefix of its header
+    run.SetInputFileName(WriteAqs("no_header", {Frame({0x00F0, 0, 0, 0, 1, 0, 0x00E0, 0})}, false));
+    EXPECT_THROW(process.Initialize(), std::runtime_error);
+    process.EndProcess();
+}
+
+TEST(RawFemDAQToSignal, FixEventIDs) {
+    // Event IDs of the DAQ: 3, 4, a restart (0, 1), another restart (0, 1), the ID 1 twice more (a FEM
+    // that restarted its counter, still synchronized), then 2
+    const std::string path = WriteFemDAQFile("fix_ids", {3, 4, 0, 1, 0, 1, 1, 1, 2});
+    TRestRun run;
+    // (event ID, subevent ID, time) of the events read, and the warnings of the initialization
+    auto readAll = [&run, &path](const std::string& fixEventIDs, std::string& warnings) {
+        TRestRawFemDAQToSignalProcess process(
+            "femdaq", YAML::Load("{inputFileName: \"" + path + "\", useFeminosDaqRunInfo: false, " +
+                                 "verbose: warning, fixEventIDs: " + fixEventIDs + "}"));
+        process.SetRunInfo(&run);
+        ::testing::internal::CaptureStdout();
+        process.Initialize();
+        warnings = ::testing::internal::GetCapturedStdout();
+        std::vector<std::tuple<int, int, double>> events;
+        TRestRawSignalEvent input, output;
+        while (process.ProcessEvent(input, output)) {
+            events.emplace_back(output.GetID(), output.GetSubID(), output.GetTime());
+        }
+        process.EndProcess();
+        return events;
+    };
+
+    // The entries before the last restart (the entry 4) discarded; the repeated IDs as subevents 1 and 2
+    std::string warnings;
+    const std::vector<std::tuple<int, int, double>> fixed = {
+        {0, 0, 40}, {1, 0, 50}, {1, 1, 60}, {1, 2, 70}, {2, 0, 80}};
+    EXPECT_EQ(readAll("true", warnings), fixed);
+    EXPECT_NE(warnings.find("restarts at the entry 4"), std::string::npos) << warnings;
+    EXPECT_NE(warnings.find("the 4 entries before it are discarded"), std::string::npos) << warnings;
+    EXPECT_NE(warnings.find("2 entries of"), std::string::npos) << warnings;
+
+    // Without fixEventIDs: every entry, with the IDs of the DAQ, without warnings
+    const std::vector<std::tuple<int, int, double>> all = {{3, 0, 0},  {4, 0, 10}, {0, 0, 20},
+                                                           {1, 0, 30}, {0, 0, 40}, {1, 0, 50},
+                                                           {1, 0, 60}, {1, 0, 70}, {2, 0, 80}};
+    EXPECT_EQ(readAll("false", warnings), all);
+    EXPECT_EQ(warnings.find("restarts"), std::string::npos) << warnings;
+    EXPECT_EQ(warnings.find("subevent"), std::string::npos) << warnings;
+}
+
+TEST(RawDAQMetadata, SizesAndLimits) {
+    // maxFileSize in bytes (powers of 1024), the update rate raised to 1 s, the FEMs
+    const TRestRawDAQMetadata daq(
+        "daq", YAML::Load("{maxFileSize: \"1.5 kB\", updateRate: 0.5 s, time: 2 s, nEvents: 10, "
+                          "fems: [{id: 3, IP: \"192.168.10.2\", FECs: [0, 1]}]}"));
+    EXPECT_EQ(daq.GetMaxFileSizeBytes(), 1536u);
+    EXPECT_DOUBLE_EQ(daq.GetUpdateRateSeconds(), 1.);
+    EXPECT_DOUBLE_EQ(daq.GetMaxTimeSeconds(), 2.);
+    EXPECT_EQ(daq.fNEvents, 10);
+    ASSERT_EQ(daq.fFEMs.size(), 1u);
+    EXPECT_EQ(daq.fFEMs[0].fId, 3);
+    EXPECT_EQ(daq.fFEMs[0].fIP, "192.168.10.2");
+    EXPECT_EQ(daq.fFEMs[0].fFECs, (std::vector<int>{0, 1}));
+    EXPECT_EQ(TRestRawDAQMetadata("daq", YAML::Load("{maxFileSize: \"250\"}")).GetMaxFileSizeBytes(), 250u);
+
+    // The defaults: 1 GB, 5 s, no limits
+    const TRestRawDAQMetadata defaults;
+    EXPECT_EQ(defaults.GetMaxFileSizeBytes(), 1024u * 1024 * 1024);
+    EXPECT_DOUBLE_EQ(defaults.GetUpdateRateSeconds(), 5.);
+    EXPECT_DOUBLE_EQ(defaults.GetMaxTimeSeconds(), 0.);
+
+    // An invalid maxFileSize (unknown unit, no number) throws in the configuration, as an unknown key
+    EXPECT_THROW(TRestRawDAQMetadata("daq", YAML::Load("{maxFileSize: \"1TB\"}")), std::runtime_error);
+    EXPECT_THROW(TRestRawDAQMetadata("daq", YAML::Load("{maxFileSize: \"MB\"}")), std::runtime_error);
+    EXPECT_ANY_THROW(MetadataClassRegistry::Instance().Create(
+        "daq", YAML::Load("class: TRestRawDAQMetadata\nmaxFileSiz: \"1GB\"")));
+}
+
+TEST(RawDAQSignalEvent, FEMsCopiedMovedAndStored) {
+    // Two FEMs, each after its signals: FEM 0 (event count 4) with the signals 1 and 2, FEM 1 (event
+    // without header, 0xFFFFFFFF) with the signal 80
+    TRestRawDAQSignalEvent event, copied, moved, fromPlain, writer, reader, readerOfPlain;
+    TRestRawSignalEvent plain, plainReader;
+    event.SetID(4);
+    event.AddSignal(1, std::vector<short>(512, 10));
+    event.AddSignal(2, std::vector<short>(512, 20));
+    event.AddFEM(0, 4, 123456789012ULL, 2);
+    event.AddSignal(80, std::vector<short>(512, 30));
+    event.AddFEM(1, 0xFFFFFFFF, 5, 1);
+    EXPECT_TRUE(event.HasFEMInfo());
+    ASSERT_EQ(event.GetNumberOfFEMs(), 2);
+    EXPECT_EQ(event.GetFEMTimestamp(0), 123456789012ULL);
+    EXPECT_EQ(event.GetFEMEventCount(1), 0xFFFFFFFFu);
+    EXPECT_THROW(event.GetFEMID(2), std::out_of_range);
+    // The FEM entries of an event: (id, event count, timestamp, signals)
+    using FEMs = std::vector<std::tuple<int, unsigned int, unsigned long long, int>>;
+    auto expectFEMs = [](const TRestRawDAQSignalEvent& e, const FEMs& expected) {
+        ASSERT_EQ(e.GetNumberOfFEMs(), static_cast<int>(expected.size()));
+        for (int n = 0; n < e.GetNumberOfFEMs(); n++) {
+            EXPECT_EQ(std::make_tuple(e.GetFEMID(n), e.GetFEMEventCount(n), e.GetFEMTimestamp(n),
+                                      e.GetFEMNSignals(n)),
+                      expected[n])
+                << n;
+        }
+    };
+    const FEMs fems = {{0, 4, 123456789012ULL, 2}, {1, 0xFFFFFFFF, 5, 1}};
+
+    // Copy: the signals and the FEMs, the source unchanged
+    copied.CopyFrom(&event);
+    EXPECT_EQ(copied.GetID(), 4);
+    EXPECT_EQ(copied.GetNumberOfSignals(), 3);
+    expectFEMs(copied, fems);
+    expectFEMs(event, fems);
+    // Move: the source left without signals and FEMs
+    moved.MoveFrom(&event);
+    EXPECT_EQ(moved.GetNumberOfSignals(), 3);
+    expectFEMs(moved, fems);
+    EXPECT_EQ(event.GetNumberOfSignals(), 0);
+    EXPECT_EQ(event.GetNumberOfFEMs(), 0);
+    EXPECT_FALSE(event.HasFEMInfo());
+    // From and to a plain raw signal event: only the signals
+    plain.CopyFrom(&copied);
+    EXPECT_EQ(plain.GetNumberOfSignals(), 3);
+    fromPlain.CopyFrom(&plain);
+    EXPECT_EQ(fromPlain.GetNumberOfSignals(), 3);
+    EXPECT_FALSE(fromPlain.HasFEMInfo());
+    // An event with FEMs copied or moved from a plain event keeps none of its previous FEM entries
+    TRestRawDAQSignalEvent withFEMs;
+    withFEMs.CopyFrom(&copied);
+    expectFEMs(withFEMs, fems);
+    withFEMs.CopyFrom(&plain);
+    EXPECT_EQ(withFEMs.GetNumberOfSignals(), 3);
+    EXPECT_EQ(withFEMs.GetNumberOfFEMs(), 0);
+    withFEMs.CopyFrom(&copied);
+    TRestRawSignalEvent plainToMove;  // a copy of the plain event, which is written below
+    plainToMove.CopyFrom(&plain);
+    withFEMs.MoveFrom(&plainToMove);
+    EXPECT_EQ(withFEMs.GetNumberOfSignals(), 3);
+    EXPECT_EQ(withFEMs.GetNumberOfFEMs(), 0);
+    EXPECT_FALSE(withFEMs.HasFEMInfo());
+    // Initialize clears the FEMs
+    copied.Initialize();
+    EXPECT_EQ(copied.GetNumberOfFEMs(), 0);
+    EXPECT_FALSE(copied.HasFEMInfo());
+
+    // A tree with the FEM branches (the event 4, then the event 5 with one FEM) and a tree without them
+    // (written by a plain raw signal event); the trees declared after the events that bind their branches
+    TTree tree("daq", "daq");
+    tree.SetDirectory(nullptr);
+    writer.CreateBranches(&tree);
+    writer.CopyFrom(&moved);
+    tree.Fill();
+    writer.Initialize();
+    writer.SetID(5);
+    writer.AddSignal(3, std::vector<short>(512, 40));
+    writer.AddFEM(2, 5, 7, 1);
+    tree.Fill();
+    TTree plainTree("plain", "plain");
+    plainTree.SetDirectory(nullptr);
+    plain.CreateBranches(&plainTree);
+    plainTree.Fill();
+
+    reader.SetBranchAddresses(&tree);
+    EXPECT_TRUE(reader.HasFEMInfo());
+    ASSERT_GT(tree.GetEntry(0), 0);
+    reader.RefreshViews();
+    EXPECT_EQ(reader.GetID(), 4);
+    ASSERT_EQ(reader.GetNumberOfSignals(), 3);
+    EXPECT_EQ(reader.GetSignalByID(80).GetPoint(0), 30);
+    expectFEMs(reader, fems);
+    ASSERT_GT(tree.GetEntry(1), 0);
+    reader.RefreshViews();
+    EXPECT_EQ(reader.GetID(), 5);
+    EXPECT_EQ(reader.GetNumberOfSignals(), 1);
+    expectFEMs(reader, {{2, 5, 7, 1}});
+
+    // The tree of the FEMs read as a plain raw signal event, which ignores their branches
+    plainReader.SetBranchAddresses(&tree);
+    ASSERT_GT(tree.GetEntry(0), 0);
+    plainReader.RefreshViews();
+    EXPECT_EQ(plainReader.GetNumberOfSignals(), 3);
+
+    // A tree without the FEM branches: no FEM information
+    readerOfPlain.SetBranchAddresses(&plainTree);
+    EXPECT_FALSE(readerOfPlain.HasFEMInfo());
+    ASSERT_GT(plainTree.GetEntry(0), 0);
+    readerOfPlain.RefreshViews();
+    EXPECT_EQ(readerOfPlain.GetNumberOfSignals(), 3);
+    EXPECT_EQ(readerOfPlain.GetNumberOfFEMs(), 0);
 }

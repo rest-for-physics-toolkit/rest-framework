@@ -54,7 +54,11 @@ void TRestRawDAQSignalEvent::SetBranchAddresses(TTree* tree) {
 void TRestRawDAQSignalEvent::CopyFrom(const TRestEvent* other) {
     TRestRawSignalEvent::CopyFrom(other);
     auto source = dynamic_cast<const TRestRawDAQSignalEvent*>(other);
-    if (!source) return;
+    if (!source) {
+        // A plain TRestRawSignalEvent has no FEM entries: none are kept from the previous event
+        ClearFEMs();
+        return;
+    }
     fFEMIDs = source->fFEMIDs;
     fFEMEventCounts = source->fFEMEventCounts;
     fFEMTimestamps = source->fFEMTimestamps;
@@ -64,7 +68,10 @@ void TRestRawDAQSignalEvent::CopyFrom(const TRestEvent* other) {
 void TRestRawDAQSignalEvent::MoveFrom(TRestEvent* other) {
     TRestRawSignalEvent::MoveFrom(other);
     auto source = dynamic_cast<TRestRawDAQSignalEvent*>(other);
-    if (!source) return;
+    if (!source) {
+        ClearFEMs();
+        return;
+    }
     fFEMIDs = std::move(source->fFEMIDs);
     fFEMEventCounts = std::move(source->fFEMEventCounts);
     fFEMTimestamps = std::move(source->fFEMTimestamps);

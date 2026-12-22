@@ -1,11 +1,13 @@
 /// Unit tests of TRestPulseShapeAnalysis (GoogleTest, BUILD_TESTING): baseline and sigma, integrals and
 /// averages, smoothing, points over threshold and rise parameters, peaks, maxima of graphs (also with
-/// fits), integration windows, shaping responses and noise, on small synthetic signals.
+/// fits), integration windows, shaping responses and noise (also integer samples and the correlation of the
+/// shaped noise), on small synthetic signals.
 
 #include <TF1.h>
 #include <TGraph.h>
 #include <TMath.h>
 #include <TRandom.h>
+#include <TRandom3.h>
 #include <gtest/gtest.h>
 
 #include <cmath>
@@ -422,6 +424,53 @@ TEST(PulseShapeAnalysis, Noise) {
     // No noise with a period or amplitude that is not positive
     PSA::GetSinNoise(sine, 3, 0);
     for (double value : sine) EXPECT_EQ(value, 0);
+}
+
+TEST(PulseShapeAnalysis, ShapedNoiseCorrelation) {
+    // The white noise convolved with the response: the autocorrelation of the samples is the one of the
+    // response, sum r_i r_(i+k) / sum r_i^2 (statistical error ~ sqrt(response length / samples))
+    int center = 0;
+    const auto response = PSA::BuildResponse("shaperSin", 10, 1, center);
+    ASSERT_GT(response.size(), 10u);
+    TRandom3 random(777);
+    std::vector<double> shaped(65536);
+    PSA::GetShapedNoise(shaped, 10, response, &random);
+    const double mean = std::accumulate(shaped.begin(), shaped.end(), 0.) / shaped.size();
+    double variance = 0;
+    for (double value : shaped) variance += (value - mean) * (value - mean) / shaped.size();
+    EXPECT_NEAR(std::sqrt(variance), 10, 0.35);
+    const auto correlation = [&](size_t lag) {
+        double sum = 0;
+        for (size_t i = 0; i + lag < shaped.size(); i++) sum += (shaped[i] - mean) * (shaped[i + lag] - mean);
+        return sum / (shaped.size() - lag) / variance;
+    };
+    const auto expected = [&response](size_t lag) {
+        double sum = 0, norm = 0;
+        for (size_t i = 0; i < response.size(); i++) {
+            norm += response[i] * response[i];
+            if (i + lag < response.size()) sum += response[i] * response[i + lag];
+        }
+        return sum / norm;
+    };
+    for (const size_t lag : {size_t(1), size_t(3), size_t(10)})
+        EXPECT_NEAR(correlation(lag), expected(lag), 0.05) << lag;
+    // Uncorrelated beyond the length of the response
+    EXPECT_NEAR(correlation(response.size() + 10), 0, 0.05);
+
+    // The same generator and seed: the same noise
+    TRandom3 again(777);
+    std::vector<double> repeated(65536);
+    PSA::GetShapedNoise(repeated, 10, response, &again);
+    EXPECT_EQ(repeated, shaped);
+
+    // Zeros without amplitude, without response or with a null response
+    const std::vector<std::pair<double, std::vector<double>>> cases = {
+        {0., response}, {10., std::vector<double>{}}, {10., std::vector<double>(5, 0.)}};
+    for (const auto& [amplitude, kernel] : cases) {
+        std::vector<double> none(100, 1);
+        PSA::GetShapedNoise(none, amplitude, kernel, &random);
+        for (double value : none) EXPECT_EQ(value, 0);
+    }
 }
 
 TEST(PulseShapeAnalysis, Graphs) {

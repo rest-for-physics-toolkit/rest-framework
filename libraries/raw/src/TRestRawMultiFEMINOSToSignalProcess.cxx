@@ -132,6 +132,8 @@ void TRestRawMultiFEMINOSToSignalProcess::InitProcess() {
     const std::string inputFileName =
         TRestRawInputFile::Resolve("TRestRawMultiFEMINOSToSignalProcess", fRunInfo, ".aqs");
 
+    // A process initialized again (without EndProcess) closes the file opened before
+    if (fInputBinFile) fclose(fInputBinFile);
     fInputBinFile = fopen(inputFileName.c_str(), "rb");
     if (!fInputBinFile) {
         throw std::runtime_error("TRestRawMultiFEMINOSToSignalProcess: cannot open " + inputFileName);

@@ -1,12 +1,19 @@
 /// Unit tests of libraries/connectors (GoogleTest, BUILD_TESTING): the conversions between raw signals,
 /// detector signals, hits and tracks on events built in memory, with the processes configured from YAML
-/// strings and without readout (the readout is optional in these processes). The observables are read from
-/// an analysis tree in memory bound to a TRestRun without files (TRestRun::fOutputAnalysisTree). The
-/// histograms of the DAQ viewer (TRestDAQMonitor, without its window) with a configuration file and a
+/// strings and without readout (the readout is optional in these processes); the hits of a Geant4 event with
+/// a TRestGeant4Metadata read from a run file and a small TGeoManager geometry built in memory. The
+/// observables are read from an analysis tree in memory bound to a TRestRun (TRestRun::fOutputAnalysisTree).
+/// The histograms of the DAQ viewer (TRestDAQMonitor, without its window) with a configuration file and a
 /// Micromegas readout written in the work directory, drawn in a canvas in batch mode.
 
 #include <TCanvas.h>
 #include <TFile.h>
+#include <TGeoManager.h>
+#include <TGeoMaterial.h>
+#include <TGeoMatrix.h>
+#include <TGeoMedium.h>
+#include <TGeoNode.h>
+#include <TGeoVolume.h>
 #include <TGraph.h>
 #include <TH1.h>
 #include <TH2.h>
@@ -17,6 +24,9 @@
 #include <TRestDetectorHitsToTrackProcess.h>
 #include <TRestDetectorSignalEvent.h>
 #include <TRestDetectorSignalToRawSignalProcess.h>
+#include <TRestGeant4Event.h>
+#include <TRestGeant4Metadata.h>
+#include <TRestGeant4ToDetectorHitsProcess.h>
 #include <TRestMicromegasReadout.h>
 #include <TRestRawSignalEvent.h>
 #include <TRestRawToDetectorSignalProcess.h>
@@ -33,6 +43,7 @@
 #include <memory>
 #include <stdexcept>
 #include <string>
+#include <utility>
 #include <vector>
 
 namespace {
@@ -222,6 +233,39 @@ TEST(DetectorSignalToRaw, FirstDepositTriggerWithDelay) {
     EXPECT_EQ(data[4], 15);
     EXPECT_EQ(data[8], 20);
     EXPECT_EQ(data[0], 0);
+}
+
+// integralThreshold: the first time at which the positive charge in (t - integralWindow, t] reaches the
+// threshold; the charges of the event at 1.0, 1.1 and 2.0 us are 10, 5 and 20, with a negative one (not
+// counted) at 1.9 us
+TEST(DetectorSignalToRaw, IntegralThresholdTrigger) {
+    const auto trigger = [](const std::string& options, double& time) {
+        auto process = MakeProcess<TRestDetectorSignalToRawSignalProcess>(
+            "signalToRaw",
+            "sampling: 0.25\nnPoints: 32\ntriggerMode: integralThreshold\n"
+            "observables: [TriggerTime]\n" +
+                options);
+        ObservableRun obs;
+        obs.Init(*process);
+        TRestDetectorSignalEvent input;
+        FillChargeEvent(input);
+        input.AddSignal(8, std::vector<double>{1.9}, std::vector<double>{-50});
+        TRestRawSignalEvent output;
+        const bool triggered = process->ProcessEvent(input, output);
+        time = obs.Get<double>("signalToRaw_TriggerTime");
+        return triggered;
+    };
+    double time = 0;
+    // The whole event in the default window (half the acquisition, 4 us)
+    ASSERT_TRUE(trigger("integralThreshold: 35", time));
+    EXPECT_DOUBLE_EQ(time, 2.0);
+    ASSERT_TRUE(trigger("integralThreshold: 15\nintegralWindow: 0.5", time));
+    EXPECT_DOUBLE_EQ(time, 1.1);
+    // 0.95 us: at 2.0 us the window holds 1.1 and 2.0 (25); 0.5 us: only 2.0 (20)
+    ASSERT_TRUE(trigger("integralThreshold: 25\nintegralWindow: 0.95", time));
+    EXPECT_DOUBLE_EQ(time, 2.0);
+    EXPECT_FALSE(trigger("integralThreshold: 25\nintegralWindow: 0.5", time));
+    EXPECT_FALSE(trigger("integralThreshold: 36", time));
 }
 
 TEST(DetectorSignalToRaw, SaturationAtMaxValue) {
@@ -435,6 +479,145 @@ TEST(HitsToTrack, EmptyEventAndInvalidConfiguration) {
     auto negative = MakeProcess<TRestDetectorHitsToTrackProcess>(
         "hitsToTrack", "attachEnergy: 1\nattachDistance: [-1, 3, 10]");
     EXPECT_THROW(negative->Initialize(), std::runtime_error);
+}
+
+// ---------------------------------------------------------------------------------------------------------
+// TRestGeant4ToDetectorHitsProcess
+// ---------------------------------------------------------------------------------------------------------
+
+namespace {
+
+/// World with three boxes whose physical volumes (TGeo nodes) are named gas, scint and scintVeto
+struct Geant4Geometry {
+    TGeoManager* geometry = nullptr;
+
+    Geant4Geometry() {
+        gGeoManager = nullptr;  // the constructor must not delete another geometry
+        geometry = new TGeoManager("connectorsTest", "connectorsTest");
+        auto* medium = new TGeoMedium("Vacuum", 1, new TGeoMaterial("Vacuum", 0, 0, 0));
+        TGeoVolume* world = geometry->MakeBox("World", medium, 200, 200, 200);
+        geometry->SetTopVolume(world);
+        const std::vector<std::pair<std::string, double>> boxes = {
+            {"gas", 50}, {"scint", -50}, {"scintVeto", 100}};
+        for (const auto& [name, x] : boxes) {
+            TGeoVolume* box = geometry->MakeBox((name + "Volume").c_str(), medium, 10, 10, 10);
+            world->AddNode(box, 1, new TGeoTranslation(x, 0, 0))->SetName(name.c_str());
+        }
+        geometry->CloseGeometry();
+    }
+    ~Geant4Geometry() { delete geometry; }
+};
+
+/// A hit of a Geant4 track: x (mm), time (us), deposited energy (keV) and volume ID
+struct Geant4Hit {
+    double x, time, energy;
+    int volume;
+};
+
+/// Appends a primary track with its hits to the event, as restG4 stores them
+void AddGeant4Track(TRestGeant4Event& event, int particleID, const std::vector<Geant4Hit>& hits) {
+    auto& data = event.fEventData;
+    data.trackIDs.push_back(static_cast<int>(data.trackIDs.size()) + 1);
+    data.parentIDs.push_back(0);
+    data.trackParticleIDs.push_back(particleID);
+    data.trackStartIndices.push_back(static_cast<int>(data.hitsStorage.x.size()));
+    data.trackNHits.push_back(static_cast<int>(hits.size()));
+    for (const auto& hit : hits) {
+        data.hitsStorage.x.push_back(hit.x);
+        data.hitsStorage.y.push_back(0);
+        data.hitsStorage.z.push_back(0);
+        data.hitsStorage.time.push_back(hit.time);
+        data.hitsStorage.energy.push_back(hit.energy);
+        data.hitsStorage.type.push_back(TRestHitsData::XYZ);
+        data.hitVolumeID.push_back(hit.volume);
+    }
+}
+
+}  // namespace
+
+// The hits with energy of the selected volumes (by default the sensitive ones; regular expressions of the
+// volume names), with the particle of their track and their times relative to the first deposit of the
+// event in any volume (observable TimeOffset); the metadata is read from the run
+TEST(Geant4ToDetectorHits, VolumesAndTimeOffset) {
+    Geant4Geometry geometry;
+    TRestGeant4Metadata metadata(
+        "geant4Metadata", YAML::Load("class: TRestGeant4Metadata\nseed: 1\n"
+                                     "activeVolumes: [{name: gas, sensitive: true}]\n"
+                                     "volumeNameMap: {0: gas, 1: scint, 2: scintVeto}\n"
+                                     // A generator, as in a restG4 file (read back with the metadata)
+                                     "generator: {type: point, source: {particle: e-, "
+                                     "angular: {type: isotropic}, energy: {type: mono, energy: 1}}}\n"));
+    const std::string fileName = std::string(TESTS_WORK_DIR) + "/Geant4ToDetectorHits.root";
+    {
+        YAML::Node node(YAML::NodeType::Map);
+        node["class"] = "TRestRun";
+        node["runNumber"] = 1;
+        node["runType"] = "Test";
+        node["outputFileName"] = fileName;
+        TRestRun writer("run", node);
+        writer.OpenOutputFile();
+        writer.AddMetadata(&metadata);
+        writer.AddMetadata(&writer);
+        writer.CloseFiles();
+    }
+    // The run of the processing: the metadata of the file, the observables in an analysis tree in memory
+    TRestRun run(fileName);
+    TTree tree("AnalysisTree", "AnalysisTree");
+    tree.SetDirectory(nullptr);
+    run.SetOutputAnalysisTree(&tree);
+
+    // An electron in the gas (and a step without energy), a gamma in the scintillator, the first deposit
+    // (1000.2 us), and a neutron in the veto
+    TRestGeant4Event input;
+    input.SetID(3);
+    AddGeant4Track(input, 11, {{50, 1000.5, 10, 0}, {51, 1000.7, 0, 0}});
+    AddGeant4Track(input, 22, {{-50, 1000.2, 5, 1}});
+    AddGeant4Track(input, 2112, {{100, 1003, 7, 2}});
+
+    const auto process = [&](const std::string& yaml) {
+        auto hits = MakeProcess<TRestGeant4ToDetectorHitsProcess>("g4ToHits", yaml);
+        hits->SetRunInfo(&run);
+        hits->Initialize();
+        return hits;
+    };
+    TRestDetectorHitsEvent output;
+
+    // Without volumes: the sensitive volume (gas)
+    auto sensitive = process("observables: [TimeOffset]");
+    ASSERT_TRUE(sensitive->ProcessEvent(input, output));
+    EXPECT_EQ(output.GetID(), 3);
+    ASSERT_EQ(output.GetNumberOfHits(), 1u);
+    EXPECT_DOUBLE_EQ(output.GetX(0), 50);
+    EXPECT_DOUBLE_EQ(output.GetEnergy(0), 10);
+    EXPECT_NEAR(output.GetTime(0), 0.3, 1e-9);
+    EXPECT_EQ(output.GetParticleID(0), 11);
+    EXPECT_DOUBLE_EQ(run.GetObservable<double>("g4ToHits_TimeOffset"), 1000.2);
+
+    // "scint": both scintillators; "^scint$" and "gas": the scintillator and the gas
+    auto scintillators = process("volumes: [scint]");
+    ASSERT_TRUE(scintillators->ProcessEvent(input, output));
+    ASSERT_EQ(output.GetNumberOfHits(), 2u);
+    EXPECT_EQ(output.GetParticleID(0), 22);
+    EXPECT_NEAR(output.GetTime(0), 0, 1e-9);
+    EXPECT_EQ(output.GetParticleID(1), 2112);
+    EXPECT_NEAR(output.GetTime(1), 2.8, 1e-9);
+    auto two = process("volumes: ['^scint$', gas]");
+    ASSERT_TRUE(two->ProcessEvent(input, output));
+    ASSERT_EQ(output.GetNumberOfHits(), 2u);
+    EXPECT_EQ(output.GetParticleID(0), 11);
+    EXPECT_EQ(output.GetParticleID(1), 22);
+
+    // An event without energy in the selected volumes is rejected
+    TRestGeant4Event outside;
+    AddGeant4Track(outside, 22, {{-50, 4, 5, 1}, {50, 5, 0, 0}});
+    EXPECT_FALSE(sensitive->ProcessEvent(outside, output));
+    EXPECT_EQ(output.GetNumberOfHits(), 0u);
+
+    // No volume matching the expressions; no TRestGeant4Metadata in the run
+    EXPECT_THROW(process("volumes: ['^notAVolume$']"), std::runtime_error);
+    auto withoutMetadata = MakeProcess<TRestGeant4ToDetectorHitsProcess>("g4ToHits", "{}");
+    ObservableRun obs;
+    EXPECT_THROW(obs.Init(*withoutMetadata), std::runtime_error);
 }
 
 // ---------------------------------------------------------------------------------------------------------

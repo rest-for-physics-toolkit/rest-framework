@@ -69,6 +69,28 @@ const bool kTestMetadataRegistered = [] {
     return true;
 }();
 
+/// A list of metadata (`items`), each element a TestMetadata built from its map
+class TestList : public TRestMetadata {
+   public:
+    std::vector<TestMetadata> fItems;
+
+    TestList(const std::string& instanceName, const YAML::Node& node) : TRestMetadata(instanceName, node) {
+        LoadConfig();
+    }
+
+    std::string GetClassName() const override { return "TestList"; }
+    void LoadConfig() override {
+        UpdateParamsFromYAML<TestList>(fNode);
+        UpdateYAMLFromParams<TestList>(fNode);
+    }
+    void Initialize() override {}
+};
+
+const bool kTestListRegistered = [] {
+    TRestMetadataFieldRegistry::Instance().RegisterField<TestList>("items", &TestList::fItems);
+    return true;
+}();
+
 /// A class and a derived one, the fields of the base registered first: the keys written follow the order of
 /// the type names (OrderA before OrderZ), not the registration order
 class OrderZ : public TRestMetadata {
@@ -340,6 +362,45 @@ TEST(Metadata, UpdateYAMLRoundTrip) {
     EXPECT_EQ(copy.fLabel, "myLabel");
     EXPECT_EQ(copy.fNames, test.fNames);
     EXPECT_EQ(copy.fWeights, test.fWeights);
+}
+
+TEST(Metadata, ListOfMetadataWritten) {
+    ASSERT_TRUE(kTestListRegistered);
+    // A single map: one element, written back in its own node (it stays a map, not a sequence)
+    TestList single("list", YAML::Load("class: TestList\nitems: {count: 4}\n"));
+    ASSERT_EQ(single.fItems.size(), 1u);
+    EXPECT_EQ(single.fItems[0].fCount, 4);
+    EXPECT_EQ(single.fItems[0].fLabel, "default");
+    single.fItems[0].fCount = 6;
+    YAML::Node singleNode = single.GetYAMLNode();
+    single.UpdateYAMLFromParams<TestList>(singleNode);
+    ASSERT_TRUE(singleNode["items"].IsMap());
+    EXPECT_EQ(singleNode["items"]["count"].as<int>(), 6);
+    EXPECT_EQ(singleNode["items"]["label"].as<std::string>(), "default");  // the defaults written
+
+    // A sequence: each element with its values, an element added written after them
+    TestList list("list", YAML::Load("class: TestList\nitems: [{count: 2}, {count: 3, label: b}]\n"));
+    ASSERT_EQ(list.fItems.size(), 2u);
+    EXPECT_EQ(list.fItems[1].fLabel, "b");
+    list.fItems[1].fCount = 9;
+    list.fItems.emplace_back("items", YAML::Load("count: 5"));
+    YAML::Node written = list.GetYAMLNode();
+    list.UpdateYAMLFromParams<TestList>(written);
+    ASSERT_TRUE(written["items"].IsSequence());
+    ASSERT_EQ(written["items"].size(), 3u);
+    EXPECT_EQ(written["items"][0]["count"].as<int>(), 2);
+    EXPECT_EQ(written["items"][1]["count"].as<int>(), 9);
+    EXPECT_EQ(written["items"][1]["label"].as<std::string>(), "b");
+    EXPECT_EQ(written["items"][2]["count"].as<int>(), 5);
+
+    // Read back from the YAML written
+    TestList copy("copy", YAML::Load(YAML::Dump(written)));
+    ASSERT_EQ(copy.fItems.size(), 3u);
+    EXPECT_EQ(copy.fItems[1].fCount, 9);
+    EXPECT_EQ(copy.fItems[2].fCount, 5);
+
+    // Each element must be a map
+    EXPECT_THROW(TestList("list", YAML::Load("class: TestList\nitems: [3]\n")), std::runtime_error);
 }
 
 TEST(Metadata, KeysWrittenInAFixedOrder) {

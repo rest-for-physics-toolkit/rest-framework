@@ -33,6 +33,11 @@ class TRestRawDAQSignalEvent : public TRestRawSignalEvent {
     /// \brief Clears the signals and the FEM entries.
     void Initialize() override {
         TRestRawSignalEvent::Initialize();
+        ClearFEMs();
+    }
+
+    /// \brief Removes the FEM entries (also when an event without them is copied or moved in).
+    void ClearFEMs() {
         fFEMIDs.clear();
         fFEMEventCounts.clear();
         fFEMTimestamps.clear();

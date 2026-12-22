@@ -1,6 +1,8 @@
 /// Unit tests of the track library (GoogleTest, BUILD_TESTING): TRestTrackEvent and TRestTrack built by hand,
 /// and the reduction, path minimization, linearization and analysis processes on tracks of known geometry
-/// (straight lines of hits with a known length and direction). The observables are read from an in-memory
+/// (straight lines of hits with a known length and direction; for the path, open and closed shortest paths
+/// of small known sets, exact and heuristic; reduction of reduced tracks keeping their spread; strip
+/// projections and tracks without energy in the analysis). The observables are read from an in-memory
 /// analysis tree given to the process through a TRestRun. The event is also drawn (DrawEvent) in a canvas in
 /// batch mode.
 
@@ -32,6 +34,7 @@
 #include <memory>
 #include <stdexcept>
 #include <string>
+#include <utility>
 #include <vector>
 
 using ROOT::Math::XYZVector;
@@ -77,6 +80,14 @@ double Constant(int) { return 1; }
 /// Distance from a point to the line through the origin along direction
 double DistanceToLine(const XYZVector& point, const XYZVector& direction) {
     return point.Cross(direction.Unit()).R();
+}
+
+/// Positions of the hits of a track, in their order
+std::vector<XYZVector> TrackPositions(const TRestTrackEvent& event, int track) {
+    const TRestHits hits = event.GetTrack(track).GetHits();
+    std::vector<XYZVector> positions;
+    for (int n = 0; n < (int)hits.GetNumberOfHits(); n++) positions.push_back(hits.GetPosition(n));
+    return positions;
 }
 
 }  // namespace
@@ -259,6 +270,62 @@ TEST(TrackReductionProcess, InputSigmasKeptWithKMeans) {
     }
 }
 
+TEST(TrackReductionProcess, KMeansOnReducedTrack) {
+    // 100 hits at (x, x % 2, 0), x = 0 ... 99, of energy 1: mean (49.5, 0.5), variance (100^2 - 1) / 12 =
+    // 833.25 in X and 0.25 in Y. Each node holds the energy weighted spread of its hits around it (the
+    // sigmas of the input hits included), so the nodes keep the total second moment of the hits:
+    // sum_n E_n (sigma_n^2 + (x_n - mean)^2) / E. A reduced track reduced again keeps it too, also with
+    // k-means; when k-means left out the input sigmas (TRACK-1) the spread inside the first nodes was lost
+    // (830.4 in X and 0 in Y with these nodes)
+    TRestTrackReductionProcess first(
+        "reduction", YAML::Load("{startingDistance: 0.5 mm, minimumDistance: 3 mm, maxNodes: 30}"));
+    first.Initialize();
+    TRestTrackEvent input, reduced;
+    input.AddTrack(1, 0);
+    for (int x = 0; x < 100; x++) input.AddHitToTrack({double(x), double(x % 2), 0}, 1, 0, HitType::XYZ);
+    ASSERT_TRUE(first.ProcessEvent(input, reduced));
+    ASSERT_EQ(reduced.GetNumberOfTracks(), 1);
+    ASSERT_LE(reduced.GetNumberOfHits(0), 30);
+
+    for (const std::string kMeans : {"false", "true"}) {
+        TRestTrackReductionProcess second(
+            "reduction", YAML::Load("{startingDistance: 1 mm, minimumDistance: 10 mm, maxNodes: 5, kMeans: " +
+                                    kMeans + "}"));
+        second.Initialize();
+        TRestTrackEvent output;
+        ASSERT_TRUE(second.ProcessEvent(reduced, output));
+        ASSERT_EQ(output.GetNumberOfTracks(), 1);
+        EXPECT_EQ(output.GetParentID(0), 1);
+        const int nodes = output.GetNumberOfHits(0);
+        EXPECT_GE(nodes, 2) << "kMeans " << kMeans;  // k-means needs 2 nodes at least
+        EXPECT_LE(nodes, 5) << "kMeans " << kMeans;
+
+        const auto positions = TrackPositions(output, 0);
+        const TRestHits hits = output.GetTrack(0).GetHits();
+        double energy = 0, meanX = 0, meanY = 0;
+        for (int n = 0; n < nodes; n++) {
+            energy += hits.GetEnergy(n);
+            meanX += hits.GetEnergy(n) * positions[n].X();
+            meanY += hits.GetEnergy(n) * positions[n].Y();
+        }
+        meanX /= energy;
+        meanY /= energy;
+        double momentX = 0, momentY = 0, momentZ = 0;
+        for (int n = 0; n < nodes; n++) {
+            const double e = hits.GetEnergy(n), dx = positions[n].X() - meanX, dy = positions[n].Y() - meanY;
+            momentX += e * (std::pow(output.GetSigmaX(0, n), 2) + dx * dx) / energy;
+            momentY += e * (std::pow(output.GetSigmaY(0, n), 2) + dy * dy) / energy;
+            momentZ += e * (std::pow(output.GetSigmaZ(0, n), 2) + std::pow(positions[n].Z(), 2)) / energy;
+        }
+        EXPECT_NEAR(energy, 100, 1e-3) << "kMeans " << kMeans;
+        EXPECT_NEAR(meanX, 49.5, 1e-3) << "kMeans " << kMeans;
+        EXPECT_NEAR(meanY, 0.5, 1e-5) << "kMeans " << kMeans;
+        EXPECT_NEAR(momentX, 833.25, 0.01) << "kMeans " << kMeans;
+        EXPECT_NEAR(momentY, 0.25, 1e-4) << "kMeans " << kMeans;
+        EXPECT_NEAR(momentZ, 0, 1e-9) << "kMeans " << kMeans;
+    }
+}
+
 TEST(TrackReductionProcess, MixedTypesKept) {
     TRestTrackReductionProcess process("reduction", YAML::Load("{maxNodes: 2}"));
     process.Initialize();
@@ -331,6 +398,74 @@ TEST(TrackPathMinimizationProcess, OrdersShuffledLine) {
 
     TRestTrackPathMinimizationProcess bad("path", YAML::Load("{branchFactor: 1}"));
     EXPECT_THROW(bad.Initialize(), std::runtime_error);
+}
+
+TEST(TrackPathMinimizationProcess, CyclicAndHeuristicPaths) {
+    AnalysisTree analysis;
+    // Steps between consecutive hits of the first track of an event, and from the last hit to the first
+    auto closedSteps = [](const TRestTrackEvent& event) {
+        const auto positions = TrackPositions(event, 0);
+        std::vector<double> steps;
+        for (size_t n = 0; n < positions.size(); n++)
+            steps.push_back((positions[(n + 1) % positions.size()] - positions[n]).R());
+        return steps;
+    };
+
+    // Closed path, exact (10 hits): a ladder of 2 x 5 hits 1 mm apart, scrambled. The only closed path of
+    // 10 steps of 1 mm is its border (perimeter 10); an open path of 9 steps of 1 mm may zigzag instead
+    TRestTrackPathMinimizationProcess cyclic("path", YAML::Load("{cyclic: true, observables: [Branches]}"));
+    cyclic.SetRunInfo(&analysis.run);
+    cyclic.Initialize();
+    TRestTrackEvent ladder, ladderOutput;
+    ladder.AddTrack(1, 0);
+    for (const auto& xy : std::vector<std::pair<double, double>>{
+             {1, 0}, {1, 1}, {4, 1}, {0, 1}, {2, 0}, {0, 0}, {3, 1}, {3, 0}, {4, 0}, {2, 1}}) {
+        ladder.AddHitToTrack({xy.first, xy.second, 0}, 1, 0, HitType::XYZ);
+    }
+    ASSERT_TRUE(cyclic.ProcessEvent(ladder, ladderOutput));
+    ASSERT_EQ(ladderOutput.GetNumberOfHits(0), 10);
+    for (const double step : closedSteps(ladderOutput)) EXPECT_NEAR(step, 1, 1e-5);
+    EXPECT_NEAR(ladderOutput.GetTrackLength(0), 9, 1e-4);  // the open length, without the closing step
+    EXPECT_EQ(analysis.Get<int>("path_Branches"), 0);
+
+    // Closed path, heuristic (20 hits > maxExactNodes 12): 20 hits on a circle of radius 10 mm, in the
+    // order 0, 7, 14, 1, 8... The shortest closed path of points on a convex curve goes around it: 20 steps
+    // of 20 sin(pi / 20) mm
+    TRestTrackEvent circle, circleOutput;
+    circle.AddTrack(1, 0);
+    for (int k = 0; k < 20; k++) {
+        const double angle = 2 * M_PI * ((7 * k) % 20) / 20;
+        circle.AddHitToTrack({10 * std::cos(angle), 10 * std::sin(angle), 0}, 1, 0, HitType::XYZ);
+    }
+    ASSERT_TRUE(cyclic.ProcessEvent(circle, circleOutput));
+    ASSERT_EQ(circleOutput.GetNumberOfHits(0), 20);
+    const double chord = 20 * std::sin(M_PI / 20);
+    for (const double step : closedSteps(circleOutput)) EXPECT_NEAR(step, chord, 1e-4);
+    EXPECT_EQ(analysis.Get<int>("path_Branches"), 0);
+
+    // Open path, heuristic (maxExactNodes 4) and exact (default 12), on 7 hits whose shortest path (the
+    // only one, among the 7! / 2 paths) is (1, 5), (0, 3), (2, 2), (3, 0), (4, 2), (6, 1), (6, 4): 5 steps
+    // of sqrt(5) and one of 3 mm. The nearest neighbour paths are longer (the shortest, from (1, 5): (0, 3),
+    // (2, 2), (4, 2), (6, 1), (6, 4), (3, 0), 3 sqrt(5) + 10 = 16.71 mm): 2-opt gives the shortest path
+    const std::vector<XYZVector> shortest = {{1, 5, 0}, {0, 3, 0}, {2, 2, 0}, {3, 0, 0},
+                                             {4, 2, 0}, {6, 1, 0}, {6, 4, 0}};
+    TRestTrackEvent scattered;
+    scattered.AddTrack(1, 0);
+    for (int i : {0, 5, 1, 6, 4, 3, 2}) scattered.AddHitToTrack(shortest[i], 1, 0, HitType::XYZ);
+    for (const std::string config : {"{maxExactNodes: 4}", "{}"}) {
+        TRestTrackPathMinimizationProcess openPath("path", YAML::Load(config));
+        openPath.Initialize();
+        TRestTrackEvent output;
+        ASSERT_TRUE(openPath.ProcessEvent(scattered, output));
+        ASSERT_EQ(output.GetNumberOfHits(0), 7) << config;
+        EXPECT_NEAR(output.GetTrackLength(0), 5 * std::sqrt(5.) + 3, 1e-4) << config;
+        // The order of the shortest path, in either direction
+        auto positions = TrackPositions(output, 0);
+        if ((positions.front() - shortest.front()).R() > 1e-4)
+            std::reverse(positions.begin(), positions.end());
+        for (size_t n = 0; n < shortest.size(); n++)
+            EXPECT_NEAR((positions[n] - shortest[n]).R(), 0, 1e-4) << config << ", hit " << n;
+    }
 }
 
 TEST(TrackLinearizationProcess, NodesAlongTheLine) {
@@ -468,6 +603,14 @@ TEST(TrackAnalysisProcess, ProjectionObservables) {
     }
     EXPECT_NEAR(analysis.Get<double>("trackAna_MaxTrack_XZ_MeanX"), 2, 1e-5);
     EXPECT_TRUE(std::isnan(analysis.Get<double>("trackAna_SigmaBalance_XZ_YZ")));
+    EXPECT_EQ(analysis.Get<double>("trackAna_MaxTrack_YZ_EnergyRatio"), 0);
+    // The main track (the XZ one alone): Y, defined only by YZ, is NaN; all the energy on the XZ side
+    EXPECT_NEAR(analysis.Get<double>("trackAna_MaxTrackEnergy"), 5, 1e-5);
+    EXPECT_NEAR(analysis.Get<double>("trackAna_MaxTrackMeanX"), 2, 1e-5);
+    EXPECT_NEAR(analysis.Get<double>("trackAna_MaxTrackMeanZ"), 10, 1e-5);
+    EXPECT_TRUE(std::isnan(analysis.Get<double>("trackAna_MaxTrackMeanY")));
+    EXPECT_TRUE(std::isnan(analysis.Get<double>("trackAna_MaxTrackSigmaY")));
+    EXPECT_NEAR(analysis.Get<double>("trackAna_EnergyBalance_XZ_YZ"), 1, 1e-9);
 }
 
 TEST(TrackBlobAnalysisProcess, BlobsAtTheEnds) {
@@ -502,6 +645,80 @@ TEST(TrackBlobAnalysisProcess, BlobsAtTheEnds) {
 
     TRestTrackBlobAnalysisProcess bad("blob", YAML::Load("{hitsToCheckFraction: 0.7}"));
     EXPECT_THROW(bad.Initialize(), std::runtime_error);
+}
+
+TEST(TrackBlobAnalysisProcess, Projections) {
+    AnalysisTree analysis;
+    TRestTrackBlobAnalysisProcess process(
+        "blob", YAML::Load("{projections: [XZ, YZ], hitsToCheckFraction: 0.2, radii: [1.5 mm], "
+                           "observables: [all]}"));
+    process.SetRunInfo(&analysis.run);
+    process.Initialize();
+
+    TRestTrackEvent input, output;
+    // XZ: 10 nodes X = 0 ... 9 at Z = 10 (E = 18), the ends checked are the 2 first and the 2 last nodes:
+    // blob 1 at X = 0 (E = 2), blob 2 at X = 9 (E = 8); same |Z|, the order of the path is kept
+    AddLine(
+        input, 1, 10, {0, 0, 10}, {1, 0, 0}, [](int i) { return i == 0   ? 2.
+                                                                : i == 9 ? 8.
+                                                                         : 1.; },
+        HitType::XZ);
+    AddLine(input, 2, 2, {50, 0, 0}, {1, 0, 0}, Constant, HitType::XZ);  // E = 2, not the main XZ track
+    // YZ: 5 nodes from (Y, Z) = (0, 20) to (8, 12), steps of 2 sqrt(2) mm (one end checked each side): blob
+    // 1 is the end closer to Z = 0, the last node (E = 6), blob 2 the first one (E = 3)
+    AddLine(
+        input, 3, 5, {0, 0, 20}, {0, 2, -2}, [](int i) { return i == 0   ? 3.
+                                                                : i == 4 ? 6.
+                                                                         : 1.; },
+        HitType::YZ);
+    // The most energetic track, of another type: in no projection
+    AddLine(input, 4, 3, {100, 100, 100}, {1, 0, 0}, [](int) { return 50.; });
+    ASSERT_TRUE(process.ProcessEvent(input, output));
+    EXPECT_EQ(output.GetNumberOfTracks(), 4);  // copied unchanged
+
+    EXPECT_NEAR(analysis.Get<double>("blob_X1_XZ"), 0, 1e-6);
+    EXPECT_NEAR(analysis.Get<double>("blob_X2_XZ"), 9, 1e-6);
+    EXPECT_NEAR(analysis.Get<double>("blob_Z1_XZ"), 10, 1e-6);
+    EXPECT_NEAR(analysis.Get<double>("blob_Z2_XZ"), 10, 1e-6);
+    EXPECT_TRUE(std::isnan(analysis.Get<double>("blob_Y1_XZ")));
+    EXPECT_TRUE(std::isnan(analysis.Get<double>("blob_Y2_XZ")));
+    EXPECT_NEAR(analysis.Get<double>("blob_Distance_XZ"), 9, 1e-5);
+    // Nodes within 1.5 mm: X = 0, 1 (E = 3) and X = 8, 9 (E = 9)
+    EXPECT_NEAR(analysis.Get<std::vector<double>>("blob_Q1_XZ")[0], 3, 1e-5);
+    EXPECT_NEAR(analysis.Get<std::vector<double>>("blob_Q2_XZ")[0], 9, 1e-5);
+    EXPECT_NEAR(analysis.Get<std::vector<double>>("blob_QHigh_XZ")[0], 9, 1e-5);
+    EXPECT_NEAR(analysis.Get<std::vector<double>>("blob_QLow_XZ")[0], 3, 1e-5);
+    EXPECT_NEAR(analysis.Get<std::vector<double>>("blob_QBalance_XZ")[0], 0.5, 1e-6);
+    EXPECT_NEAR(analysis.Get<std::vector<double>>("blob_QRatio_XZ")[0], 3, 1e-5);
+
+    EXPECT_TRUE(std::isnan(analysis.Get<double>("blob_X1_YZ")));
+    EXPECT_NEAR(analysis.Get<double>("blob_Y1_YZ"), 8, 1e-5);
+    EXPECT_NEAR(analysis.Get<double>("blob_Z1_YZ"), 12, 1e-5);
+    EXPECT_NEAR(analysis.Get<double>("blob_Y2_YZ"), 0, 1e-5);
+    EXPECT_NEAR(analysis.Get<double>("blob_Z2_YZ"), 20, 1e-5);
+    EXPECT_NEAR(analysis.Get<double>("blob_Distance_YZ"), 8 * std::sqrt(2.), 1e-5);
+    // Only the node of each blob within 1.5 mm
+    EXPECT_NEAR(analysis.Get<std::vector<double>>("blob_Q1_YZ")[0], 6, 1e-5);
+    EXPECT_NEAR(analysis.Get<std::vector<double>>("blob_Q2_YZ")[0], 3, 1e-5);
+    EXPECT_NEAR(analysis.Get<std::vector<double>>("blob_QBalance_YZ")[0], 1. / 3, 1e-6);
+    EXPECT_NEAR(analysis.Get<std::vector<double>>("blob_QRatio_YZ")[0], 2, 1e-5);
+
+    // With projections there are no observables without suffix
+    EXPECT_THROW(analysis.Get<double>("blob_Distance"), std::runtime_error);
+
+    // No YZ track: its positions and distance are NaN, its Q entries 0
+    TRestTrackEvent onlyXZ, onlyXZOutput;
+    AddLine(
+        onlyXZ, 1, 10, {0, 0, 10}, {1, 0, 0}, [](int i) { return i == 0   ? 2.
+                                                                 : i == 9 ? 8.
+                                                                          : 1.; },
+        HitType::XZ);
+    ASSERT_TRUE(process.ProcessEvent(onlyXZ, onlyXZOutput));
+    EXPECT_NEAR(analysis.Get<double>("blob_Distance_XZ"), 9, 1e-5);
+    EXPECT_TRUE(std::isnan(analysis.Get<double>("blob_Distance_YZ")));
+    EXPECT_TRUE(std::isnan(analysis.Get<double>("blob_Y1_YZ")));
+    EXPECT_EQ(analysis.Get<std::vector<double>>("blob_Q1_YZ"), std::vector<double>{0});
+    EXPECT_EQ(analysis.Get<std::vector<double>>("blob_QBalance_YZ"), std::vector<double>{0});
 }
 
 TEST(TrackLineAnalysisProcess, OriginEndAndDirection) {
@@ -541,12 +758,16 @@ TEST(TrackLineAnalysisProcess, OriginEndAndDirection) {
     // No tracks: rejected
     TRestTrackEvent empty, emptyOutput;
     EXPECT_FALSE(process.ProcessEvent(empty, emptyOutput));
-    // A track without energy is still the main track (as TRestTrackEvent::GetMaxEnergyTrack)
+    // A track without energy is still the main track (as TRestTrackEvent::GetMaxEnergyTrack), the first one
+    // of several (TRACK-2: they were never chosen, the event rejected)
     TRestTrackEvent noEnergy, noEnergyOutput;
     AddLine(noEnergy, 4, 5, {0, 0, 0}, {1, 0, 0}, [](int) { return 0.; });
+    AddLine(noEnergy, 5, 5, {0, 10, 0}, {1, 0, 0}, [](int) { return 0.; });
     ASSERT_TRUE(process.ProcessEvent(noEnergy, noEnergyOutput));
     ASSERT_EQ(noEnergyOutput.GetNumberOfTracks(), 1);
     EXPECT_EQ(noEnergyOutput.GetParentID(0), 4);
+    EXPECT_EQ(analysis.Get<double>("lineAna_Energy"), 0);
+    EXPECT_EQ(analysis.Get<double>("lineAna_TrackBalance"), 0);  // no energy: 0
 }
 
 TEST(TrackLineAnalysisProcess, Projections) {
@@ -640,6 +861,21 @@ TEST(TrackLineAnalysisProcess, Projections) {
     TRestTrackEvent onlyX, onlyXOutput;
     AddLine(onlyX, 1, 5, {0, 0, 0}, {1, 0, 1}, Constant, HitType::XZ);
     EXPECT_FALSE(process.ProcessEvent(onlyX, onlyXOutput));
+
+    // A projection whose tracks have no energy: its first track is its main track, the event is kept
+    // (TRACK-2: rejected as a projection without tracks)
+    TRestTrackEvent zeroX, zeroXOutput;
+    AddLine(zeroX, 1, 5, {0, 0, 0}, {1, 0, 1}, [](int) { return 0.; }, HitType::XZ);
+    AddLine(zeroX, 2, 5, {10, 0, 0}, {1, 0, 1}, [](int) { return 0.; }, HitType::XZ);
+    AddLine(zeroX, 3, 5, {0, 0, 0}, {0, 1, 1}, [](int i) { return 1. + i; }, HitType::YZ);  // E = 15
+    ASSERT_TRUE(process.ProcessEvent(zeroX, zeroXOutput));
+    ASSERT_EQ(zeroXOutput.GetNumberOfTracks(), 2);
+    EXPECT_EQ(zeroXOutput.GetParentID(0), 1);
+    EXPECT_EQ(zeroXOutput.GetParentID(1), 3);
+    EXPECT_NEAR(analysis.Get<double>("lineAna_Energy"), 15, 1e-4);
+    EXPECT_NEAR(analysis.Get<double>("lineAna_TrackBalance"), 1, 1e-9);
+    EXPECT_EQ(analysis.Get<double>("lineAna_TrackBalance_XZ"), 0);  // no energy in XZ: 0
+    EXPECT_NEAR(analysis.Get<double>("lineAna_TrackBalance_YZ"), 1, 1e-9);
 }
 
 // A copied event (copy constructor and assignment) has its own storage: changing the original after the

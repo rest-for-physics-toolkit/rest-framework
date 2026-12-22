@@ -1,7 +1,7 @@
 /// Unit tests of TRestDataSetCombine (GoogleTest, BUILD_TESTING): two dataset files of the same runs written
 /// with synthetic columns (as the Micromegas and the vetoes processed apart), combined by run, eventID and
 /// subEventID; the entries without match, the filter, the order of the runs, the runs without number (by
-/// their times) and the errors.
+/// their times), vector and text columns, and the errors.
 
 #include <TFile.h>
 #include <TObjString.h>
@@ -9,6 +9,7 @@
 #include <gtest/gtest.h>
 #include <yaml-cpp/yaml.h>
 
+#include <ROOT/RVec.hxx>
 #include <algorithm>
 #include <cmath>
 #include <filesystem>
@@ -44,10 +45,12 @@ fs::path TestDirectory() {
 
 /// Writes a dataset with runIndex, eventID, subEventID (0), the columns `<prefix>Value` (double) and
 /// `<prefix>Count` (int), and the runs (runNumber of each runIndex, startTime if given and endTime 100 s
-/// later) in RESTDataSetInfo; with extraColumn, an int column of that name (0)
+/// later) in RESTDataSetInfo; with extraColumn, an int column of that name (0); with vectorAndText, the
+/// columns `<prefix>Hits` (vector of double: value and value + 1) and `<prefix>Label` (text: "e<eventID>")
 std::string WriteDataSet(const fs::path& path, const std::vector<int>& runNumbers,
                          const std::vector<Row>& rows, const std::string& prefix,
-                         const std::vector<double>& startTimes = {}, const std::string& extraColumn = "") {
+                         const std::vector<double>& startTimes = {}, const std::string& extraColumn = "",
+                         bool vectorAndText = false) {
     std::unique_ptr<TFile> file(TFile::Open(path.string().c_str(), "RECREATE"));
     if (!file || file->IsZombie()) throw std::runtime_error("cannot create " + path.string());
     auto* tree = new TTree("AnalysisTree", "AnalysisTree");  // owned by the file
@@ -60,11 +63,19 @@ std::string WriteDataSet(const fs::path& path, const std::vector<int>& runNumber
     tree->Branch((prefix + "Count").c_str(), &count, (prefix + "Count/I").c_str());
     int extra = 0;
     if (!extraColumn.empty()) tree->Branch(extraColumn.c_str(), &extra, (extraColumn + "/I").c_str());
+    std::vector<double> hits;
+    std::string label;
+    if (vectorAndText) {
+        tree->Branch((prefix + "Hits").c_str(), &hits);
+        tree->Branch((prefix + "Label").c_str(), &label);
+    }
     for (const auto& row : rows) {
         runIndex = row.runIndex;
         eventID = row.eventID;
         value = row.value;
         count = row.count;
+        hits = {row.value, row.value + 1};
+        label = "e" + std::to_string(row.eventID);
         tree->Fill();
     }
     tree->Write();
@@ -200,6 +211,44 @@ TEST(DataSetCombine, RunsWithoutNumberByTheirTimes) {
     const std::string oneRun = WriteDataSet(directory / "Dataset_OneRun.root", {-1}, {{0, 1, 1, 1}}, "veto");
     auto ambiguous = MakeCombine(oneRun);
     EXPECT_THROW(ambiguous.Apply(noTimes), std::runtime_error);
+}
+
+TEST(DataSetCombine, VectorAndTextColumns) {
+    const auto directory = TestDirectory();
+    TRestDataSet micromegas(WriteDataSet(directory / "Dataset_MM.root", {1, 2}, MicromegasRows(), "mm"));
+    const std::string veto =
+        WriteDataSet(directory / "Dataset_Veto.root", {2, 1}, VetoRows(), "veto", {}, "", true);
+    auto combine = MakeCombine(veto);
+    combine.Apply(micromegas);
+
+    // Matched: the vector and the text of the veto entry; unmatched: empty
+    const auto check = [](TRestDataSet& dataSet) {
+        auto frame = dataSet.GetDataFrame();
+        const auto runs = *frame.Take<int>("runIndex");
+        const auto events = *frame.Take<int>("eventID");
+        const auto matched = *frame.Take<int>("vetoCombine_matched");
+        const auto hits = *frame.Take<ROOT::RVec<double>>("vetoHits");
+        const auto labels = *frame.Take<std::string>("vetoLabel");
+        ASSERT_EQ(runs.size(), 15u);
+        for (size_t n = 0; n < runs.size(); n++) {
+            if (!matched[n]) {
+                EXPECT_TRUE(hits[n].empty()) << "run " << runs[n] << " event " << events[n];
+                EXPECT_EQ(labels[n], "");
+                continue;
+            }
+            const double value = runs[n] == 0 ? events[n] + 0.5 : 7.5;
+            ASSERT_EQ(hits[n].size(), 2u);
+            EXPECT_DOUBLE_EQ(hits[n][0], value);
+            EXPECT_DOUBLE_EQ(hits[n][1], value + 1);
+            EXPECT_EQ(labels[n], "e" + std::to_string(events[n]));
+        }
+    };
+    check(micromegas);
+    // Written and opened again
+    const std::string combined = (directory / "Dataset_Combined.root").string();
+    micromegas.Write(combined);
+    TRestDataSet opened(combined);
+    check(opened);
 }
 
 TEST(DataSetCombine, Errors) {

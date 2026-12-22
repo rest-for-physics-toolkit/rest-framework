@@ -235,6 +235,23 @@ TEST(Hits, Distances) {
     EXPECT_NEAR(plane.GetDistance(0, 1), 10, 1e-6);
     EXPECT_NEAR(plane.GetMaximumHitDistance(), 10, 1e-6);
     EXPECT_DOUBLE_EQ(plane.GetPosition(1).Z(), 0);
+
+    // Above 500 hits the farthest pair is searched from the farthest hit of the first one (not all the
+    // pairs): exact for hits along a line, in any order (x = 7 i + 300 mod 600, the ends neither first nor
+    // last)
+    TRestHitsData lineData;
+    TRestHits line(&lineData);
+    for (int i = 0; i < 600; i++) line.AddHit({double((7 * i + 300) % 600), 1, 2}, 1, 0, TRestHitsData::XYZ);
+    EXPECT_NEAR(line.GetMaximumHitDistance(), 599, 1e-6);
+    // and close to the diameter for hits on a circle (501 hits, the smallest number searched so)
+    TRestHitsData circleData;
+    TRestHits circle(&circleData);
+    for (int i = 0; i < 501; i++) {
+        const double angle = 2 * M_PI * i / 501;
+        circle.AddHit({10 * std::cos(angle), 10 * std::sin(angle), 0}, 1, 0, TRestHitsData::XYZ);
+    }
+    EXPECT_GT(circle.GetMaximumHitDistance(), 19.99);
+    EXPECT_LE(circle.GetMaximumHitDistance(), 20 + 1e-9);
 }
 
 TEST(Hits, MinimumDistanceAndBinning) {

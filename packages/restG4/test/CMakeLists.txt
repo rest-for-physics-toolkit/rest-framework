@@ -18,6 +18,14 @@ target_compile_definitions(
           RESTG4_EXECUTABLE="$<TARGET_FILE:restG4>"
           RESTG4OPTICS_EXECUTABLE="$<TARGET_FILE:restG4Optics>"
           RESTMANAGER_EXECUTABLE="$<TARGET_FILE:restManager>")
+# The macros of the geant4 library run on the outputs (REST_Geant4_ListIsotopes)
+target_include_directories(
+  restG4Examples
+  PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/../../../libraries/geant4/macros)
+# The example of the cry generator only with restG4 built with CRY
+if(REST_CRY)
+  target_compile_definitions(restG4Examples PRIVATE REST_CRY)
+endif()
 add_dependencies(restG4Examples restG4 restG4Optics restManager)
 if(TARGET rest_tests)
   add_dependencies(rest_tests restG4Examples)

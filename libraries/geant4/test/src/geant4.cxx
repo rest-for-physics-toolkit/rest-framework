@@ -6,6 +6,7 @@
 /// mode.
 
 #include <TCanvas.h>
+#include <TF2.h>
 #include <TFile.h>
 #include <TGeoManager.h>
 #include <TGeoMaterial.h>
@@ -46,10 +47,13 @@
 #include <algorithm>
 #include <cmath>
 #include <filesystem>
+#include <fstream>
+#include <map>
 #include <memory>
 #include <set>
 #include <stdexcept>
 #include <string>
+#include <tuple>
 #include <utility>
 #include <vector>
 
@@ -978,6 +982,279 @@ TEST(Geant4Generator, VolumeShapesAndEnergy) {
     EXPECT_NEAR(sum / n, 1500, 25);
     EXPECT_THROW(TRestGeant4EnergyDistribution::Create("energy", YAML::Load("{type: unknown}")),
                  std::runtime_error);
+}
+
+// The surfaces other than the sphere against their distributions (uniform in area) and their flux areas;
+// the origin of the cosmic generator, a uniform point of the disk normal to the direction moved back to the
+// sphere of the radius
+TEST(Geant4Generator, SurfaceShapesAndCosmicDisk) {
+    TRandom3 random(5);
+    constexpr int n = 20000;
+    const auto surface = [](const std::string& config) {
+        auto generator = TRestGeant4SpatialGenerator::Create("generator", YAML::Load(config));
+        auto* shape = dynamic_cast<TRestGeant4SpatialGeneratorSurface*>(generator.release());
+        EXPECT_NE(shape, nullptr) << config;
+        return std::unique_ptr<TRestGeant4SpatialGeneratorSurface>(shape);
+    };
+
+    // Lateral surface of a cylinder (radius 3 mm, length 8 mm, axis Z) centred at (1, 0, 0): z uniform in
+    // the length, the azimuth uniform
+    const auto cylinder = surface("{type: surface, shape: cylinder, size: [3, 8, 0], position: [1, 0, 0]}");
+    ASSERT_NE(cylinder, nullptr);
+    double z2 = 0, cosine = 0, upper = 0;
+    for (int i = 0; i < n; i++) {
+        const auto p = cylinder->Sample(random);
+        EXPECT_NEAR(std::hypot(p.X() - 1, p.Y()), 3, 1e-9);
+        EXPECT_LE(std::abs(p.Z()), 4 + 1e-9);
+        z2 += p.Z() * p.Z() / n;
+        cosine += (p.X() - 1) / 3 / n;
+        if (p.Z() > 0) upper += 1.0 / n;
+    }
+    EXPECT_NEAR(z2, 64.0 / 12, 0.15);
+    EXPECT_NEAR(cosine, 0, 0.025);
+    EXPECT_NEAR(upper, 0.5, 0.02);
+    EXPECT_NEAR(cylinder->GetFluxSurfaceCm2(), 2 * M_PI * 3 * 8 * 0.01, 1e-12);
+
+    // Circle (radius 5 mm, XY plane): the square of the radius uniform
+    const auto circle = surface("{type: surface, shape: circle, size: [5, 0, 0]}");
+    ASSERT_NE(circle, nullptr);
+    double rho2 = 0, inner = 0;
+    for (int i = 0; i < n; i++) {
+        const auto p = circle->Sample(random);
+        EXPECT_DOUBLE_EQ(p.Z(), 0);
+        EXPECT_LE(p.Rho(), 5 + 1e-9);
+        rho2 += p.Perp2() / n;
+        if (p.Rho() < 2.5) inner += 1.0 / n;
+    }
+    EXPECT_NEAR(rho2, 12.5, 0.25);
+    EXPECT_NEAR(inner, 0.25, 0.02);
+    EXPECT_NEAR(circle->GetFluxSurfaceCm2(), M_PI * 25 * 0.01, 1e-12);
+
+    // Wall (4 mm x 10 mm, XY plane): each side uniform
+    const auto wall = surface("{type: surface, shape: wall, size: [4, 10, 0]}");
+    ASSERT_NE(wall, nullptr);
+    double x2 = 0, y2 = 0;
+    for (int i = 0; i < n; i++) {
+        const auto p = wall->Sample(random);
+        EXPECT_DOUBLE_EQ(p.Z(), 0);
+        EXPECT_LE(std::abs(p.X()), 2 + 1e-9);
+        EXPECT_LE(std::abs(p.Y()), 5 + 1e-9);
+        x2 += p.X() * p.X() / n;
+        y2 += p.Y() * p.Y() / n;
+    }
+    EXPECT_NEAR(x2, 16.0 / 12, 0.04);
+    EXPECT_NEAR(y2, 100.0 / 12, 0.25);
+    EXPECT_NEAR(wall->GetFluxSurfaceCm2(), 40 * 0.01, 1e-12);
+    const auto sphere = surface("{type: surface, shape: sphere, size: [7, 0, 0]}");
+    ASSERT_NE(sphere, nullptr);
+    EXPECT_NEAR(sphere->GetFluxSurfaceCm2(), M_PI * 49 * 0.01, 1e-12);
+
+    // Cosmic: on the sphere of radius 50 mm, before the disk (opposite to the direction), the point where
+    // the particle crosses the disk uniform on it; directions far from and close to Z (the two references
+    // of the vectors normal to the direction)
+    auto generator =
+        TRestGeant4SpatialGenerator::Create("generator", YAML::Load("{type: cosmic, radius: 50}"));
+    const auto* cosmic = dynamic_cast<const TRestGeant4SpatialGeneratorCosmic*>(generator.get());
+    ASSERT_NE(cosmic, nullptr);
+    EXPECT_THROW(generator->Sample(random), std::runtime_error);
+    for (const XYZVector& direction : {XYZVector(1, 2, -3).Unit(), XYZVector(0, 0, -1)}) {
+        double q2 = 0, central = 0;
+        XYZVector mean;
+        for (int i = 0; i < n; i++) {
+            const auto p = cosmic->SampleFromDirection(random, direction);
+            EXPECT_NEAR(p.R(), 50, 1e-9);
+            EXPECT_LE(p.Dot(direction), 1e-9);
+            const XYZVector onDisk = p - p.Dot(direction) * direction;
+            q2 += onDisk.Mag2() / n;
+            mean += onDisk / n;
+            if (onDisk.R() < 25) central += 1.0 / n;
+        }
+        EXPECT_NEAR(q2, 1250, 25) << direction;
+        EXPECT_LT(mean.R(), 1) << direction;
+        EXPECT_NEAR(central, 0.25, 0.02) << direction;
+    }
+    auto noRadius = TRestGeant4SpatialGenerator::Create("generator", YAML::Load("{type: cosmic}"));
+    EXPECT_THROW(dynamic_cast<const TRestGeant4SpatialGeneratorCosmic&>(*noRadius).SampleFromDirection(
+                     random, XYZVector(0, 0, -1)),
+                 std::runtime_error);
+}
+
+// formula2 (CosmicMuons): the flux is the integral of the formula in the ranges, and the energies and zenith
+// angles sampled follow the joint distribution (computed here on a fine grid)
+TEST(Geant4Generator, JointFormula) {
+    TRestGeant4ParticleSource source(
+        "source",
+        YAML::Load("{particle: mu-, energy: {type: formula2, formula: CosmicMuons, range: [1 GeV, 3 GeV],"
+                   " formulaNPoints: 200}, angular: {type: formula2, direction: [0, 0, -1],"
+                   " range: [0, 60 deg], formulaNPoints: 120}}"));
+    ASSERT_NO_THROW(source.LoadDistributions());
+
+    // The formula on a midpoint grid: integral, mean energy, region E < 1.5 GeV and zenith < 30 deg, mean
+    // energy below and above 30 deg
+    const TF2 formula = TRestGeant4PrimaryGeneratorTypes::EnergyAndAngularDistributionFormulasToRootFormula(
+        TRestGeant4PrimaryGeneratorTypes::EnergyAndAngularDistributionFormulas::COSMIC_MUONS);
+    const int nx = 2000, ny = 600;
+    const double xMin = 1e6, xMax = 3e6, yMax = M_PI / 3, dx = (xMax - xMin) / nx, dy = yMax / ny;
+    double integral = 0, energySum = 0, region = 0;
+    double lowWeight = 0, lowEnergy = 0, highWeight = 0, highEnergy = 0;
+    for (int i = 0; i < nx; i++) {
+        const double x = xMin + (i + 0.5) * dx;
+        for (int j = 0; j < ny; j++) {
+            const double y = (j + 0.5) * dy;
+            const double w = formula.Eval(x, y) * dx * dy;
+            integral += w;
+            energySum += w * x;
+            const bool low = y < M_PI / 6;
+            if (low && x < 1.5e6) region += w;
+            (low ? lowWeight : highWeight) += w;
+            (low ? lowEnergy : highEnergy) += w * x;
+        }
+    }
+    EXPECT_NEAR(source.GetFlux() / integral, 1, 1e-5);
+
+    TRandom3 random(11);
+    constexpr int n = 20000;
+    const XYZVector origin(0, 0, 0);
+    double meanEnergy = 0, inRegion = 0, lowCount = 0, lowSum = 0, highCount = 0, highSum = 0;
+    for (int i = 0; i < n; i++) {
+        const auto particles = source.Generate(random, origin, origin, false);
+        ASSERT_EQ(particles.size(), 1u);
+        const double energy = particles[0].GetEnergy();
+        const double zenith = std::acos(-particles[0].GetDirection().Z());
+        ASSERT_GE(energy, xMin);
+        ASSERT_LE(energy, xMax);
+        ASSERT_LE(zenith, yMax + 1e-9);
+        meanEnergy += energy / n;
+        if (zenith < M_PI / 6) {
+            lowCount++;
+            lowSum += energy;
+            if (energy < 1.5e6) inRegion += 1.0 / n;
+        } else {
+            highCount++;
+            highSum += energy;
+        }
+    }
+    // Statistical tolerances: the energy spread is about 0.55 GeV
+    EXPECT_NEAR(meanEnergy, energySum / integral, 2e4);
+    EXPECT_NEAR(inRegion, region / integral, 0.02);
+    EXPECT_NEAR(lowCount / n, lowWeight / integral, 0.02);
+    EXPECT_NEAR(lowSum / lowCount, lowEnergy / lowWeight, 3e4);
+    EXPECT_NEAR(highSum / highCount, highEnergy / highWeight, 3e4);
+
+    // A range outside the one of the formula (energies from 200 MeV)
+    TRestGeant4ParticleSource outside(
+        "source", YAML::Load("{particle: mu-, energy: {type: formula2, formula: CosmicMuons,"
+                             " range: [1 keV, 10 keV]}, angular: {type: formula2, direction: [0, 0, -1]}}"));
+    EXPECT_THROW(outside.LoadDistributions(), std::runtime_error);
+}
+
+// Decay0 files in both formats (bxdecay0 and the old one of Decay0): the particles of the Geant3 IDs, the
+// kinetic energies from the momenta, the events chosen at random; files without header, with less events or
+// truncated, and an ID not supported, are errors
+TEST(Geant4Generator, Decay0Files) {
+    namespace fs = std::filesystem;
+    const fs::path directory = fs::path(TESTS_WORK_DIR) / "restGeant4Decay0";
+    fs::create_directories(directory);
+    const auto write = [&](const std::string& name, const std::string& text) {
+        const std::string fileName = (directory / name).string();
+        std::ofstream(fileName) << text;
+        return fileName;
+    };
+    const auto load = [](const std::string& fileName) {
+        auto source =
+            std::make_unique<TRestGeant4ParticleSource>("source", YAML::Load("{use: '" + fileName + "'}"));
+        source->LoadDistributions();
+        return source;
+    };
+    // The events of a source by their number of particles (all of them differ)
+    const auto events = [](TRestGeant4ParticleSource& source) {
+        TRandom3 random(2);
+        std::map<size_t, std::vector<TRestGeant4ParticleState>> found;
+        const XYZVector origin(1, 2, 3);
+        for (int i = 0; i < 200; i++) {
+            const auto particles = source.Generate(random, origin, origin, false);
+            for (const auto& particle : particles) EXPECT_NEAR((particle.GetOrigin() - origin).R(), 0, 1e-12);
+            found[particles.size()] = particles;
+        }
+        return found;
+    };
+    const auto kinetic = [](double momentum, double mass) {
+        return 1000 * (std::sqrt(momentum * momentum + mass * mass) - mass);
+    };
+
+    const std::string bxdecay0 =
+        "#!bxdecay0 1.0.0\n#@nevents=2\n"
+        "@event_start\n0 0 Bi214\n2\n"
+        "3 0 0 0 1 e-\n"
+        "1 0.5 0.3 0 0 gamma\n"
+        "@event_stop\n"
+        "@event_start\n1 0 Bi214\n1\n"
+        "1 0 0 0.1 0 gamma\n"
+        "@event_stop\n";
+    const auto newFormat = load(write("bxdecay0.d0t", bxdecay0));
+    auto found = events(*newFormat);
+    ASSERT_EQ(found.size(), 2u);
+    ASSERT_EQ(found[2].size(), 2u);
+    EXPECT_EQ(found[2][0].GetParticleName(), "e-");
+    EXPECT_EQ(found[2][0].GetParticleCharge(), -1);
+    EXPECT_NEAR(found[2][0].GetEnergy(), kinetic(1, 0.511), 1e-9);
+    EXPECT_NEAR(found[2][0].GetDirection().Z(), 1, 1e-12);
+    EXPECT_EQ(found[2][1].GetParticleName(), "gamma");
+    EXPECT_NEAR(found[2][1].GetEnergy(), 300, 1e-9);
+    EXPECT_NEAR(found[2][1].GetDirection().X(), 1, 1e-12);
+    EXPECT_NEAR(found[1][0].GetEnergy(), 100, 1e-9);
+
+    // Old format: event number, time, number of particles; per particle ID, momentum (MeV/c) and time
+    const std::string old =
+        " Decay0 header\n First event and full number of events:\n 0 2\n"
+        " 0 0.0 2\n 3 0.0 0.0 1.0 0.0\n 1 0.3 0.0 0.0 0.0\n"
+        " 1 0.0 5\n 2 0.0 1.0 0.0 0.0\n 5 0.0 0.0 200 0.0\n 6 0.0 0.0 -200 0.0\n"
+        " 14 100 0 0 0.0\n 47 0 100 0 0.0\n";
+    const auto oldFormat = load(write("old.dat", old));
+    found = events(*oldFormat);
+    ASSERT_EQ(found.size(), 2u);
+    ASSERT_EQ(found[2].size(), 2u);
+    EXPECT_EQ(found[2][0].GetParticleName(), "e-");
+    EXPECT_NEAR(found[2][0].GetEnergy(), kinetic(1, 0.511), 1e-9);
+    EXPECT_NEAR(found[2][1].GetEnergy(), 300, 1e-9);
+    ASSERT_EQ(found[5].size(), 5u);
+    const std::vector<std::tuple<std::string, int, double>> expected = {{"e+", 1, kinetic(1, 0.511)},
+                                                                        {"mu+", 1, kinetic(200, 105.658)},
+                                                                        {"mu-", -1, kinetic(200, 105.658)},
+                                                                        {"proton", 1, kinetic(100, 938.272)},
+                                                                        {"alpha", 2, kinetic(100, 3727.379)}};
+    for (size_t i = 0; i < expected.size(); i++) {
+        const auto& [name, charge, energy] = expected[i];
+        EXPECT_EQ(found[5][i].GetParticleName(), name);
+        EXPECT_EQ(found[5][i].GetParticleCharge(), charge) << name;
+        EXPECT_NEAR(found[5][i].GetEnergy(), energy, 1e-9) << name;
+    }
+    EXPECT_NEAR(found[5][2].GetDirection().Z(), -1, 1e-12);
+
+    // Errors: no file, no header, an ID not supported (4, a neutrino), less events than in the header; a
+    // file cut before a particle, in its momentum or in the name of its last particle (they were read as a
+    // particle of ID 0, an alpha without momentum, or accepted)
+    EXPECT_THROW(load((directory / "missing.dat").string()), std::runtime_error);
+    EXPECT_THROW(load(write("noHeader.dat", " 0 0.0 1\n 1 0.3 0.0 0.0 0.0\n")), std::runtime_error);
+    EXPECT_THROW(load(write("neutrino.dat",
+                            " First event and full number of events:\n 0 1\n"
+                            " 0 0.0 1\n 4 0.3 0.0 0.0 0.0\n")),
+                 std::runtime_error);
+    EXPECT_THROW(load(write("lessEvents.d0t", bxdecay0.substr(0, bxdecay0.find("@event_start\n1")))),
+                 std::runtime_error);
+    for (const auto& [name, text] : std::vector<std::pair<std::string, std::string>>{
+             {"cutParticles.dat", old.substr(0, old.find(" 2 0.0 1.0"))},
+             {"cutMomentum.dat", old.substr(0, old.find(" 47 0") + 5)},
+             {"cutMomentum.d0t", bxdecay0.substr(0, bxdecay0.find("3 0 0 0 1") + 5)},
+             {"cutName.d0t", bxdecay0.substr(0, bxdecay0.rfind("gamma"))}}) {
+        try {
+            load(write(name, text));
+            ADD_FAILURE() << name << " read";
+        } catch (const std::runtime_error& error) {
+            EXPECT_NE(std::string(error.what()).find("truncated"), std::string::npos)
+                << name << ": " << error.what();
+        }
+    }
 }
 
 // A histogram file relative to the directory of the first LoadDistributions (restG4: that of the
