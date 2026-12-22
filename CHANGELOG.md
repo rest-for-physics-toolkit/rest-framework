@@ -7,6 +7,16 @@ requests.
 
 ## Unreleased
 
+## 3.4.0 (2026-12-22)
+
+The rest of the code review (#30 to #37): bugs fixed, open decisions, robustness, structure and tests;
+configuration versions, restG4 with Geant4 11.5 and output files split by size. Not compatible with 3.3.0:
+TRestDetectorHitsDriftProcess drifts every electron by default (`maxHits` 0), restG4 decays every nuclide
+whatever its lifetime (more decays of long-lived nuclides such as 232Th), a value with units of another
+quantity than its field and the `cuts` of a process on an observable of a later process are errors, and
+`TRestWithUnits` takes the quantity of its member as template argument. The configurations of 3.2.0 and
+3.3.0 are still read (`configVersion`).
+
 - TRestDetectorHitsDriftProcess drifts every electron by default (`maxHits` 0, was 1000). With macro-electrons
   the charge of each channel fluctuates as for maxHits electrons: for the 5.3 MeV alphas of AlphaCAMM, 2000
   gave the same energy, track widths and strips over threshold as every electron, but the highest strip 8 %
