@@ -10,6 +10,7 @@
 /// A dataset file, as TRestDataSet::Open reads it, is an AnalysisTree with the columns and the TObjString
 /// RESTDataSetInfo with the list of runs (TRestDataSet::ReadRuns); RESTMetadataStore is optional.
 
+#include <TF1.h>
 #include <TFile.h>
 #include <TH1D.h>
 #include <TObjString.h>
@@ -1142,17 +1143,19 @@ range: [3000, 7000]
 double LinePosition(double time) { return 5000 * (1 - 0.1 * time / 36000); }
 
 /// A line drifting in time (LinePosition, relative width 2 %), the entries uniform in 10 h and not ordered
-/// in time (the process orders them)
-std::string WriteDriftDataSet(const fs::path& directory, int entries) {
+/// in time (the process orders them); a fraction `contamination` of them in a second line 9 % lower
+std::string WriteDriftDataSet(const fs::path& directory, int entries, double contamination = 0) {
     TRandom3 random(17);
     std::vector<double> times, energies;
     for (int i = 0; i < entries; i++) {
         const double time = random.Uniform(0, 36000);
         times.push_back(time);
-        const double position = LinePosition(time);
+        double position = LinePosition(time);
+        if (contamination > 0 && random.Rndm() < contamination) position *= 0.91;
         energies.push_back(random.Gaus(position, 0.02 * position));
     }
-    return WriteDataSet(directory / "Dataset_Drift.root", {{"timeSeconds", times}, {"energy", energies}});
+    const std::string name = contamination > 0 ? "Dataset_Contaminated.root" : "Dataset_Drift.root";
+    return WriteDataSet(directory / name, {{"timeSeconds", times}, {"energy", energies}});
 }
 
 /// Entries ordered in time (one per second): a line at 5000 in the first 2000, all at the upper edge of
@@ -1231,6 +1234,38 @@ TEST(DataSetTimeCorrection, CorrectsEachBlock) {
     median.ObtainParameters(dataSet, nullptr);
     ASSERT_EQ(median.fPositions.size(), 5u);
     for (size_t k = 0; k < 5; k++) EXPECT_NEAR(median.fPositions[k], correction.fPositions[k], 10) << k;
+}
+
+TEST(DataSetTimeCorrection, FitWindowFollowsTheLine) {
+    // 20 % of the entries in a line 9 % lower (as the Rn222 alphas under the line of Po218), a wide range
+    const std::string path = WriteDriftDataSet(TestDirectory(), 10000, 0.2);
+    TRestDataSet dataSet(path);
+    YAML::Node config = YAML::Load(kTimeCorrectionConfig);
+    config["range"] = YAML::Load("[1000, 9000]");
+    config["nBins"] = 400;
+    TRestDataSetTimeCorrection whole("whole", config);
+    whole.ObtainParameters(dataSet, nullptr);
+    config["fitWindow"] = 1.5;
+    TRestDataSetTimeCorrection window("window", config);
+    window.ObtainParameters(dataSet, nullptr);
+
+    ASSERT_EQ(whole.fPositions.size(), 5u);
+    ASSERT_EQ(window.fPositions.size(), 5u);
+    EXPECT_TRUE(window.fRejectedBlocks.empty());
+    double bias = 0;
+    for (size_t k = 0; k < 5; k++) {
+        // The window on the main line (about 0.2 % from it)
+        const double expected = LinePosition(window.fBlockTimes[k]);
+        EXPECT_NEAR(window.fPositions[k], expected, 0.005 * expected) << k;
+        bias += whole.fPositions[k] / LinePosition(whole.fBlockTimes[k]) - 1;
+    }
+    // The whole range pulled towards the second line (about 2 %)
+    EXPECT_LT(bias / 5, -0.005);
+    // The fit in the window kept in the spectrum
+    const TF1* fit = window.GetSpectrum(0)->GetFunction("g0");
+    ASSERT_NE(fit, nullptr);
+    EXPECT_GT(fit->GetXmin(), 1000);
+    EXPECT_LT(fit->GetXmax(), 9000);
 }
 
 TEST(DataSetTimeCorrection, BlocksAndRejectedBlocks) {
@@ -1313,6 +1348,7 @@ TEST(DataSetTimeCorrection, InvalidConfiguration) {
     EXPECT_THROW(TRestDataSetTimeCorrection("tc", config("entriesPerBlock", "0")), std::runtime_error);
     EXPECT_THROW(TRestDataSetTimeCorrection("tc", config("nBins", "0")), std::runtime_error);
     EXPECT_THROW(TRestDataSetTimeCorrection("tc", config("range", "[7000, 3000]")), std::runtime_error);
+    EXPECT_THROW(TRestDataSetTimeCorrection("tc", config("fitWindow", "-1")), std::runtime_error);
     EXPECT_THROW(TRestDataSetTimeCorrection("tc", YAML::Load("{observable: energy}")), std::runtime_error);
     EXPECT_THROW(TRestDataSetTimeCorrection("tc", config("peakEstimator", "mode")), std::invalid_argument);
     // The options normalised (any case)

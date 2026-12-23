@@ -64,9 +64,11 @@ use them, and the dataset processes built on them. It depends on `RestCore` and 
 - `TRestDataSetTimeCorrection`: corrects the drift in time of an observable (e.g. the gain along a run):
   the entries of a line in the reference (its `cuts`, the observable in `range`) ordered by `timeObservable`
   and split in blocks of `entriesPerBlock` entries, the position of the line in each block (a gaussian fit,
-  or the median with `peakEstimator: median` or when the fit fails; a block without a valid position
-  interpolated in time between its valid neighbours), and each event of the dataset scaled with the block
-  of its time to the scale of the first block: `<name>_<correctedObservable>` and `<name>_Factor`.
+  or the median with `peakEstimator: median` or when the fit fails; in the whole range, or with `fitWindow`
+  in a window following the line, ± fitWindow sigmas around the median of the block and then the position
+  found; a block without a valid position interpolated in time between its valid neighbours), and each
+  event of the dataset scaled with the block of its time to the scale of the first block:
+  `<name>_<correctedObservable>` and `<name>_Factor`.
 
 All are configured in YAML with their registered fields (see the class documentation) and store their
 results (fit parameters, PDFs) in their configuration, so a dataset processed with them can be used as the

@@ -20,11 +20,15 @@
 /// with the observable in `range` are ordered by `timeObservable` and split in blocks of `entriesPerBlock`
 /// entries (the last one takes the remaining entries, or is a block of its own if they are at least half
 /// of entriesPerBlock). The position of the line in each block is the mean of a gaussian fit of its
-/// spectrum in `range` (TRestPeakFit), or the median of the spectrum (`peakEstimator: median`, or when
-/// the fit gives no finite position or one at the edge of the range). A block without a valid position
-/// (at the edge of the range with both estimators) takes the position interpolated in time between its
-/// valid neighbours (that of the nearest valid block at the start and the end), and is listed in
-/// rejectedBlocks. It throws if no block is valid.
+/// spectrum (TRestPeakFit), or the median of the spectrum (`peakEstimator: median`, or when the fit gives
+/// no finite position or one at the edge of its window). The window is the whole `range`, or with
+/// `fitWindow` it follows the line: centred on the median of the block in the range, half-width fitWindow
+/// times its width (half the distance between the 16 % and 84 % quantiles), then once more on the position
+/// and sigma found there. A line moving along the run is then fitted on the same part of its shape in every
+/// block, and the tails or a nearby line in the range pull it less (with the whole range a gaussian fit is
+/// pulled towards them). A block without a valid position (at the edge of the window with both estimators)
+/// takes the position interpolated in time between its valid neighbours (that of the nearest valid block at
+/// the start and the end), and is listed in rejectedBlocks. It throws if no block is valid.
 ///
 /// Each event of the dataset processed belongs to the last block started before its time (the first block
 /// before all of them, the last one after them), and its observable is corrected to the scale of the first
@@ -41,7 +45,10 @@
 /// * entriesPerBlock: entries of the reference (the cuts applied, the observable in range) in each block
 ///   (2000).
 /// * range: range of the observable of the spectra of the blocks, where the line is measured (required).
-/// * nBins: number of bins of the spectra (100).
+/// * nBins: number of bins of the spectra (100); with fitWindow, enough bins in the window (e.g. 10 or more
+///   in 2 fitWindow sigmas).
+/// * fitWindow: half-width of the window of the line in sigmas of the line, following it in each block (e.g.
+///   1.5); 0 (default) for the whole range.
 /// * peakEstimator: "fit" (default: a gaussian; the median if the fit fails) or "median".
 /// * referenceFileName, cuts: see TRestDataSetProcess.
 ///
@@ -56,8 +63,8 @@
 /// * referenceUsed, parametersFileName: see TRestDataSetProcess.
 ///
 /// Objects (folder RESTDataSetStore/TRestDataSetTimeCorrection/<name> of the output dataset): `spectrum_<k>`
-/// of each block k (with the fit or the median of the line, g0) and `drift` (position of the line against
-/// the time of the valid blocks, with their errors).
+/// of each block k (with the fit or the median of the line, g0, in its window) and `drift` (position of the
+/// line against the time of the valid blocks, with their errors).
 ///
 /// Example (in a TRestDataSetProcessManager; the line of Po218 of the vertical alphas, with TRestCut
 /// `po218` of the manager):
@@ -67,7 +74,9 @@
 ///      observable: "tckLineAna_Energy"
 ///      cuts: ["po218"]
 ///      entriesPerBlock: 2000
-///      range: [300000, 600000]
+///      range: [100000, 1000000]
+///      nBins: 900
+///      fitWindow: 1.5
 
 static const bool TRestDataSetTimeCorrection_FieldsRegistered = []() {
     using C = TRestDataSetTimeCorrection;
@@ -79,6 +88,7 @@ static const bool TRestDataSetTimeCorrection_FieldsRegistered = []() {
     reg.RegisterField<C>("range", &C::fRange);
     reg.RegisterField<C>("nBins", &C::fNBins);
     reg.RegisterField<C>("peakEstimator", &C::fPeakEstimator);
+    reg.RegisterField<C>("fitWindow", &C::fFitWindow);
     reg.RegisterField<C>("blockStarts", &C::fBlockStarts);
     reg.RegisterField<C>("blockTimes", &C::fBlockTimes);
     reg.RegisterField<C>("blockEntries", &C::fBlockEntries);
@@ -134,6 +144,8 @@ void TRestDataSetTimeCorrection::LoadConfig() {
     if (fNBins <= 0) throw std::runtime_error(context + ": nBins must be positive");
     if (!(fRange.first < fRange.second))
         throw std::runtime_error(context + ": range must be given, [min, max] with min < max");
+    if (!(fFitWindow >= 0) || !std::isfinite(fFitWindow))
+        throw std::runtime_error(context + ": fitWindow must be 0 (the whole range) or positive");
     fPeakEstimator = TRestTools::NormalizeOption("peakEstimator", fPeakEstimator, kPeakEstimators);
     UpdateYAMLFromParams<TRestDataSetTimeCorrection>(fNode);
 }
@@ -204,18 +216,32 @@ void TRestDataSetTimeCorrection::ComputeParameters(const TRestDataSet&, ROOT::RD
                                               fObservable.c_str())
                                .c_str());
 
+        // The position in a window of the spectrum: the fit, the median if it is not usable
+        auto estimate = [&](double from, double to) {
+            if (fPeakEstimator == "median") return TRestPeakFit::MedianPeak(*spectrum, from, to, "g0");
+            TRestPeakFit::Peak fit = TRestPeakFit::FitPeak(*spectrum, from, to, "g0");
+            if (IsUsable(*spectrum, fit, from, to)) return fit;
+            RESTWarning << context << ": block " << k << ": gaussian fit at " << fit.mean << " in (" << from
+                        << ", " << to << "), the median used" << RESTendl;
+            return TRestPeakFit::MedianPeak(*spectrum, from, to, "g0");
+        };
+        // The window: the whole range, or following the line (centred on the median of the range, then on
+        // the position found, fitWindow sigmas on each side)
+        double windowStart = low, windowEnd = high;
         TRestPeakFit::Peak peak;
-        if (fPeakEstimator == "fit") {
-            peak = TRestPeakFit::FitPeak(*spectrum, low, high, "g0");
-            if (!IsUsable(*spectrum, peak, low, high)) {
-                RESTWarning << context << ": block " << k << ": gaussian fit at " << peak.mean
-                            << ", the median used" << RESTendl;
-                peak = TRestPeakFit::MedianPeak(*spectrum, low, high, "g0");
+        if (fFitWindow > 0) {
+            peak = TRestPeakFit::MedianPeak(*spectrum, low, high, "g0");
+            bool usable = IsUsable(*spectrum, peak, low, high) && peak.sigma > 0;
+            for (int pass = 0; usable && pass < 2; pass++) {
+                windowStart = std::max(low, peak.mean - fFitWindow * peak.sigma);
+                windowEnd = std::min(high, peak.mean + fFitWindow * peak.sigma);
+                peak = estimate(windowStart, windowEnd);
+                usable = IsUsable(*spectrum, peak, windowStart, windowEnd) && peak.sigma > 0;
             }
         } else {
-            peak = TRestPeakFit::MedianPeak(*spectrum, low, high, "g0");
+            peak = estimate(low, high);
         }
-        if (IsUsable(*spectrum, peak, low, high)) {
+        if (IsUsable(*spectrum, peak, windowStart, windowEnd)) {
             valid[k] = true;
             fPositions.push_back(peak.mean);
             fPositionErrors.push_back(peak.meanError);
@@ -223,8 +249,8 @@ void TRestDataSetTimeCorrection::ComputeParameters(const TRestDataSet&, ROOT::RD
             fPositions.push_back(nan);
             fPositionErrors.push_back(nan);
             fRejectedBlocks.push_back(static_cast<int>(k));
-            fRejectionReasons.push_back(
-                TRestTools::Format("position %g at the edge of the range (%g, %g)", peak.mean, low, high));
+            fRejectionReasons.push_back(TRestTools::Format("position %g at the edge of the window (%g, %g)",
+                                                           peak.mean, windowStart, windowEnd));
             RESTWarning << context << ": block " << k << " rejected: " << fRejectionReasons.back()
                         << RESTendl;
         }

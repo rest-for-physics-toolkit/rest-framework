@@ -48,6 +48,8 @@ class TRestDataSetTimeCorrection : public TRestDataSetProcess {
     int fNBins = 100;
     /// Position of the line in a block: "fit" (gaussian, the median if it fails) or "median"
     std::string fPeakEstimator = "fit";
+    /// Half-width of the window of the line in its sigmas, following it in each block; 0: the whole range
+    double fFitWindow = 0;
 
     /// Result: time of the first entry of each block; an event belongs to the last block started before it
     std::vector<double> fBlockStarts = {};
@@ -73,7 +75,8 @@ class TRestDataSetTimeCorrection : public TRestDataSetProcess {
 
     std::string GetClassName() const override { return "TRestDataSetTimeCorrection"; }
     /// \brief Reads the fields; throws without observable, timeObservable or correctedObservable, with
-    /// entriesPerBlock or nBins not positive or without a range; peakEstimator normalised
+    /// entriesPerBlock or nBins not positive, without a range or with fitWindow negative; peakEstimator
+    /// normalised
     void LoadConfig() override;
 
     /// \brief Adds the columns GetCorrectedColumn() = observable * GetFactorColumn() and GetFactorColumn() =
