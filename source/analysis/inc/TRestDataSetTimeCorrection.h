@@ -50,6 +50,8 @@ class TRestDataSetTimeCorrection : public TRestDataSetProcess {
     std::string fPeakEstimator = "fit";
     /// Half-width of the window of the line in its sigmas, following it in each block; 0: the whole range
     double fFitWindow = 0;
+    /// Position at the time of an event: "none" (that of its block) or "linear" (between the block times)
+    std::string fInterpolation = "none";
 
     /// Result: time of the first entry of each block; an event belongs to the last block started before it
     std::vector<double> fBlockStarts = {};
@@ -75,12 +77,13 @@ class TRestDataSetTimeCorrection : public TRestDataSetProcess {
 
     std::string GetClassName() const override { return "TRestDataSetTimeCorrection"; }
     /// \brief Reads the fields; throws without observable, timeObservable or correctedObservable, with
-    /// entriesPerBlock or nBins not positive, without a range or with fitWindow negative; peakEstimator
-    /// normalised
+    /// entriesPerBlock or nBins not positive, without a range or with fitWindow negative; peakEstimator and
+    /// interpolation normalised
     void LoadConfig() override;
 
     /// \brief Adds the columns GetCorrectedColumn() = observable * GetFactorColumn() and GetFactorColumn() =
-    /// referencePosition / position of the block of the event (NaN for an event without a finite time)
+    /// referencePosition / position at the time of the event (of its block, or interpolated; NaN for an event
+    /// without a finite time)
     void Apply(TRestDataSet& dataSet) const override;
     /// \brief Writes the spectra of the blocks (spectrum_<block>) and the drift graph
     void WriteObjects(TDirectory* directory) const override;
@@ -91,6 +94,10 @@ class TRestDataSetTimeCorrection : public TRestDataSetProcess {
     std::string GetFactorColumn() const { return fName + "_Factor"; }
     /// \brief Index of the block of a time: the last block started before it (the first one before all)
     static size_t BlockIndex(const std::vector<double>& blockStarts, double time);
+    /// \brief Position at a time interpolated linearly between the mean times of the blocks (that of the
+    /// first block before its time, of the last one after it); NaN without blocks
+    static double InterpolatePosition(const std::vector<double>& blockTimes,
+                                      const std::vector<double>& positions, double time);
     /// \brief Spectrum of a block, with the fit (or median) of the line; nullptr if there is none
     TH1D* GetSpectrum(size_t block) const;
     /// \brief Position of the line against the time of the valid blocks (nullptr before the parameters are

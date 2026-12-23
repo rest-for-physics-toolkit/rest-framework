@@ -1234,6 +1234,38 @@ TEST(DataSetTimeCorrection, CorrectsEachBlock) {
     median.ObtainParameters(dataSet, nullptr);
     ASSERT_EQ(median.fPositions.size(), 5u);
     for (size_t k = 0; k < 5; k++) EXPECT_NEAR(median.fPositions[k], correction.fPositions[k], 10) << k;
+
+    // Linear interpolation between the mean times of the blocks, constant out of them
+    const std::vector<double> blockTimes = {10, 20, 40}, positions = {100, 80, 90};
+    EXPECT_DOUBLE_EQ(TRestDataSetTimeCorrection::InterpolatePosition(blockTimes, positions, 0), 100);
+    EXPECT_DOUBLE_EQ(TRestDataSetTimeCorrection::InterpolatePosition(blockTimes, positions, 15), 90);
+    EXPECT_DOUBLE_EQ(TRestDataSetTimeCorrection::InterpolatePosition(blockTimes, positions, 20), 80);
+    EXPECT_DOUBLE_EQ(TRestDataSetTimeCorrection::InterpolatePosition(blockTimes, positions, 35), 87.5);
+    EXPECT_DOUBLE_EQ(TRestDataSetTimeCorrection::InterpolatePosition(blockTimes, positions, 50), 90);
+    EXPECT_TRUE(std::isnan(TRestDataSetTimeCorrection::InterpolatePosition({}, {}, 0)));
+
+    config = YAML::Load(kTimeCorrectionConfig);
+    config["interpolation"] = "linear";
+    TRestDataSetTimeCorrection linear("linear", config);
+    linear.ObtainParameters(dataSet, nullptr);
+    linear.Apply(dataSet);
+    const auto linearFactors = Values(dataSet, "linear_Factor");
+    ASSERT_EQ(linearFactors.size(), times.size());
+    // The error of the factor of each entry (the ideal one: the line at its time to that of the first block),
+    // with the factor of its block and interpolated: the steps of the blocks (+-1 % in 2 h) removed but at
+    // the ends (before the first mean time and after the last one, constant)
+    double sumNone = 0, sumLinear = 0;
+    for (size_t i = 0; i < times.size(); i++) {
+        EXPECT_DOUBLE_EQ(linearFactors[i],
+                         linear.fReferencePosition / TRestDataSetTimeCorrection::InterpolatePosition(
+                                                         linear.fBlockTimes, linear.fPositions, times[i]));
+        const double ideal = LinePosition(correction.fBlockTimes[0]) / LinePosition(times[i]);
+        sumNone += std::pow(factors[i] / ideal - 1, 2);
+        sumLinear += std::pow(linearFactors[i] / ideal - 1, 2);
+    }
+    const double rmsNone = std::sqrt(sumNone / times.size()), rmsLinear = std::sqrt(sumLinear / times.size());
+    EXPECT_GT(rmsNone, 0.004);
+    EXPECT_LT(rmsLinear, 0.7 * rmsNone) << rmsNone;
 }
 
 TEST(DataSetTimeCorrection, FitWindowFollowsTheLine) {
@@ -1353,6 +1385,8 @@ TEST(DataSetTimeCorrection, InvalidConfiguration) {
     EXPECT_THROW(TRestDataSetTimeCorrection("tc", config("peakEstimator", "mode")), std::invalid_argument);
     // The options normalised (any case)
     EXPECT_EQ(TRestDataSetTimeCorrection("tc", config("peakEstimator", "Median")).fPeakEstimator, "median");
+    EXPECT_EQ(TRestDataSetTimeCorrection("tc", config("interpolation", "Linear")).fInterpolation, "linear");
+    EXPECT_THROW(TRestDataSetTimeCorrection("tc", config("interpolation", "spline")), std::invalid_argument);
     // Without parameters it cannot be applied
     const std::string path = WriteDriftDataSet(TestDirectory(), 10);
     TRestDataSet dataSet(path);

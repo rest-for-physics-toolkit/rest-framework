@@ -30,10 +30,13 @@
 /// takes the position interpolated in time between its valid neighbours (that of the nearest valid block at
 /// the start and the end), and is listed in rejectedBlocks. It throws if no block is valid.
 ///
-/// Each event of the dataset processed belongs to the last block started before its time (the first block
-/// before all of them, the last one after them), and its observable is corrected to the scale of the first
-/// block (the start of the run): the columns `<name>_<correctedObservable>` = observable * factor and
-/// `<name>_Factor` = referencePosition / position of its block are added. Blocks of the same statistics
+/// Each event of the dataset processed is corrected to the scale of the first block (the start of the run):
+/// the columns `<name>_<correctedObservable>` = observable * factor and `<name>_Factor` = referencePosition /
+/// position at its time are added. The position at a time is that of its block, the last block started
+/// before it (the first block before all of them, the last one after them; `interpolation: none`), or
+/// interpolated linearly between the mean times of the blocks around it (`interpolation: linear`; that of the
+/// first block before its mean time and of the last one after it), which follows a gain that changes within
+/// a block (no steps between blocks). Blocks of the same statistics
 /// follow a rate that changes in time (e.g. a decaying source); the precision of the position of each block
 /// is in positionErrors (for a gaussian line of relative width s, about s / sqrt(entriesPerBlock)).
 ///
@@ -49,6 +52,8 @@
 ///   in 2 fitWindow sigmas).
 /// * fitWindow: half-width of the window of the line in sigmas of the line, following it in each block (e.g.
 ///   1.5); 0 (default) for the whole range.
+/// * interpolation: the position at the time of an event, "none" (default: that of its block) or "linear"
+///   (between the mean times of the blocks).
 /// * peakEstimator: "fit" (default: a gaussian; the median if the fit fails) or "median".
 /// * referenceFileName, cuts: see TRestDataSetProcess.
 ///
@@ -77,6 +82,7 @@
 ///      range: [100000, 1000000]
 ///      nBins: 900
 ///      fitWindow: 1.5
+///      interpolation: "linear"
 
 static const bool TRestDataSetTimeCorrection_FieldsRegistered = []() {
     using C = TRestDataSetTimeCorrection;
@@ -89,6 +95,7 @@ static const bool TRestDataSetTimeCorrection_FieldsRegistered = []() {
     reg.RegisterField<C>("nBins", &C::fNBins);
     reg.RegisterField<C>("peakEstimator", &C::fPeakEstimator);
     reg.RegisterField<C>("fitWindow", &C::fFitWindow);
+    reg.RegisterField<C>("interpolation", &C::fInterpolation);
     reg.RegisterField<C>("blockStarts", &C::fBlockStarts);
     reg.RegisterField<C>("blockTimes", &C::fBlockTimes);
     reg.RegisterField<C>("blockEntries", &C::fBlockEntries);
@@ -111,6 +118,8 @@ const bool kRegistered = []() {
 
 /// Ways to obtain the position of the line in a block (peakEstimator)
 const std::vector<std::string> kPeakEstimators = {"fit", "median"};
+/// Position at the time of an event (interpolation)
+const std::vector<std::string> kInterpolations = {"none", "linear"};
 
 std::string SpectrumName(size_t block) { return "spectrum_" + std::to_string(block); }
 
@@ -147,12 +156,28 @@ void TRestDataSetTimeCorrection::LoadConfig() {
     if (!(fFitWindow >= 0) || !std::isfinite(fFitWindow))
         throw std::runtime_error(context + ": fitWindow must be 0 (the whole range) or positive");
     fPeakEstimator = TRestTools::NormalizeOption("peakEstimator", fPeakEstimator, kPeakEstimators);
+    fInterpolation = TRestTools::NormalizeOption("interpolation", fInterpolation, kInterpolations);
     UpdateYAMLFromParams<TRestDataSetTimeCorrection>(fNode);
 }
 
 size_t TRestDataSetTimeCorrection::BlockIndex(const std::vector<double>& blockStarts, double time) {
     const auto after = std::upper_bound(blockStarts.begin(), blockStarts.end(), time);
     return after == blockStarts.begin() ? 0 : static_cast<size_t>(after - blockStarts.begin()) - 1;
+}
+
+double TRestDataSetTimeCorrection::InterpolatePosition(const std::vector<double>& blockTimes,
+                                                       const std::vector<double>& positions, double time) {
+    if (blockTimes.empty() || blockTimes.size() != positions.size())
+        return std::numeric_limits<double>::quiet_NaN();
+    if (time <= blockTimes.front()) return positions.front();
+    if (time >= blockTimes.back()) return positions.back();
+    const size_t next = static_cast<size_t>(std::upper_bound(blockTimes.begin(), blockTimes.end(), time) -
+                                            blockTimes.begin());
+    const size_t previous = next - 1;
+    const double span = blockTimes[next] - blockTimes[previous];
+    if (!(span > 0)) return positions[previous];
+    return positions[previous] +
+           (time - blockTimes[previous]) / span * (positions[next] - positions[previous]);
 }
 
 void TRestDataSetTimeCorrection::ComputeParameters(const TRestDataSet&, ROOT::RDF::RNode frame) {
@@ -296,20 +321,22 @@ void TRestDataSetTimeCorrection::ComputeParameters(const TRestDataSet&, ROOT::RD
 
 void TRestDataSetTimeCorrection::Apply(TRestDataSet& dataSet) const {
     ROOT::RDF::RNode frame = dataSet.GetDataFrame();
-    if (fPositions.empty() || fPositions.size() != fBlockStarts.size()) {
+    if (fPositions.empty() || fPositions.size() != fBlockStarts.size() ||
+        fPositions.size() != fBlockTimes.size()) {
         throw std::runtime_error("TRestDataSetTimeCorrection '" + fName +
                                  "': no blocks (the parameters are not obtained)");
     }
 
     // The blocks copied: the data frame can be used after this process
-    const std::vector<double> starts = fBlockStarts;
-    std::vector<double> factors;
-    for (const double position : fPositions) factors.push_back(fReferencePosition / position);
+    const std::vector<double> starts = fBlockStarts, times = fBlockTimes, positions = fPositions;
+    const double reference = fReferencePosition;
+    const bool linear = fInterpolation == "linear";
     const std::string time = AsDouble(frame, fTimeObservable);
     const std::string observable = AsDouble(frame, fObservable);
-    auto factor = [starts, factors](double t) {
+    auto factor = [starts, times, positions, reference, linear](double t) {
         if (!std::isfinite(t)) return std::numeric_limits<double>::quiet_NaN();
-        return factors[BlockIndex(starts, t)];
+        if (linear) return reference / InterpolatePosition(times, positions, t);
+        return reference / positions[BlockIndex(starts, t)];
     };
     frame = DefineColumn(frame, GetFactorColumn(), factor, {time});
     frame = DefineColumn(frame, GetCorrectedColumn(), [](double value, double f) { return value * f; },

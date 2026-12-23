@@ -67,7 +67,8 @@ use them, and the dataset processes built on them. It depends on `RestCore` and 
   or the median with `peakEstimator: median` or when the fit fails; in the whole range, or with `fitWindow`
   in a window following the line, ± fitWindow sigmas around the median of the block and then the position
   found; a block without a valid position interpolated in time between its valid neighbours), and each
-  event of the dataset scaled with the block of its time to the scale of the first block:
+  event of the dataset scaled to the scale of the first block with the position at its time, that of its
+  block or, with `interpolation: linear`, interpolated between the mean times of the blocks:
   `<name>_<correctedObservable>` and `<name>_Factor`.
 
 All are configured in YAML with their registered fields (see the class documentation) and store their
