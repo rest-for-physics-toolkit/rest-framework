@@ -1,0 +1,34 @@
+# Correction of the drift of the gain in time (TRestDataSetTimeCorrection) of a calibrated dataset of
+# libraries/detector/examples/DataSetCalibration.yaml: the position of the 55Fe line (calib_Energy, in the
+# fiducial region) in blocks of 1000 events in time, and the energy of each event scaled to that of the first
+# block (timeCorrection_Energy, timeCorrection_Factor):
+#   restManager --c examples/DataSetTimeCorrection.yaml --i Dataset_Calibration_Calibrated.root
+# The same configuration corrects a background of the same period with the blocks of the calibration
+# (referenceFileName: "Dataset_Calibration_TimeCorrected.root", the calibration processed by it).
+
+manager:
+  class: "TRestManager"
+  name: "manager"
+
+  # The fiducial region of DataSetCalibration.yaml, and the 55Fe line
+  line:
+    class: "TRestCut"
+    conditions:
+      inside: "trackAnalysis_MaxTrack_XZ_MeanX * trackAnalysis_MaxTrack_XZ_MeanX +
+               trackAnalysis_MaxTrack_YZ_MeanY * trackAnalysis_MaxTrack_YZ_MeanY < 100"
+      energy: "calib_Energy > 4 && calib_Energy < 8"
+
+  dataSetProcessing:
+    class: "TRestDataSetProcessManager"
+    inputFileName: "Dataset_Calibration_Calibrated.root"  # --i
+    inputFormat: "Dataset_[sample]_Calibrated.root"
+    outputFileName: "Dataset_[sample]_TimeCorrected.root"  # --o
+
+    timeCorrection:
+      class: "TRestDataSetTimeCorrection"
+      observable: "calib_Energy"
+      cuts: ["line"]
+      entriesPerBlock: 1000
+      range: [4, 8]
+      nBins: 80
+      peakEstimator: "fit"  # a gaussian, the median if it fails; "median" for the median

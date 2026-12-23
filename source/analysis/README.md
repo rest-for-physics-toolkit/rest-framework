@@ -61,6 +61,12 @@ use them, and the dataset processes built on them. It depends on `RestCore` and 
   runs without number, as simulations, by their start and end times, those of the restG4 file); the
   entries without match are kept with default values and `<name>_matched` 0 (`keepUnmatched`, true by
   default) or filtered out.
+- `TRestDataSetTimeCorrection`: corrects the drift in time of an observable (e.g. the gain along a run):
+  the entries of a line in the reference (its `cuts`, the observable in `range`) ordered by `timeObservable`
+  and split in blocks of `entriesPerBlock` entries, the position of the line in each block (a gaussian fit,
+  or the median with `peakEstimator: median` or when the fit fails; a block without a valid position
+  interpolated in time between its valid neighbours), and each event of the dataset scaled with the block
+  of its time to the scale of the first block: `<name>_<correctedObservable>` and `<name>_Factor`.
 
 All are configured in YAML with their registered fields (see the class documentation) and store their
 results (fit parameters, PDFs) in their configuration, so a dataset processed with them can be used as the
@@ -73,7 +79,8 @@ reference of later runs.
   TRestRawBaseLineCorrectionProcess, TRestDetectorSignalToHitsProcess.
 - `TRestHitsAnalysis`: the hits and track processes (`libraries/detector`, `libraries/track`), e.g.
   TRestDetectorHitsAnalysisProcess, TRestTrackReductionProcess, TRestTrackLineAnalysisProcess.
-- `TRestPeakFit`: TRestDataSetCalibration and TRestDataSetGainMap (`libraries/detector`).
+- `TRestPeakFit`: TRestDataSetCalibration, TRestDataSetTimeCorrection and TRestDataSetGainMap
+  (`libraries/detector`).
 - `TRestFFTAnalysis`: available for signal processing; not used by the processes yet.
 
 ## Examples
@@ -84,6 +91,8 @@ reference of later runs.
 - `examples/DataSetSignalSelection.yaml`: selection of the entries with the BDT score of the 80% of the
   calibration with TRestDataSetSignalSelection; `examples/DataSetLogOddsSelection.yaml`, with the log odds.
 - `examples/DataSetTardis.yaml`: time since the previous event with TRestDataSetTardis (libraries/detector).
+- `examples/DataSetTimeCorrection.yaml`: the drift in time of the 55Fe line of a calibrated dataset corrected
+  with TRestDataSetTimeCorrection.
 
 ### Processes in the examples
 
@@ -97,3 +106,4 @@ The example configurations using each process of this component (paths from the 
 | `TRestDataSetLogOdds` | `examples/DataSetLogOdds.yaml` |
 | `TRestDataSetSignalSelection` | `examples/DataSetLogOddsSelection.yaml`, `examples/DataSetSignalSelection.yaml` |
 | `TRestDataSetTMVA` | `examples/DataSetTMVA.yaml` |
+| `TRestDataSetTimeCorrection` | `examples/DataSetTimeCorrection.yaml` |

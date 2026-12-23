@@ -321,7 +321,8 @@ called from macros (`calibFile`, `oddsFile`). In restv2 they are dataset process
   entries up to the small log(1 − p), independent of the bin width), and without `nBins` (100 in legacy)
   the bins are computed from the reference (Freedman–Diaconis);
 - new: `TRestDataSetTMVA` (from the unmerged framework pull request #448),
-  `TRestDataSetSignalSelection` and `TRestDataSetTardis` (time since the previous event);
+  `TRestDataSetSignalSelection`, `TRestDataSetTardis` (time since the previous event) and
+  `TRestDataSetTimeCorrection` (the drift of the gain in time, by blocks of entries);
 - peak fits use RooFit (`TRestPeakFit`, gaussian or Crystal Ball, optional background) instead of
   TSpectrum; `autoRangePeaks` is replaced by the optional `peakSearch`.
 
@@ -486,7 +487,7 @@ are not migrated.
 | TRestDataSetTMVA, TRestDataSetTMVAClassification (framework PR #448) | TRestDataSetTMVA |
 | TRestEventRateAnalysisProcess, TRestEventTimeSelectionProcess, TRestSummaryProcess, TRestDataQualityProcess, TRestDataQualityRules, TRestBenchMarkProcess, TRestRealTimeAddInputFileProcess, TRestRealTimeDrawingProcess, TRestMySQLToAnalysisProcess | Not migrated |
 | Sensitivity: TRestComponent(DataSet/Formula), TRestResponse, TRestExperiment(List), TRestSensitivity | Not migrated |
-| — | New: TRestDataSetSignalSelection; helpers TRestPulseShapeAnalysis, TRestHitsAnalysis, TRestPeakFit, TRestFFTAnalysis |
+| — | New: TRestDataSetSignalSelection, TRestDataSetTimeCorrection; helpers TRestPulseShapeAnalysis, TRestHitsAnalysis, TRestPeakFit, TRestFFTAnalysis |
 
 <a id="raw"></a>
 
