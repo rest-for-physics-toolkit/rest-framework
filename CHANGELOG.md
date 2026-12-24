@@ -7,6 +7,13 @@ requests.
 
 ## Unreleased
 
+## 3.4.1 (2026-12-24)
+
+The AlphaCAMM simulation and analysis against the 222Rn data (#39 to #41): the gain map applied to each
+hit of the tracks, the drift of the gain in time corrected in the datasets and a resolution independent of
+the energy in the smearing; `*` the only wildcard of the patterns. Compatible with 3.4.0: the new
+parameters keep the earlier results by default.
+
 - TRestDetectorHitsSmearingProcess: `constantTerm`, a resolution (FWHM %) independent of the energy added in
   quadrature to the square root law, e.g. the non-uniformity of the gain of a readout, which dominates at
   high energies (the alphas of AlphaCAMM: 20 % FWHM at 6 keV is 0.66 % at 5.5 MeV); with `subtractFano` the
