@@ -1,14 +1,16 @@
 /// Unit tests of the dataset processes of the analysis library (GoogleTest, BUILD_TESTING):
-/// TRestDataSetCalibration, TRestDataSetLogOdds, TRestDataSetSignalSelection and TRestDataSetTMVA. Each
-/// test writes small dataset files with synthetic columns (fixed seeds) in its own directory of the work
-/// directory and opens them with TRestDataSet(fileName), as restManager does; the processes are created
-/// from YAML configurations and run as TRestDataSetProcessManager runs them (ObtainParameters, then Apply).
+/// TRestDataSetCalibration, TRestDataSetLogOdds, TRestDataSetSignalSelection, TRestDataSetTMVA and
+/// TRestDataSetTimeCorrection. Each test writes small dataset files with synthetic columns (fixed seeds) in
+/// its own directory of the work directory and opens them with TRestDataSet(fileName), as restManager does;
+/// the processes are created from YAML configurations and run as TRestDataSetProcessManager runs them
+/// (ObtainParameters, then Apply).
 /// TRestDataSetProcessManager itself: inputFormat and outputFileName, the reference closest in time, and
 /// the processes of a processed input (kept, replaced, or of another class).
 ///
 /// A dataset file, as TRestDataSet::Open reads it, is an AnalysisTree with the columns and the TObjString
 /// RESTDataSetInfo with the list of runs (TRestDataSet::ReadRuns); RESTMetadataStore is optional.
 
+#include <TF1.h>
 #include <TFile.h>
 #include <TH1D.h>
 #include <TObjString.h>
@@ -23,6 +25,7 @@
 #include <limits>
 #include <map>
 #include <memory>
+#include <numeric>
 #include <stdexcept>
 #include <string>
 #include <tuple>
@@ -34,6 +37,7 @@
 #include "TRestDataSetProcessManager.h"
 #include "TRestDataSetSignalSelection.h"
 #include "TRestDataSetTMVA.h"
+#include "TRestDataSetTimeCorrection.h"
 #include "TRestManager.h"
 #include "TRestPeakFit.h"
 #include "TRestYAMLUtils.h"
@@ -1120,6 +1124,274 @@ TEST(DataSetTMVA, InvalidConfiguration) {
     TRestDataSetTMVA folds("tmva", YAML::Load("{observables: [x], backgroundFileName: b.root, folds: 2}"));
     folds.fWeights = {"<MethodSetup/>"};
     EXPECT_THROW(folds.Apply(dataSet), std::runtime_error);
+}
+
+// ---------------------------------------------------------------------------
+// TRestDataSetTimeCorrection
+// ---------------------------------------------------------------------------
+
+namespace {
+const char* kTimeCorrectionConfig = R"(
+class: TRestDataSetTimeCorrection
+verbose: warning
+observable: energy
+entriesPerBlock: 2000
+range: [3000, 7000]
+)";
+
+/// Position of the line of the drift dataset at a time: 5000 falling linearly by 10 % in 10 h
+double LinePosition(double time) { return 5000 * (1 - 0.1 * time / 36000); }
+
+/// A line drifting in time (LinePosition, relative width 2 %), the entries uniform in 10 h and not ordered
+/// in time (the process orders them); a fraction `contamination` of them in a second line 9 % lower
+std::string WriteDriftDataSet(const fs::path& directory, int entries, double contamination = 0) {
+    TRandom3 random(17);
+    std::vector<double> times, energies;
+    for (int i = 0; i < entries; i++) {
+        const double time = random.Uniform(0, 36000);
+        times.push_back(time);
+        double position = LinePosition(time);
+        if (contamination > 0 && random.Rndm() < contamination) position *= 0.91;
+        energies.push_back(random.Gaus(position, 0.02 * position));
+    }
+    const std::string name = contamination > 0 ? "Dataset_Contaminated.root" : "Dataset_Drift.root";
+    return WriteDataSet(directory / name, {{"timeSeconds", times}, {"energy", energies}});
+}
+
+/// Entries ordered in time (one per second): a line at 5000 in the first 2000, all at the upper edge of
+/// the range in the next 2000 (a block without a valid position), a line at 5400 in the rest
+std::string WriteRejectedBlockDataSet(const fs::path& path, int entries) {
+    TRandom3 random(23);
+    std::vector<double> times, energies;
+    for (int i = 0; i < entries; i++) {
+        times.push_back(i);
+        if (i < 2000) {
+            energies.push_back(random.Gaus(5000, 100));
+        } else if (i < 4000) {
+            energies.push_back(6999.9);
+        } else {
+            energies.push_back(random.Gaus(5400, 100));
+        }
+    }
+    return WriteDataSet(path, {{"timeSeconds", times}, {"energy", energies}});
+}
+}  // namespace
+
+TEST(DataSetTimeCorrection, CorrectsEachBlock) {
+    const std::string path = WriteDriftDataSet(TestDirectory(), 10000);
+    TRestDataSet dataSet(path);
+
+    TRestDataSetTimeCorrection correction("timeCorr", YAML::Load(kTimeCorrectionConfig));
+    // Without referenceFileName the reference is the dataset processed
+    correction.ObtainParameters(dataSet, nullptr);
+    EXPECT_TRUE(SameFile(correction.fReferenceUsed, path)) << correction.fReferenceUsed;
+
+    ASSERT_EQ(correction.fPositions.size(), 5u);
+    ASSERT_EQ(correction.fBlockStarts.size(), 5u);
+    EXPECT_TRUE(correction.fRejectedBlocks.empty());
+    EXPECT_TRUE(std::is_sorted(correction.fBlockStarts.begin(), correction.fBlockStarts.end()));
+    for (size_t k = 0; k < 5; k++) {
+        EXPECT_EQ(correction.fBlockEntries[k], 2000);
+        // The line at the mean time of the block (error about 2.4)
+        EXPECT_NEAR(correction.fPositions[k], LinePosition(correction.fBlockTimes[k]), 10) << k;
+        EXPECT_LT(correction.fPositionErrors[k], 5) << k;
+        ASSERT_NE(correction.GetSpectrum(k), nullptr);
+        EXPECT_EQ(correction.GetSpectrum(k)->GetEntries(), 2000);
+    }
+    EXPECT_EQ(correction.fReferencePosition, correction.fPositions.front());
+    ASSERT_NE(correction.GetDrift(), nullptr);
+    EXPECT_EQ(correction.GetDrift()->GetN(), 5);
+
+    // An event belongs to the last block started before it
+    const auto& starts = correction.fBlockStarts;
+    EXPECT_EQ(TRestDataSetTimeCorrection::BlockIndex(starts, starts.front() - 1), 0u);
+    EXPECT_EQ(TRestDataSetTimeCorrection::BlockIndex(starts, starts[2]), 2u);
+    EXPECT_EQ(TRestDataSetTimeCorrection::BlockIndex(starts, 1e9), 4u);
+
+    correction.Apply(dataSet);
+    EXPECT_EQ(correction.GetCorrectedColumn(), "timeCorr_Energy");
+    EXPECT_EQ(correction.GetFactorColumn(), "timeCorr_Factor");
+    const auto times = Values(dataSet, "timeSeconds");
+    const auto energies = Values(dataSet, "energy");
+    const auto factors = Values(dataSet, "timeCorr_Factor");
+    const auto corrected = Values(dataSet, "timeCorr_Energy");
+    ASSERT_EQ(corrected.size(), energies.size());
+    for (size_t i = 0; i < corrected.size(); i++) {
+        const size_t block = TRestDataSetTimeCorrection::BlockIndex(starts, times[i]);
+        EXPECT_DOUBLE_EQ(factors[i], correction.fReferencePosition / correction.fPositions[block]);
+        EXPECT_DOUBLE_EQ(corrected[i], energies[i] * factors[i]);
+    }
+    // The last block corrected to the scale of the first one
+    const double last = *dataSet.GetDataFrame()
+                             .Filter([&starts](double t) { return t >= starts.back(); }, {"timeSeconds"})
+                             .Mean<double>("timeCorr_Energy");
+    EXPECT_NEAR(last, correction.fReferencePosition, 10);
+
+    // The median gives the same positions within their errors
+    YAML::Node config = YAML::Load(kTimeCorrectionConfig);
+    config["peakEstimator"] = "median";
+    TRestDataSetTimeCorrection median("median", config);
+    median.ObtainParameters(dataSet, nullptr);
+    ASSERT_EQ(median.fPositions.size(), 5u);
+    for (size_t k = 0; k < 5; k++) EXPECT_NEAR(median.fPositions[k], correction.fPositions[k], 10) << k;
+
+    // Linear interpolation between the mean times of the blocks, constant out of them
+    const std::vector<double> blockTimes = {10, 20, 40}, positions = {100, 80, 90};
+    EXPECT_DOUBLE_EQ(TRestDataSetTimeCorrection::InterpolatePosition(blockTimes, positions, 0), 100);
+    EXPECT_DOUBLE_EQ(TRestDataSetTimeCorrection::InterpolatePosition(blockTimes, positions, 15), 90);
+    EXPECT_DOUBLE_EQ(TRestDataSetTimeCorrection::InterpolatePosition(blockTimes, positions, 20), 80);
+    EXPECT_DOUBLE_EQ(TRestDataSetTimeCorrection::InterpolatePosition(blockTimes, positions, 35), 87.5);
+    EXPECT_DOUBLE_EQ(TRestDataSetTimeCorrection::InterpolatePosition(blockTimes, positions, 50), 90);
+    EXPECT_TRUE(std::isnan(TRestDataSetTimeCorrection::InterpolatePosition({}, {}, 0)));
+
+    config = YAML::Load(kTimeCorrectionConfig);
+    config["interpolation"] = "linear";
+    TRestDataSetTimeCorrection linear("linear", config);
+    linear.ObtainParameters(dataSet, nullptr);
+    linear.Apply(dataSet);
+    const auto linearFactors = Values(dataSet, "linear_Factor");
+    ASSERT_EQ(linearFactors.size(), times.size());
+    // The error of the factor of each entry (the ideal one: the line at its time to that of the first block),
+    // with the factor of its block and interpolated: the steps of the blocks (+-1 % in 2 h) removed but at
+    // the ends (before the first mean time and after the last one, constant)
+    double sumNone = 0, sumLinear = 0;
+    for (size_t i = 0; i < times.size(); i++) {
+        EXPECT_DOUBLE_EQ(linearFactors[i],
+                         linear.fReferencePosition / TRestDataSetTimeCorrection::InterpolatePosition(
+                                                         linear.fBlockTimes, linear.fPositions, times[i]));
+        const double ideal = LinePosition(correction.fBlockTimes[0]) / LinePosition(times[i]);
+        sumNone += std::pow(factors[i] / ideal - 1, 2);
+        sumLinear += std::pow(linearFactors[i] / ideal - 1, 2);
+    }
+    const double rmsNone = std::sqrt(sumNone / times.size()), rmsLinear = std::sqrt(sumLinear / times.size());
+    EXPECT_GT(rmsNone, 0.004);
+    EXPECT_LT(rmsLinear, 0.7 * rmsNone) << rmsNone;
+}
+
+TEST(DataSetTimeCorrection, FitWindowFollowsTheLine) {
+    // 20 % of the entries in a line 9 % lower (as the Rn222 alphas under the line of Po218), a wide range
+    const std::string path = WriteDriftDataSet(TestDirectory(), 10000, 0.2);
+    TRestDataSet dataSet(path);
+    YAML::Node config = YAML::Load(kTimeCorrectionConfig);
+    config["range"] = YAML::Load("[1000, 9000]");
+    config["nBins"] = 400;
+    TRestDataSetTimeCorrection whole("whole", config);
+    whole.ObtainParameters(dataSet, nullptr);
+    config["fitWindow"] = 1.5;
+    TRestDataSetTimeCorrection window("window", config);
+    window.ObtainParameters(dataSet, nullptr);
+
+    ASSERT_EQ(whole.fPositions.size(), 5u);
+    ASSERT_EQ(window.fPositions.size(), 5u);
+    EXPECT_TRUE(window.fRejectedBlocks.empty());
+    double bias = 0;
+    for (size_t k = 0; k < 5; k++) {
+        // The window on the main line (about 0.2 % from it)
+        const double expected = LinePosition(window.fBlockTimes[k]);
+        EXPECT_NEAR(window.fPositions[k], expected, 0.005 * expected) << k;
+        bias += whole.fPositions[k] / LinePosition(whole.fBlockTimes[k]) - 1;
+    }
+    // The whole range pulled towards the second line (about 2 %)
+    EXPECT_LT(bias / 5, -0.005);
+    // The fit in the window kept in the spectrum
+    const TF1* fit = window.GetSpectrum(0)->GetFunction("g0");
+    ASSERT_NE(fit, nullptr);
+    EXPECT_GT(fit->GetXmin(), 1000);
+    EXPECT_LT(fit->GetXmax(), 9000);
+}
+
+TEST(DataSetTimeCorrection, BlocksAndRejectedBlocks) {
+    const fs::path directory = TestDirectory();
+    {
+        // 5000 entries: the last 1000 (half of entriesPerBlock) a block of their own
+        const std::string path = WriteRejectedBlockDataSet(directory / "Dataset_5000.root", 5000);
+        TRestDataSetTimeCorrection correction("timeCorr", YAML::Load(kTimeCorrectionConfig));
+        {
+            TRestDataSet dataSet(path);
+            correction.ObtainParameters(dataSet, nullptr);
+        }
+        EXPECT_EQ(correction.fBlockEntries, (std::vector<int>{2000, 2000, 1000}));
+        EXPECT_EQ(correction.fBlockStarts, (std::vector<double>{0, 2000, 4000}));
+        // The block at the edge of the range interpolated in time between its neighbours
+        EXPECT_EQ(correction.fRejectedBlocks, std::vector<int>{1});
+        ASSERT_EQ(correction.fRejectionReasons.size(), 1u);
+        EXPECT_TRUE(std::isnan(correction.fPositionErrors[1]));
+        const auto& t = correction.fBlockTimes;
+        const auto& p = correction.fPositions;
+        EXPECT_NEAR(p[0], 5000, 10);
+        EXPECT_NEAR(p[2], 5400, 15);
+        EXPECT_NEAR(p[1], p[0] + (t[1] - t[0]) / (t[2] - t[0]) * (p[2] - p[0]), 1e-9);
+
+        // Stored and read: the parameters are not computed again
+        correction.UpdateFile(path);
+        TRestDataSet processed(path);
+        TRestDataSetTimeCorrection again("timeCorr", YAML::Load(kTimeCorrectionConfig));
+        again.ObtainParameters(processed, nullptr);
+        EXPECT_EQ(again.fBlockStarts, correction.fBlockStarts);
+        EXPECT_EQ(again.fRejectedBlocks, correction.fRejectedBlocks);
+        ASSERT_EQ(again.fPositions.size(), 3u);
+        for (size_t k = 0; k < 3; k++) EXPECT_NEAR(again.fPositions[k], p[k], 1e-6) << k;
+        EXPECT_TRUE(std::isnan(again.fPositionErrors[1]));
+        EXPECT_NE(again.GetSpectrum(2), nullptr);
+        EXPECT_NE(again.GetDrift(), nullptr);
+        TRestDataSetTimeCorrection loaded;
+        loaded.ReadFromFile(path, "timeCorr");
+        EXPECT_NEAR(loaded.fReferencePosition, correction.fReferencePosition, 1e-6);
+        EXPECT_EQ(loaded.GetDrift()->GetN(), 2);
+    }
+    {
+        // 4500 entries: the last 500 join the last block
+        const std::string path = WriteRejectedBlockDataSet(directory / "Dataset_4500.root", 4500);
+        TRestDataSet dataSet(path);
+        TRestDataSetTimeCorrection correction("timeCorr", YAML::Load(kTimeCorrectionConfig));
+        correction.ObtainParameters(dataSet, nullptr);
+        EXPECT_EQ(correction.fBlockEntries, (std::vector<int>{2000, 2500}));
+    }
+    {
+        // Fewer entries than entriesPerBlock: a single block, no correction
+        const std::string path = WriteRejectedBlockDataSet(directory / "Dataset_1000.root", 1000);
+        TRestDataSet dataSet(path);
+        TRestDataSetTimeCorrection correction("timeCorr", YAML::Load(kTimeCorrectionConfig));
+        correction.ObtainParameters(dataSet, nullptr);
+        EXPECT_EQ(correction.fBlockEntries, std::vector<int>{1000});
+        correction.Apply(dataSet);
+        for (const double factor : Values(dataSet, "timeCorr_Factor")) EXPECT_DOUBLE_EQ(factor, 1);
+    }
+    {
+        // No block with a valid position
+        std::vector<double> times(3000), energies(3000, 6999.9);
+        std::iota(times.begin(), times.end(), 0);
+        const std::string path =
+            WriteDataSet(directory / "Dataset_Edge.root", {{"timeSeconds", times}, {"energy", energies}});
+        TRestDataSet dataSet(path);
+        TRestDataSetTimeCorrection correction("timeCorr", YAML::Load(kTimeCorrectionConfig));
+        EXPECT_THROW(correction.ObtainParameters(dataSet, nullptr), std::runtime_error);
+    }
+}
+
+TEST(DataSetTimeCorrection, InvalidConfiguration) {
+    auto config = [](const std::string& key, const std::string& value) {
+        YAML::Node node = YAML::Load(kTimeCorrectionConfig);
+        node[key] = YAML::Load(value);
+        return node;
+    };
+    EXPECT_THROW(TRestDataSetTimeCorrection("tc", config("observable", "\"\"")), std::runtime_error);
+    EXPECT_THROW(TRestDataSetTimeCorrection("tc", config("timeObservable", "\"\"")), std::runtime_error);
+    EXPECT_THROW(TRestDataSetTimeCorrection("tc", config("entriesPerBlock", "0")), std::runtime_error);
+    EXPECT_THROW(TRestDataSetTimeCorrection("tc", config("nBins", "0")), std::runtime_error);
+    EXPECT_THROW(TRestDataSetTimeCorrection("tc", config("range", "[7000, 3000]")), std::runtime_error);
+    EXPECT_THROW(TRestDataSetTimeCorrection("tc", config("fitWindow", "-1")), std::runtime_error);
+    EXPECT_THROW(TRestDataSetTimeCorrection("tc", YAML::Load("{observable: energy}")), std::runtime_error);
+    EXPECT_THROW(TRestDataSetTimeCorrection("tc", config("peakEstimator", "mode")), std::invalid_argument);
+    // The options normalised (any case)
+    EXPECT_EQ(TRestDataSetTimeCorrection("tc", config("peakEstimator", "Median")).fPeakEstimator, "median");
+    EXPECT_EQ(TRestDataSetTimeCorrection("tc", config("interpolation", "Linear")).fInterpolation, "linear");
+    EXPECT_THROW(TRestDataSetTimeCorrection("tc", config("interpolation", "spline")), std::invalid_argument);
+    // Without parameters it cannot be applied
+    const std::string path = WriteDriftDataSet(TestDirectory(), 10);
+    TRestDataSet dataSet(path);
+    EXPECT_THROW(TRestDataSetTimeCorrection("tc", YAML::Load(kTimeCorrectionConfig)).Apply(dataSet),
+                 std::runtime_error);
 }
 
 // ---------------------------------------------------------------------------

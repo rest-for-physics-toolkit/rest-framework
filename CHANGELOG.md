@@ -7,6 +7,13 @@ requests.
 
 ## Unreleased
 
+- TRestDataSetTimeCorrection (analysis library): the drift in time of an observable corrected, e.g. the gain
+  along a run: the position of a line of the reference (its cuts) in blocks of `entriesPerBlock` entries in
+  time, by a gaussian fit (or the median, also when the fit fails) in the whole range or in a window that
+  follows the line (`fitWindow` sigmas), and each event scaled to the scale of the first block with the
+  position of its block or interpolated linearly between the blocks (`interpolation: linear`)
+  (`<name>_<correctedObservable>`, `<name>_Factor`); a block without a valid position interpolated in time
+  between its valid neighbours.
 - TRestTrackGainMapProcess (connectors library): the gain map of a dataset (TRestDataSetGainMap) applied to
   each hit of the tracks of an event, for the tracks that cross regions of different gain (e.g. alphas): the
   energy of each hit multiplied by the calibration of its segment relative to that of the whole readout.
