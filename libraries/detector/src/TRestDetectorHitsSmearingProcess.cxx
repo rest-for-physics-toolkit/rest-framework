@@ -1,20 +1,23 @@
 /// \class TRestDetectorHitsSmearingProcess
 /// Applies the energy resolution of the detector: the energy of all the hits of an event is multiplied by
 /// a gain drawn from a gaussian of mean 1, one per event, as legacy. The resolution (FWHM) follows a square
-/// root law with the energy of the event E (sum of the hit energies), pivoting on the reference:
+/// root law with the energy of the event E (sum of the hit energies), pivoting on the reference, plus an
+/// optional term independent of the energy (constantTerm, e.g. the non-uniformity of the gain of the
+/// readout, which dominates at high energies) added in quadrature:
 ///
-///     FWHM(E) / E = resolutionReference / 100 * sqrt(energyReference / E)
+///     FWHM(E) / E = sqrt((resolutionReference / 100)^2 * energyReference / E + (constantTerm / 100)^2)
 ///
 /// With subtractFano, the Fano fluctuation of the number of electrons, already applied by
-/// TRestDetectorHitsDriftProcess, is removed from the resolution: only the extra variance
+/// TRestDetectorHitsDriftProcess, is removed from the square root term: only the extra variance
 /// sigma^2 - F * W / E (relative) is applied, with the Fano factor F and the W-value of the
-/// charge response of the TRestDetectorMedium. Events whose resolution is below the Fano contribution are not
-/// smeared (a warning gives their number at the end).
+/// charge response of the TRestDetectorMedium. Events whose square root term is below the Fano contribution
+/// get only the constant term (a warning gives their number at the end).
 ///
 /// Differences with legacy: there is no channelType (veto hits are split beforehand, each detector goes in
-/// its own pipeline) and the optional Fano subtraction.
+/// its own pipeline), the optional Fano subtraction and the constant term.
 ///
-/// Parameters: energyReference (5.9 keV), resolutionReference (FWHM in %, 15), subtractFano (false),
+/// Parameters: energyReference (5.9 keV), resolutionReference (FWHM in %, 15), constantTerm (FWHM in %,
+/// 0), subtractFano (false),
 /// medium (only with subtractFano; empty: the only one with `charge`), seed (0: random seed; otherwise
 /// the generator is re-seeded at each event from the seed, the process name and the event and subevent
 /// IDs,
@@ -26,6 +29,7 @@
 ///      class: "TRestDetectorHitsSmearingProcess"
 ///      energyReference: 5.9 keV
 ///      resolutionReference: 15
+///      constantTerm: 2
 ///      subtractFano: true
 
 #include "TRestDetectorHitsSmearingProcess.h"
@@ -42,6 +46,7 @@ static const bool TRestDetectorHitsSmearingProcess_FieldsRegistered = []() {
     using P = TRestDetectorHitsSmearingProcess;
     reg.RegisterField<P>("energyReference", &P::fEnergyReference);
     reg.RegisterField<P>("resolutionReference", &P::fResolutionReference);
+    reg.RegisterField<P>("constantTerm", &P::fConstantTerm);
     reg.RegisterField<P>("subtractFano", &P::fSubtractFano);
     reg.RegisterField<P>("medium", &P::fMediumName);
     reg.RegisterField<P>("seed", &P::fSeed);
@@ -88,9 +93,11 @@ void TRestDetectorHitsSmearingProcess::LoadConfig() {
 }
 
 void TRestDetectorHitsSmearingProcess::InitProcess() {
-    if (fEnergyReference <= 0 || fResolutionReference < 0) {
+    if (!(fEnergyReference > 0) || !(fResolutionReference >= 0) || !(fConstantTerm >= 0) ||
+        !std::isfinite(fResolutionReference) || !std::isfinite(fConstantTerm)) {
         throw std::runtime_error(
-            "TRestDetectorHitsSmearingProcess: energyReference must be > 0 and resolutionReference >= 0");
+            "TRestDetectorHitsSmearingProcess: energyReference must be > 0, resolutionReference and "
+            "constantTerm finite and >= 0");
     }
 
     fCharge = nullptr;
@@ -128,12 +135,16 @@ bool TRestDetectorHitsSmearingProcess::ProcessEvent(const TRestEvent& input, TRe
     if (energy > 0) {
         const double sigma = fResolutionReference / 100. / kFWHM * std::sqrt(fEnergyReference / energy);
         double variance = sigma * sigma;
-        if (fCharge) variance -= fCharge->GetFanoFactor() * fCharge->GetWValue() / energy;
-        if (variance > 0) {
-            gain = fRandom.Gaus(1, std::sqrt(variance));
-        } else if (fCharge) {
-            fNBelowFano++;
+        if (fCharge) {
+            variance -= fCharge->GetFanoFactor() * fCharge->GetWValue() / energy;
+            if (variance <= 0) {
+                fNBelowFano++;
+                variance = 0;
+            }
         }
+        const double constant = fConstantTerm / 100. / kFWHM;
+        variance += constant * constant;
+        if (variance > 0) gain = fRandom.Gaus(1, std::sqrt(variance));
     }
 
     for (size_t n = 0; n < inputEvent->GetNumberOfHits(); n++) {
@@ -147,6 +158,6 @@ bool TRestDetectorHitsSmearingProcess::ProcessEvent(const TRestEvent& input, TRe
 void TRestDetectorHitsSmearingProcess::EndProcess() {
     if (fNBelowFano > 0) {
         RESTWarning << "TRestDetectorHitsSmearingProcess: " << fNBelowFano
-                    << " events with a resolution below the Fano contribution were not smeared" << RESTendl;
+                    << " events below the Fano contribution (only the constant term applied)" << RESTendl;
     }
 }

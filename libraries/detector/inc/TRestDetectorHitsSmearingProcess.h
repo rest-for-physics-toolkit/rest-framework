@@ -29,6 +29,9 @@ class TRestDetectorHitsSmearingProcess : public TRestEventProcess {
     TRestWithUnits<REST_Units::Energy> fEnergyReference = 5.9;  // keV
     /// Resolution (FWHM, in %) at fEnergyReference
     double fResolutionReference = 15;
+    /// Resolution (FWHM, in %) independent of the energy, added in quadrature (e.g. the non-uniformity of
+    /// the gain)
+    double fConstantTerm = 0;
     /// Only smear with the resolution not explained by the Fano factor of the medium (already applied by
     /// TRestDetectorHitsDriftProcess)
     bool fSubtractFano = false;
@@ -50,7 +53,7 @@ class TRestDetectorHitsSmearingProcess : public TRestEventProcess {
     /// \brief Multiplies the energy of all the hits by one gaussian gain (see the class description).
     /// \return false if the event has no hits.
     bool ProcessEvent(const TRestEvent& input, TRestEvent& output) override;
-    /// \brief Warns of the number of events not smeared (resolution below the Fano contribution).
+    /// \brief Warns of the number of events below the Fano contribution (only the constant term applied).
     void EndProcess() override;
 
     /// \brief Input event type, "TRestDetectorHitsEvent".

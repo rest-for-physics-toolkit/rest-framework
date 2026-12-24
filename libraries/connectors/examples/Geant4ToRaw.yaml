@@ -69,7 +69,7 @@ manager:
       class: "TRestDetectorHitsSmearingProcess"
       energyReference: 5.9 keV
       resolutionReference: 15
-      subtractFano: true
+      subtractFano: true               # constantTerm: FWHM % independent of the energy (0)
       seed: 2
     hitsToSignal:
       class: "TRestDetectorHitsToSignalProcess"
