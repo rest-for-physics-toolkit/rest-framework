@@ -7,6 +7,10 @@ requests.
 
 ## Unreleased
 
+- TRestDetectorHitsSmearingProcess: `constantTerm`, a resolution (FWHM %) independent of the energy added in
+  quadrature to the square root law, e.g. the non-uniformity of the gain of a readout, which dominates at
+  high energies (the alphas of AlphaCAMM: 20 % FWHM at 6 keV is 0.66 % at 5.5 MeV); with `subtractFano` the
+  Fano part is subtracted from the square root term only.
 - TRestDataSetTimeCorrection (analysis library): the drift in time of an observable corrected, e.g. the gain
   along a run: the position of a line of the reference (its cuts) in blocks of `entriesPerBlock` entries in
   time, by a gaussian fit (or the median, also when the fit fails) in the whole range or in a window that

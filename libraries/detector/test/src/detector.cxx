@@ -1729,6 +1729,63 @@ TEST(DetectorHitsSmearingProcess, SubtractFano) {
 
     TRestDetectorHitsSmearingProcess noManager("smearing", YAML::Load("{subtractFano: true}"));
     EXPECT_THROW(noManager.Initialize(), std::runtime_error);
+
+    // With a constant term: only the constant term for the events below the Fano contribution
+    TRestDetectorHitsSmearingProcess constant(
+        "smearing", YAML::Load("{energyReference: 5.9 keV, resolutionReference: 0.5, constantTerm: 5, "
+                               "subtractFano: true, seed: 3}"));
+    constant.SetManager(detector.manager.get());
+    constant.Initialize();
+    const int n = 4000;
+    double sum = 0, sum2 = 0;
+    for (int i = 0; i < n; i++) {
+        input.SetID(i);
+        ASSERT_TRUE(constant.ProcessEvent(input, output));
+        const double gain = TotalEnergy(output) / 5.9;
+        sum += gain;
+        sum2 += gain * gain;
+    }
+    const double mean = sum / n;
+    EXPECT_NEAR(std::sqrt(sum2 / n - mean * mean), 0.05 / 2.35482, 0.001);
+}
+
+TEST(DetectorHitsSmearingProcess, ConstantTerm) {
+    // Relative spread of the gain of n events of one hit of this energy
+    const auto spread = [](TRestDetectorHitsSmearingProcess& smearing, double energy) {
+        TRestDetectorHitsEvent input;
+        input.AddHit(0, 0, 0, energy);
+        const int n = 4000;
+        double sum = 0, sum2 = 0;
+        for (int i = 0; i < n; i++) {
+            TRestDetectorHitsEvent output;
+            input.SetID(i);
+            EXPECT_TRUE(smearing.ProcessEvent(input, output));
+            const double gain = TotalEnergy(output) / energy;
+            sum += gain;
+            sum2 += gain * gain;
+        }
+        const double mean = sum / n;
+        return std::sqrt(sum2 / n - mean * mean);
+    };
+
+    // Only the constant term: the same spread at every energy
+    TRestDetectorHitsSmearingProcess constant(
+        "smearing", YAML::Load("{resolutionReference: 0, constantTerm: 3, seed: 5}"));
+    constant.Initialize();
+    EXPECT_NEAR(spread(constant, 5.9), 0.03 / 2.35482, 0.0005);
+    EXPECT_NEAR(spread(constant, 5500), 0.03 / 2.35482, 0.0005);
+
+    // Both terms in quadrature: the square root term at the reference energy, negligible at 1000 times it
+    TRestDetectorHitsSmearingProcess both(
+        "smearing",
+        YAML::Load("{energyReference: 5.9 keV, resolutionReference: 15, constantTerm: 10, seed: 7}"));
+    both.Initialize();
+    EXPECT_NEAR(spread(both, 5.9), std::sqrt(0.15 * 0.15 + 0.10 * 0.10) / 2.35482, 0.003);
+    EXPECT_NEAR(spread(both, 5900), std::sqrt(0.15 * 0.15 / 1000 + 0.10 * 0.10) / 2.35482, 0.002);
+    EXPECT_DOUBLE_EQ(both.GetYAMLNode()["constantTerm"].as<double>(), 10);
+
+    TRestDetectorHitsSmearingProcess negative("smearing", YAML::Load("{constantTerm: -1}"));
+    EXPECT_THROW(negative.Initialize(), std::runtime_error);
 }
 
 TEST(DetectorHitsTransformationProcess, TranslationRotationMirror) {
