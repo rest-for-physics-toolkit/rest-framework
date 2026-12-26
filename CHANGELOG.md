@@ -7,6 +7,11 @@ requests.
 
 ## Unreleased
 
+- TRestDataSetGainMap: the rejected segments calibrated again after each refit (Refit, RefitAt, RefitFull),
+  with their valid neighbours (`fillRejected`) or the whole readout: a refit that failed took the whole
+  readout also with `fillRejected`, and the segments filled with a segment, or calibrated with the whole
+  readout, kept the calibration before its refit. The gain maps computed without refits do not change.
+
 ## 3.4.1 (2026-12-24)
 
 The AlphaCAMM simulation and analysis against the 222Rn data (#39 to #41): the gain map applied to each

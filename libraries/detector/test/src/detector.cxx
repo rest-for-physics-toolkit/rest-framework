@@ -3565,6 +3565,21 @@ TEST(DataSetGainMap, MedianAndFilledSegments) {
         << filled.GetRejection(1, 0);
     EXPECT_DOUBLE_EQ(filled.GetSlope(5, 0), filled.GetSlope(-5, 0));
     EXPECT_DOUBLE_EQ(filled.GetIntercept(5, 0), filled.GetIntercept(-5, 0));
+    // A refit of the left half (the upper side of its peak: another median) changes the right one too
+    const double slope = filled.GetSlope(-5, 0);
+    filled.Refit(0, 0, 0, {2250, 2500});
+    EXPECT_GT(std::abs(filled.GetSlope(-5, 0) - slope), 1e-4);
+    EXPECT_DOUBLE_EQ(filled.GetSlope(5, 0), filled.GetSlope(-5, 0));
+    EXPECT_DOUBLE_EQ(filled.GetIntercept(5, 0), filled.GetIntercept(-5, 0));
+    // A refit of the right half without counts in the windows of its two peaks (with one of them, the line
+    // of the other and (0, 0) is accepted): rejected again and filled, not the whole readout
+    filled.Refit(1, 0, 0, {5700, 5900});
+    filled.Refit(1, 0, 1, {5700, 5900});
+    EXPECT_TRUE(filled.IsRejected(1, 0));
+    EXPECT_DOUBLE_EQ(filled.GetSlope(5, 0), filled.GetSlope(-5, 0));
+    const std::string reason = filled.GetRejection(1, 0);
+    EXPECT_NE(reason.find("filled with 1 neighbours"), std::string::npos) << reason;
+    EXPECT_EQ(reason.find("filled"), reason.rfind("filled")) << reason;
 
     // Both rejected (minEntries): no valid neighbour, the whole readout
     config["minEntries"] = 7000;
@@ -3573,6 +3588,12 @@ TEST(DataSetGainMap, MedianAndFilledSegments) {
     EXPECT_EQ(none.fRejected.size(), 2u);
     EXPECT_DOUBLE_EQ(none.GetSlope(5, 0), none.fFullSlope);
     EXPECT_EQ(none.GetRejection(1, 0).find("filled"), std::string::npos);
+    // A refit of the whole readout changes them
+    const double fullSlope = none.fFullSlope;
+    none.RefitFull(0, {2250, 2500});
+    EXPECT_GT(std::abs(none.fFullSlope - fullSlope), 1e-4);
+    EXPECT_DOUBLE_EQ(none.GetSlope(5, 0), none.fFullSlope);
+    EXPECT_DOUBLE_EQ(none.GetIntercept(5, 0), none.fFullIntercept);
 }
 
 TEST(DataSetGainMap, EmptySpectrumNotCalibrated) {
