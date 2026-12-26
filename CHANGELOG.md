@@ -14,6 +14,8 @@ requests.
 - TRestTrackGainMapProcess: a hit at the centre of a track shared by its two halves, as in
   TRestTrackLineAnalysisProcess (it counted in the second one, and a symmetric track could be oriented
   against the track of the other projection).
+- TRestDataSetTimeCorrection: a rejected block between two valid blocks with the same mean time takes the
+  position of one of them (it was NaN).
 
 ## 3.4.1 (2026-12-24)
 
