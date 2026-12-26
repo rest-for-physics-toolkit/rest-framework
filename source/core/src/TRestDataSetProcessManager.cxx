@@ -35,7 +35,7 @@
 /// warning, if it has the same class (otherwise it is an error: the configurations are stored by name).
 ///
 /// ### Parameters
-/// * inputFileName: the dataset processed (generated with REST_GenerateDataSet, or processed before);
+/// * inputFileName: the dataset processed (generated from a TRestDataSet, or processed before);
 ///   `restManager --i`. With a TRestDataSet section in the same manager it is not used: the dataset is
 ///   generated and processed in memory and only the processed one is written (the generated one too if the
 ///   TRestDataSet has an outputFileName); its processes with an empty referenceFileName compute their
@@ -149,7 +149,7 @@ void TRestDataSetProcessManager::Run() {
         throw std::runtime_error(context + ": input file " + fInputFileName + " not found");
     if (!TRestTools::isDataSet(fInputFileName)) {
         throw std::runtime_error(context + ": " + fInputFileName +
-                                 " is not a dataset (generate it with REST_GenerateDataSet)");
+                                 " is not a dataset (generate it with a TRestDataSet in restManager)");
     }
 
     TRestDataSet dataSet(fInputFileName);

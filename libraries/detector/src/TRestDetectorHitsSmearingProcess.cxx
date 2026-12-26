@@ -16,12 +16,10 @@
 /// Differences with legacy: there is no channelType (veto hits are split beforehand, each detector goes in
 /// its own pipeline), the optional Fano subtraction and the constant term.
 ///
-/// Parameters: energyReference (5.9 keV), resolutionReference (FWHM in %, 15), constantTerm (FWHM in %,
-/// 0), subtractFano (false),
-/// medium (only with subtractFano; empty: the only one with `charge`), seed (0: random seed; otherwise
-/// the generator is re-seeded at each event from the seed, the process name and the event and subevent
-/// IDs,
-/// TRestEvent::EventSeed, so the result does not depend on the number of threads).
+/// Parameters: energyReference (5.9 keV), resolutionReference (FWHM in %, 15), constantTerm (FWHM in %, 0),
+/// subtractFano (false), medium (only with subtractFano; empty: the only one with `charge`), seed (0: random
+/// seed; otherwise the generator is re-seeded at each event from the seed, the process name and the event and
+/// subevent IDs, TRestEvent::EventSeed, so the result does not depend on the number of threads).
 ///
 /// Example:
 ///
