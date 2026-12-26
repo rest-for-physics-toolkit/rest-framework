@@ -22,12 +22,13 @@
 ///   defining only X or Y): the missing coordinate of a hit comes from the main track (the most energetic
 ///   one) of the other projection, taken as a straight line, as an alpha. Each main track is fitted to a
 ///   line (TRestHitsAnalysis::GetLine) oriented by its Bragg peak: the end is the extreme on the half with
-///   more energy, as in TRestTrackLineAnalysisProcess, and a track with no preferred direction (equal halves)
-///   is oriented along Z as the other one. Each hit gets its fractional position s along the line of its
-///   track (its projection on it, 0 at the origin and 1 at the end), and the missing coordinate is that of
-///   the line of the other projection at the same s. It holds for any orientation, also for the tracks
-///   parallel to the readout (no common Z extent). The hits of the other tracks, and of the events without
-///   a track in one of the projections (counted and reported at the end), are not corrected.
+///   more energy (a hit at the centre shared by both), as in TRestTrackLineAnalysisProcess, and a track with
+///   no preferred direction (equal halves) is oriented along Z as the other one. Each hit gets its
+///   fractional position s along the line of its track (its projection on it, 0 at the origin and 1 at the
+///   end), and the missing coordinate is that of the line of the other projection at the same s. It holds
+///   for any orientation, also for the tracks parallel to the readout (no common Z extent). The hits of the
+///   other tracks, and of the events without a track in one of the projections (counted and reported at the
+///   end), are not corrected.
 ///
 /// The tracks keep their IDs, parent IDs and the position, time, type and sigma of their hits. Events without
 /// tracks are rejected.
@@ -135,7 +136,15 @@ TrackLine FitTrackLine(const TRestHits& hits) {
     line.valid = true;
     double first = 0, second = 0;
     for (size_t n = 0; n < points.size(); n++) {
-        (line.Fraction(points[n]) < 0.5 ? first : second) += energies[n];
+        const double fraction = line.Fraction(points[n]);
+        // A hit at the centre (within the rounding of the fit) is shared by the halves, as in
+        // TRestHitsAnalysis::GetTrackEnds: a symmetric track has no preferred direction
+        if (std::abs(fraction - 0.5) < 1e-6) {
+            first += energies[n] / 2.;
+            second += energies[n] / 2.;
+        } else {
+            (fraction < 0.5 ? first : second) += energies[n];
+        }
     }
     if (first + second > 0) line.asymmetry = std::abs(second - first) / (first + second);
     if (first > second) std::swap(line.origin, line.end);

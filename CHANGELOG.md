@@ -11,6 +11,9 @@ requests.
   with their valid neighbours (`fillRejected`) or the whole readout: a refit that failed took the whole
   readout also with `fillRejected`, and the segments filled with a segment, or calibrated with the whole
   readout, kept the calibration before its refit. The gain maps computed without refits do not change.
+- TRestTrackGainMapProcess: a hit at the centre of a track shared by its two halves, as in
+  TRestTrackLineAnalysisProcess (it counted in the second one, and a symmetric track could be oriented
+  against the track of the other projection).
 
 ## 3.4.1 (2026-12-24)
 

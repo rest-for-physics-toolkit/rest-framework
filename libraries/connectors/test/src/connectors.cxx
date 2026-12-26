@@ -575,6 +575,25 @@ TEST(TrackGainMap, ProjectionsPairedAlongTheTracks) {
     EXPECT_NEAR(obs.Get<double>("trackGainMap_CorrectedEnergyFraction"), 1, 1e-9);
     EXPECT_NEAR(obs.Get<double>("trackGainMap_MeanCorrection"), 1, 1e-9);
 
+    // A symmetric XZ track with a hit at its centre has no preferred direction: along Z as the YZ track,
+    // with its Bragg peak at either end (y > 0 at z > 0 in both cases)
+    for (const bool reversed : {false, true}) {
+        const double nan = std::numeric_limits<double>::quiet_NaN();
+        TRestTrackEvent symmetric;
+        symmetric.AddTrack(1, 0);
+        for (double c : {-4., 0., 4.})
+            symmetric.AddHitToTrack(ROOT::Math::XYZVector(c, nan, c), 1, 0, TRestHitsData::XZ);
+        symmetric.AddTrack(2, 0);
+        for (double c : {-5., -3., 3., 5.}) {
+            const double energy = (reversed ? c == -5 : c == 5) ? 3 : 1;
+            symmetric.AddHitToTrack(ROOT::Math::XYZVector(nan, c - 1, c), energy, 0, TRestHitsData::YZ);
+        }
+        ASSERT_TRUE(process->ProcessEvent(symmetric, output));
+        ExpectEnergies(HitEnergies(output, 0), {1, 1, 2});
+        ExpectEnergies(HitEnergies(output, 1),
+                       reversed ? std::vector<double>{3, 1, 2, 2} : std::vector<double>{1, 1, 2, 6});
+    }
+
     // Without a YZ track nothing is corrected
     TRestTrackEvent single;
     AddStraightTrack(single, 1, TRestHitsData::XZ, false);
