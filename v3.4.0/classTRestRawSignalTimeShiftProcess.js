@@ -1,0 +1,26 @@
+var classTRestRawSignalTimeShiftProcess =
+[
+    [ "TRestRawSignalTimeShiftProcess", "classTRestRawSignalTimeShiftProcess.html#a2dad00ff4545dda9fd4ce5b7778d9db0", null ],
+    [ "TRestRawSignalTimeShiftProcess", "classTRestRawSignalTimeShiftProcess.html#adccb66e0751b9baca7451f86d028a41d", null ],
+    [ "TRestRawSignalTimeShiftProcess", "classTRestRawSignalTimeShiftProcess.html#a62e3fecf6bfc9df5d4fea00d7bb927c3", null ],
+    [ "EndProcess", "classTRestRawSignalTimeShiftProcess.html#a5dbf427bd55e4fa32addf12cf224d21c", null ],
+    [ "FitOffsets", "classTRestRawSignalTimeShiftProcess.html#a8a5ae47c9050cf0a2f87065b10123109", null ],
+    [ "GetBlock", "classTRestRawSignalTimeShiftProcess.html#a200fea391012af34405724b14cad3a12", null ],
+    [ "GetBlockTimes", "classTRestRawSignalTimeShiftProcess.html#a1caadc3547d02a9c9d2e043e2730d649", null ],
+    [ "GetClassName", "classTRestRawSignalTimeShiftProcess.html#a00d6f1026fd79e00a0480072800ec97c", null ],
+    [ "GetInputEvent", "classTRestRawSignalTimeShiftProcess.html#ac3657c5a8152932eb62a4bfdea8fe355", null ],
+    [ "GetOutputEvent", "classTRestRawSignalTimeShiftProcess.html#a3b9d19b5fbf08f9aa6146a39f4e877ea", null ],
+    [ "GetShift", "classTRestRawSignalTimeShiftProcess.html#ad58a21952435f3884d79e14fc4263aa7", null ],
+    [ "GetShiftsColumn", "classTRestRawSignalTimeShiftProcess.html#a8b473126c62e4535eb5008bf1dd26cac", null ],
+    [ "InitProcess", "classTRestRawSignalTimeShiftProcess.html#aec926012ed213faef8b714c6cf1c16d8", null ],
+    [ "LoadConfig", "classTRestRawSignalTimeShiftProcess.html#a007eadb88882487dbf20142151357985", null ],
+    [ "MeasureShifts", "classTRestRawSignalTimeShiftProcess.html#ab39eeb4c0d8336f6d6f353f8b0ae8ec6", null ],
+    [ "ProcessEvent", "classTRestRawSignalTimeShiftProcess.html#a18039416ce67ab3c39be0063f781d3fb", null ],
+    [ "Shift", "classTRestRawSignalTimeShiftProcess.html#af09d02dfbd191896582b21924b42e40b", null ],
+    [ "fBlocks", "classTRestRawSignalTimeShiftProcess.html#ae48ac30254958c37f4df463aad9e0fd0", null ],
+    [ "fMaxResidual", "classTRestRawSignalTimeShiftProcess.html#ac20e438eef752d976a13108ef81fc835", null ],
+    [ "fPulse", "classTRestRawSignalTimeShiftProcess.html#aa10e569b4b1bbc96ed046489fbc8a0c9", null ],
+    [ "fShiftsCut", "classTRestRawSignalTimeShiftProcess.html#ae3e512869d34ec82a06eabb4268e7df4", null ],
+    [ "fShiftsFile", "classTRestRawSignalTimeShiftProcess.html#a61f913c8f43878c40e09313ce8dabd1a", null ],
+    [ "fShiftsName", "classTRestRawSignalTimeShiftProcess.html#a063eece29bff175e91136753d224d6a6", null ]
+];
