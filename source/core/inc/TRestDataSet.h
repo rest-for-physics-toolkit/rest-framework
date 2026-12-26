@@ -84,7 +84,7 @@ class TRestDataSet : public TRestMetadata {
     ROOT::RDF::RNode fDataFrame = ROOT::RDataFrame(0);  //!
 
     /// \brief Warning with the parameters that differ between the processings of the runs (fProcessings),
-    /// their values and runs
+    /// their values (the long lists shortened) and runs
     void WarnProcessingDifferences() const;
 
     /// \brief Reads the registered fields of fNode (and the columns)
@@ -111,7 +111,7 @@ class TRestDataSet : public TRestMetadata {
     std::vector<std::string> fCutNames = {};
     /// `columns`: name: expression of the new columns (observables and run parameters)
     YAML::Node fColumnsConfig;
-    /// File the dataset is written to (Write; REST_GenerateDataSet if it is not given to the macro)
+    /// File the dataset is written to by restManager (--o) or REST_GenerateDataSet
     std::string fOutputFileName = "";
     /// Code that wrote the dataset (Write): `codeVersion`, `codeCommit` and `codeClean` (REST_Version); the
     /// code of each run is in its run file. Not inputs of the configuration

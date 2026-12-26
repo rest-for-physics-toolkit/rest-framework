@@ -21,7 +21,8 @@ except where noted.
 
 ```
 restManager --c examples/FemDAQToTracks.yaml --i Run00012_Calibration_IAXO_Data_000.root
-restRoot -l -b -q -e 'REST_GenerateDataSet("examples/IAXODataSet.yaml", "dataSet", "Dataset_Calibration.root", "R*_ANA_*_Calibration.root")'
+restManager --c examples/IAXODataSet.yaml --i "R*_ANA_*_Calibration.root" --o Dataset_Calibration.root
+restManager --c examples/IAXODataSet.yaml --i "R*_ANA_*_Background.root" --o Dataset_Background.root
 restManager --c examples/DataSetLogOdds.yaml --i Dataset_Background_Calibrated.root
 restManager --c examples/DataSetTMVA.yaml --i Dataset_Background_Calibrated.root
 restManager --c examples/DataSetSignalSelection.yaml --i Dataset_Background_TMVA.root

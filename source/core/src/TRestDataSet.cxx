@@ -6,17 +6,18 @@
 /// information of the runs is never summarized: totals (e.g. the run time) are computed from the runs
 /// when they are needed, also after merging datasets.
 ///
-/// It is generated with the macro REST_GenerateDataSet (no TRestRun nor TRestManager needed):
+/// It is generated with restManager, as a section of the TRestManager with the TRestCut it uses (no
+/// TRestRun): --i is its filePattern and --o its outputFileName; with a TRestDataSetProcessManager in the
+/// same manager, the dataset generated is processed by it in memory (--o is then the output of the pipeline)
+/// and only the processed dataset is written, unless the TRestDataSet has an outputFileName:
+///
+///    restManager --c dataset.yaml --i "R*_ANA.root"
+///
+/// or, for interactive use, with the macro REST_GenerateDataSet (the TRestDataSet and its TRestCut as
+/// top-level sections of the YAML, no TRestManager):
 ///
 ///    restRoot
 ///    REST_GenerateDataSet("dataset.yaml", "dataSet")
-///
-/// or with restManager, as a section of the TRestManager with the TRestCut it uses (no TRestRun): --i is
-/// its filePattern and --o its outputFileName; with a TRestDataSetProcessManager in the same manager, the
-/// dataset generated is processed by it in memory (--o is then the output of the pipeline) and only the
-/// processed dataset is written, unless the TRestDataSet has an outputFileName:
-///
-///    restManager --c dataset.yaml --i "R*_ANA.root"
 ///
 /// The inputs (filePattern) are either run files (output of restManager) or datasets: their runs are
 /// joined and runIndex renumbered, the result is a dataset like any other. A run cannot be twice (same
@@ -53,8 +54,8 @@
 /// * columns: name: expression of new columns, in order (a column can use the previous ones), with
 ///   observables and run parameters (the value of the run of each entry), e.g.
 ///   `gainCorrected: "rawAnalysis_ThresholdIntegral / runInfo.gain"`.
-/// * outputFileName: the file written (Write; by the macro if it is not given to it), with [key] of its
-///   runs (ResolveFilePattern): [runStart], [runEnd], [runRange] (00010_00012, or 00010 with a single run)
+/// * outputFileName: the file written (`restManager --o`), with [key] of its runs (ResolveFilePattern):
+///   [runStart], [runEnd], [runRange] (00010_00012, or 00010 with a single run)
 ///   and the parameters of the runs that are the same in all of them; [runTag|Mixed] gives Mixed if they are
 ///   not the same (without default it is an error). E.g. "D_[runStart]_[runEnd]_[runTag|Mixed].root".
 ///
@@ -90,22 +91,24 @@
 ///
 /// Example:
 ///
-///    fiducial:
-///      class: "TRestCut"
-///      conditions:
-///        originX: "trackLineAnalysis_OriginX > 20 && trackLineAnalysis_OriginX < 225"
-///    dataSet:
-///      class: "TRestDataSet"
-///      filePattern: "R*_LINEAR.root"
-///      observables: ["trackLineAnalysis_*"]
-///      runConditions:
-///        runNumber: "runNumber > 370 && runNumber < 375"
-///        dates: "startTime > date(\"2022/04/28\") && endTime < date(\"2022/11/25 13:20\")"
-///        mesh: "runInfo.meshVoltage > 300 V"
-///      cuts: ["fiducial"]
-///      columns:
-///        energyPerVolt: "trackLineAnalysis_Energy / runInfo.meshVoltage"
-///      outputFileName: "Dataset_Calibration.root"
+///    manager:
+///      class: "TRestManager"
+///      fiducial:
+///        class: "TRestCut"
+///        conditions:
+///          originX: "trackLineAnalysis_OriginX > 20 && trackLineAnalysis_OriginX < 225"
+///      dataSet:
+///        class: "TRestDataSet"
+///        filePattern: "R*_LINEAR.root"
+///        observables: ["trackLineAnalysis_*"]
+///        runConditions:
+///          runNumber: "runNumber > 370 && runNumber < 375"
+///          dates: "startTime > date(\"2022/04/28\") && endTime < date(\"2022/11/25 13:20\")"
+///          mesh: "runInfo.meshVoltage > 300 V"
+///        cuts: ["fiducial"]
+///        columns:
+///          energyPerVolt: "trackLineAnalysis_Energy / runInfo.meshVoltage"
+///        outputFileName: "Dataset_Calibration.root"
 ///
 /// Differences with legacy: the runs (their TRestRunInfo) are stored and every entry has its runIndex,
 /// instead of the file names and the relevant quantities (`quantity`, a value per dataset with a strategy);
@@ -113,7 +116,8 @@
 /// equalsTo, and the date range (startTime, endTime) is a condition with date(...); merging keeps the runs
 /// (legacy kept the metadata of the first dataset and removed the quantities); no temporary files (a
 /// single Snapshot in Write); only ROOT files (no txt/csv export); processObservables are patterns of
-/// observables (e.g. "final_*"); the macro REST_GenerateDataSets is REST_GenerateDataSet.
+/// observables (e.g. "final_*"); the macro REST_GenerateDataSets is this section in restManager (or
+/// REST_GenerateDataSet).
 
 #include "TRestDataSet.h"
 
@@ -914,9 +918,14 @@ YAML::Node TRestDataSet::GetProcessing(size_t runIndex) const {
 
 void TRestDataSet::WarnProcessingDifferences() const {
     if (fProcessings.size() < 2) return;
+    // The long lists (e.g. the results of a dataset process, as the blocks of a time correction) are compared
+    // whole and written shortened, with their number of values: whole text -> text written
+    constexpr size_t kMaxListLength = 60;
+    std::map<std::string, std::string> shortened;
     // Each parameter (path of keys) of each processing, the sequences in a line
     std::function<void(const YAML::Node&, const std::string&, std::map<std::string, std::string>&)> flatten =
-        [&flatten](const YAML::Node& node, const std::string& path, std::map<std::string, std::string>& out) {
+        [&flatten, &shortened](const YAML::Node& node, const std::string& path,
+                               std::map<std::string, std::string>& out) {
             if (node.IsMap()) {
                 for (const auto& element : node) {
                     const std::string key = element.first.as<std::string>();
@@ -927,7 +936,12 @@ void TRestDataSet::WarnProcessingDifferences() const {
             } else {
                 YAML::Emitter emitter;
                 emitter << YAML::Flow << node;
-                out[path] = emitter.c_str();
+                const std::string list = emitter.c_str();
+                out[path] = list;
+                if (list.size() > kMaxListLength) {
+                    shortened[list] =
+                        list.substr(0, kMaxListLength) + "... (" + std::to_string(node.size()) + " values)";
+                }
             }
         };
     std::vector<std::map<std::string, std::string>> parameters(fProcessings.size());
@@ -956,7 +970,9 @@ void TRestDataSet::WarnProcessingDifferences() const {
         if (values.size() < 2) continue;
         std::string text = " - " + path + ":";
         for (const auto& [value, runList] : values) {
-            text += " " + value + " (" + std::to_string(runList.size()) + " runs: ";
+            const auto shortValue = shortened.find(value);
+            text += " " + (shortValue == shortened.end() ? value : shortValue->second) + " (" +
+                    std::to_string(runList.size()) + " runs: ";
             for (size_t r = 0; r < runList.size() && r < 3; r++) text += (r ? ", " : "") + runList[r];
             text += runList.size() > 3 ? ", ...)" : ")";
         }

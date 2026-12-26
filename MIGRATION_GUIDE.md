@@ -175,7 +175,7 @@ the compiled macros. In Python, `import REST` as in legacy (module installed in 
 | Legacy macro | restv2 |
 |--------------|--------|
 | `REST_MergeFiles`, `REST_Geant4_MergeRestG4Files` | `REST_MergeRuns(filePattern, outputFile)` |
-| `REST_GenerateDataSets` | `REST_GenerateDataSet(yamlFile, dataSetName, outputFile, inputFiles)` or restManager |
+| `REST_GenerateDataSets` | a `TRestDataSet` section in restManager ([2.9](#29-datasets)); interactively, `REST_GenerateDataSet(yamlFile, dataSetName, outputFile, inputFiles)` |
 | `REST_RefitGainMap` | `TRestDataSetGainMap::ReadFromFile`, `Refit`, `UpdateFile` in restRoot |
 | `REST_ViewEvents`, `REST_OpenInputFile` | same names |
 | `REST_Detector_GenerateGasFile` | restGarfield ([2.13](#213-restgarfield-and-restdaq)) |
@@ -295,7 +295,7 @@ The usage of `TRestDataSet` is described in the [user guide](doc/UserGuide.md). 
 | Merging keeps the metadata of the first dataset | Datasets merged with their runs; a repeated run is an error |
 | Metadata of the first file, not checked | Processing, readouts and geometry of the first run; Generate throws if the runs differ in processes, analysis tree branches, readouts or geometry (process parameters may differ: `RESTDataSetProcessing`) |
 | Temporary files; txt/csv export | One Snapshot for ordinary datasets; ordered dataset processes use temporary files; ROOT output only |
-| `REST_GenerateDataSets` | `REST_GenerateDataSet` or a TRestDataSet section in restManager (`--i` = `filePattern`, `--o` = `outputFileName`) |
+| `REST_GenerateDataSets` | A TRestDataSet section in restManager (`--i` = `filePattern`, `--o` = `outputFileName`); interactively, the macro `REST_GenerateDataSet` |
 | `TRestDataSetPlot` | `TRestAnalysisPlot` with the dataset as `inputFileName` |
 
 `filePattern` are the files a dataset is generated from; `inputFileName` is a dataset already generated,

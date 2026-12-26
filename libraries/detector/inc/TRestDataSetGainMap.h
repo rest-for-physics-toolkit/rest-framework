@@ -40,15 +40,16 @@ class TRestDataSetGainMap : public TRestDataSetProcess {
     /// problem: the first problem of the peak fits (few counts in the window, mean at the edge of the
     /// window), empty if none
     std::pair<double, double> FitPeaks(TH1D& spectrum, TGraph& graph, std::string* problem = nullptr) const;
-    /// \brief Why a segment is rejected (calibrated with the whole readout) from the entries of its spectrum,
-    /// the problem of its peak fits and the slope of its line; empty if it is accepted
+    /// \brief Why a segment is rejected (CalibrateRejected) from the entries of its spectrum, the problem of
+    /// its peak fits and the slope of its line; empty if it is accepted
     std::string Rejection(double entries, const std::string& problem, double slope) const;
     /// \brief The calibration line from the peak fits g0, g1... kept in the spectrum (after a refit):
     /// (intercept, slope)
     std::pair<double, double> UpdateLinearFit(TH1D& spectrum, TGraph& graph) const;
-    /// \brief fillRejected: each rejected segment gets the mean slope and intercept of its valid neighbours
-    /// (the 8 around it, those not rejected); the whole readout if it has none
-    void FillRejected();
+    /// \brief The calibration of the rejected segments, after a fit or refit: with fillRejected the mean
+    /// slope and intercept of their valid neighbours (the 8 around each one, those not rejected), noted in
+    /// their reasons; that of the whole readout without fillRejected or valid neighbours
+    void CalibrateRejected();
 
    protected:
     /// \brief Divides the extent of the readout of the reference in segments (splitX, splitY, unless
@@ -161,7 +162,7 @@ class TRestDataSetGainMap : public TRestDataSetProcess {
     double GetIntercept(double x, double y) const;
 
     /// \brief Fits again a peak (index in peaks) of a segment in a range of the observable and updates its
-    /// calibration
+    /// calibration, and that of the rejected segments (as RefitFull)
     void Refit(int x, int y, size_t peak, const std::pair<double, double>& range);
     /// \brief Refit of the segment of a position and of the peak of an energy (keV)
     void RefitAt(double x, double y, double energy, const std::pair<double, double>& range);
@@ -183,7 +184,7 @@ class TRestDataSetGainMap : public TRestDataSetProcess {
     /// whole readout, or of the central segment; a bin per segment, with the edges of the segments (nullptr
     /// before the parameters are obtained). Stored in the output dataset as relativeGain_<peak>.
     std::unique_ptr<TH2D> GetGainMap(size_t peak = 0, bool fullReadoutAsReference = true) const;
-    /// \brief Whether the segment [x][y] is rejected (calibrated with the whole readout)
+    /// \brief Whether the segment [x][y] is rejected (calibrated with the whole readout or its neighbours)
     bool IsRejected(int x, int y) const;
     /// \brief The reason why the segment [x][y] is rejected, empty if it is not
     std::string GetRejection(int x, int y) const;

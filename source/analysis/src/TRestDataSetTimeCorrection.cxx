@@ -36,9 +36,9 @@
 /// before it (the first block before all of them, the last one after them; `interpolation: none`), or
 /// interpolated linearly between the mean times of the blocks around it (`interpolation: linear`; that of the
 /// first block before its mean time and of the last one after it), which follows a gain that changes within
-/// a block (no steps between blocks). Blocks of the same statistics
-/// follow a rate that changes in time (e.g. a decaying source); the precision of the position of each block
-/// is in positionErrors (for a gaussian line of relative width s, about s / sqrt(entriesPerBlock)).
+/// a block (no steps between blocks). Blocks of the same statistics follow a rate that changes in time (e.g.
+/// a decaying source); the precision of the position of each block is in positionErrors (for a gaussian line
+/// of relative width s, about s / sqrt(entriesPerBlock)).
 ///
 /// ### Parameters
 /// * observable: the observable corrected, whose line is measured in the reference.
@@ -71,13 +71,13 @@
 /// of each block k (with the fit or the median of the line, g0, in its window) and `drift` (position of the
 /// line against the time of the valid blocks, with their errors).
 ///
-/// Example (in a TRestDataSetProcessManager; the line of Po218 of the vertical alphas, with TRestCut
-/// `po218` of the manager):
+/// Example (in a TRestDataSetProcessManager; the line of Rn222 of the alphas decaying in the gas, with the
+/// TRestCut `rn222` of the manager):
 ///
 ///    timeCorrection:
 ///      class: "TRestDataSetTimeCorrection"
 ///      observable: "tckLineAna_Energy"
-///      cuts: ["po218"]
+///      cuts: ["rn222"]
 ///      entriesPerBlock: 2000
 ///      range: [100000, 1000000]
 ///      nBins: 900
@@ -282,31 +282,23 @@ void TRestDataSetTimeCorrection::ComputeParameters(const TRestDataSet&, ROOT::RD
         fSpectra.push_back(std::move(spectrum));
     }
 
-    std::vector<size_t> validBlocks;
-    for (size_t k = 0; k < blocks; k++)
-        if (valid[k]) validBlocks.push_back(k);
-    if (validBlocks.empty()) throw std::runtime_error(context + ": no block with a valid position");
-
     // The rejected blocks: interpolated in time between their valid neighbours, the nearest one at the ends
+    std::vector<double> validTimes, validPositions;
     for (size_t k = 0; k < blocks; k++) {
-        if (valid[k]) continue;
-        const auto next = std::lower_bound(validBlocks.begin(), validBlocks.end(), k);
-        if (next == validBlocks.begin()) {
-            fPositions[k] = fPositions[*next];
-        } else if (next == validBlocks.end()) {
-            fPositions[k] = fPositions[validBlocks.back()];
-        } else {
-            const size_t a = *(next - 1), b = *next;
-            const double fraction = (fBlockTimes[k] - fBlockTimes[a]) / (fBlockTimes[b] - fBlockTimes[a]);
-            fPositions[k] = fPositions[a] + fraction * (fPositions[b] - fPositions[a]);
-        }
+        if (!valid[k]) continue;
+        validTimes.push_back(fBlockTimes[k]);
+        validPositions.push_back(fPositions[k]);
     }
+    if (validTimes.empty()) throw std::runtime_error(context + ": no block with a valid position");
+    for (size_t k = 0; k < blocks; k++)
+        if (!valid[k]) fPositions[k] = InterpolatePosition(validTimes, validPositions, fBlockTimes[k]);
     fReferencePosition = fPositions.front();
 
     fDrift = std::make_unique<TGraphErrors>();
     fDrift->SetName("drift");
     fDrift->SetTitle((";" + fTimeObservable + ";Position of the line (" + fObservable + ")").c_str());
-    for (const size_t k : validBlocks) {
+    for (size_t k = 0; k < blocks; k++) {
+        if (!valid[k]) continue;
         const int point = fDrift->GetN();
         fDrift->SetPoint(point, fBlockTimes[k], fPositions[k]);
         fDrift->SetPointError(point, 0, std::isfinite(fPositionErrors[k]) ? fPositionErrors[k] : 0);

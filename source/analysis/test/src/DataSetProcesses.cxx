@@ -1158,13 +1158,13 @@ std::string WriteDriftDataSet(const fs::path& directory, int entries, double con
     return WriteDataSet(directory / name, {{"timeSeconds", times}, {"energy", energies}});
 }
 
-/// Entries ordered in time (one per second): a line at 5000 in the first 2000, all at the upper edge of
-/// the range in the next 2000 (a block without a valid position), a line at 5400 in the rest
-std::string WriteRejectedBlockDataSet(const fs::path& path, int entries) {
+/// Entries ordered in time (one every timeStep seconds): a line at 5000 in the first 2000, all at the upper
+/// edge of the range in the next 2000 (a block without a valid position), a line at 5400 in the rest
+std::string WriteRejectedBlockDataSet(const fs::path& path, int entries, double timeStep = 1) {
     TRandom3 random(23);
     std::vector<double> times, energies;
     for (int i = 0; i < entries; i++) {
-        times.push_back(i);
+        times.push_back(i * timeStep);
         if (i < 2000) {
             energies.push_back(random.Gaus(5000, 100));
         } else if (i < 4000) {
@@ -1338,6 +1338,16 @@ TEST(DataSetTimeCorrection, BlocksAndRejectedBlocks) {
         loaded.ReadFromFile(path, "timeCorr");
         EXPECT_NEAR(loaded.fReferencePosition, correction.fReferencePosition, 1e-6);
         EXPECT_EQ(loaded.GetDrift()->GetN(), 2);
+    }
+    {
+        // Every entry at the same time: nothing to interpolate, the position of a neighbour (not NaN)
+        const std::string path = WriteRejectedBlockDataSet(directory / "Dataset_SameTime.root", 5000, 0);
+        TRestDataSet dataSet(path);
+        TRestDataSetTimeCorrection correction("timeCorr", YAML::Load(kTimeCorrectionConfig));
+        correction.ObtainParameters(dataSet, nullptr);
+        EXPECT_EQ(correction.fRejectedBlocks, std::vector<int>{1});
+        ASSERT_EQ(correction.fPositions.size(), 3u);
+        EXPECT_DOUBLE_EQ(correction.fPositions[1], correction.fPositions[0]);
     }
     {
         // 4500 entries: the last 500 join the last block

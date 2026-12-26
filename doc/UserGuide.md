@@ -790,22 +790,24 @@ every run (`TRestRunInfo`); each entry has the column `runIndex`, the position o
 of the run of any entry are known and totals (e.g. the run time) are computed from the runs when needed.
 
 ```yaml
-fiducial:
-  class: "TRestCut"
-  conditions:
-    balance: "trackLineAnalysis_TrackBalance > 0.9"
-dataSet:
-  class: "TRestDataSet"
-  filePattern: "R*_LINEAR.root"
-  observables: ["trackLineAnalysis_*"]
-  runConditions:
-    runNumber: "runNumber > 370 && runNumber < 375"
-    dates: 'startTime > date("2022/04/28") && endTime < date("2022/11/25 13:20")'
-    mesh: "runInfo.meshVoltage > 300 V"
-  cuts: ["fiducial"]
-  columns:
-    energyPerVolt: "trackLineAnalysis_Energy / runInfo.meshVoltage"
-  outputFileName: "D_[runRange]_[runTag|Mixed].root"
+manager:
+  class: "TRestManager"
+  fiducial:
+    class: "TRestCut"
+    conditions:
+      balance: "trackLineAnalysis_TrackBalance > 0.9"
+  dataSet:
+    class: "TRestDataSet"
+    filePattern: "R*_LINEAR.root"
+    observables: ["trackLineAnalysis_*"]
+    runConditions:
+      runNumber: "runNumber > 370 && runNumber < 375"
+      dates: 'startTime > date("2022/04/28") && endTime < date("2022/11/25 13:20")'
+      mesh: "runInfo.meshVoltage > 300 V"
+    cuts: ["fiducial"]
+    columns:
+      energyPerVolt: "trackLineAnalysis_Energy / runInfo.meshVoltage"
+    outputFileName: "D_[runRange]_[runTag|Mixed].root"
 ```
 
 | Key | Meaning |
@@ -825,24 +827,27 @@ differences).
 
 ### 7.2 Generating a dataset
 
-With the macro (YAML with the `TRestDataSet` and its `TRestCut` as top-level sections, no manager):
+With restManager, the `TRestDataSet` (and its cuts) inside a `TRestManager`, without `TRestRun`: `--i` is its
+`filePattern` (quoted, for the shell not to expand it) and `--o` its `outputFileName`. The exit code is 1 if
+the dataset is not generated, so the scripts can check it:
 
 ```
-restRoot
-root [0] REST_GenerateDataSet("libraries/track/examples/TrackLineDataSet.yaml", "dataSet")
-root [1] REST_GenerateDataSet("dataset.yaml", "dataSet", "D_Calibration.root", "R01234_*_ANA.root")
-```
-
-or with restManager, the `TRestDataSet` (and its cuts) inside a `TRestManager`, without `TRestRun`: `--i` is
-its `filePattern` and `--o` its `outputFileName`:
-
-```
+restManager --c libraries/track/examples/TrackLineDataSet.yaml
 restManager --c Generation.yaml --i "R*_ANA.root" --o "D_[runStart]_[runEnd]_[runTag|Mixed].root"
 ```
 
 With a `TRestDataSetProcessManager` in the same manager, the generated dataset is processed in memory and only
 the processed one is written (`--o` is then its output; the generated one is also written if the
 `TRestDataSet` has an `outputFileName`).
+
+The macro `REST_GenerateDataSet` generates it in a session of `restRoot`, for interactive use: the
+`TRestDataSet` and its `TRestCut` are top-level sections of the YAML (no manager). It is not for scripts,
+`restRoot -e` does not return its error:
+
+```
+restRoot
+root [0] REST_GenerateDataSet("dataset.yaml", "dataSet", "D_Calibration.root", "R01234_*_ANA.root")
+```
 
 ### 7.3 Output names
 
@@ -1132,7 +1137,7 @@ The functions of the REST namespaces are also available, e.g.
 |---|---|
 | `REST_OpenInputFile(file)` | Opens a run file (`_run`, `_ev`) or a dataset (`_dataSet`). |
 | `REST_ViewEvents(file [, eventType])` | Event browser. |
-| `REST_GenerateDataSet(yaml, name [, output, input])` | Generates a dataset ([7.2](#72-generating-a-dataset)). |
+| `REST_GenerateDataSet(yaml, name [, output, input])` | Generates a dataset interactively ([7.2](#72-generating-a-dataset); in scripts, restManager). |
 | `REST_MergeRuns(pattern, output)` | Merges subruns or simulations ([5.5](#55-merging-subruns-rest_mergeruns)). |
 | `REST_ViewTMVA(dataset, name [, pdf])` | Results of a `TRestDataSetTMVA`. |
 

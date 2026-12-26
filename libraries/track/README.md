@@ -68,16 +68,13 @@ The examples are in `examples/`; the paths are relative to the repository root.
 | --- | --- |
 | `TrackLinearization.yaml` | Linearization of the tracks, track observables and line analysis of a file with `TRestTrackEvent` (e.g. the output of `libraries/connectors/examples/HitsToTrack.yaml`). |
 | `TrackLinePlots.yaml` | Plots (`TRestAnalysisPlot`) with cuts (`TRestCut`) of the line analysis of one or several files of `TrackLinearization.yaml`. |
-| `TrackLineDataSet.yaml` | Dataset (`TRestDataSet`) of the line observables of several runs, generated with the macro `REST_GenerateDataSet`. |
+| `TrackLineDataSet.yaml` | Dataset (`TRestDataSet`) of the line observables of several runs of `TrackLinearization.yaml`. |
 | `TrackLineDataSetPlots.yaml` | Plots of the dataset of `TrackLineDataSet.yaml`. |
 
 ```
 restManager --c libraries/track/examples/TrackLinearization.yaml --i <file with TRestTrackEvent>
 restManager --c libraries/track/examples/TrackLinePlots.yaml --i "R*_LINEAR.root"
-
-restRoot
-[0] REST_GenerateDataSet("libraries/track/examples/TrackLineDataSet.yaml", "dataSet")
-
+restManager --c libraries/track/examples/TrackLineDataSet.yaml --i "R*_LINEAR.root"
 restManager --c libraries/track/examples/TrackLineDataSetPlots.yaml --i Dataset_TrackLine.root
 ```
 

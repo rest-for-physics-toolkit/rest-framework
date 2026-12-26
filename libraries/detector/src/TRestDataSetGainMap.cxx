@@ -93,16 +93,17 @@
 /// intercept are fullSlope and fullIntercept), so the gain map does not spoil the resolution with the
 /// segments of low statistics or bad fits; with fillRejected, with the mean of its valid neighbours
 /// ("filled with N neighbours" added to its reason; still rejected, 0 in the gain map). A refit of a segment
-/// (Refit) that gives a calibration line accepts it again. An empty spectrum or a failed line fit is not
-/// calibrated (NaN slope and intercept): without a calibration of the whole readout every energy column is
-/// NaN.
+/// (Refit) that gives a calibration line accepts it again, one that does not rejects it; the rejected
+/// segments are calibrated again after each refit (also of the whole readout, RefitFull). An empty spectrum
+/// or a failed line fit is not calibrated (NaN slope and intercept): without a calibration of the whole
+/// readout every energy column is NaN.
 ///
 /// ### Results
 /// splitX, splitY (edges of the segments), slope and intercept of each segment ([x][y]), fullSlope and
-/// fullIntercept of the whole readout, rejected (the segments [x, y] calibrated with the whole readout) and
-/// rejectionReasons (the reason of each one, GetRejection; their
-/// spectra drawn with "rejected" in the title and without fits);
-/// referenceUsed and parametersFileName (see TRestDataSetProcess).
+/// fullIntercept of the whole readout, rejected (the segments [x, y] calibrated with the whole readout or
+/// their neighbours) and rejectionReasons (the reason of each one, GetRejection; their spectra drawn with
+/// "rejected" in the title and without fits); referenceUsed and parametersFileName (see
+/// TRestDataSetProcess).
 ///
 /// Objects (folder RESTDataSetStore/TRestDataSetGainMap/<name> of the output dataset): `spectrum` and
 /// `spectrum_<x>_<y>` (with the peak fits g0, g1..., drawn with them), `linearFit` and `linearFit_<x>_<y>`,
@@ -554,7 +555,6 @@ void TRestDataSetGainMap::ComputeParameters(const TRestDataSet& reference, ROOT:
                 std::tie(fIntercept[i][j], fSlope[i][j]) =
                     FitPeaks(spectrum, *fSegmentLinearFits[i][j], &problem);
             }
-            // A rejected segment: calibrated with the whole readout
             const std::string reason = Rejection(spectrum.GetEntries(), problem, fSlope[i][j]);
             if (!reason.empty()) {
                 RESTWarning << "TRestDataSetGainMap '" << fName << "': segment [" << i << "][" << j
@@ -564,46 +564,49 @@ void TRestDataSetGainMap::ComputeParameters(const TRestDataSet& reference, ROOT:
                             << RESTendl;
                 fRejected.push_back({i, j});
                 fRejectionReasons.push_back(reason);
-                fSlope[i][j] = fFullSlope;
-                fIntercept[i][j] = fFullIntercept;
             }
         }
     }
     RESTInfo << "TRestDataSetGainMap '" << fName << "': " << fRejected.size() << " of " << nX * nY
              << " segments rejected" << RESTendl;
-    if (fFillRejected) FillRejected();
+    CalibrateRejected();
     UpdateYAMLFromParams<TRestDataSetGainMap>(fNode);
 }
 
-void TRestDataSetGainMap::FillRejected() {
+void TRestDataSetGainMap::CalibrateRejected() {
     const int nX = static_cast<int>(fSlope.size());
     const int nY = nX > 0 ? static_cast<int>(fSlope[0].size()) : 0;
     std::vector<std::vector<bool>> valid(nX, std::vector<bool>(nY, true));
     for (const auto& segment : fRejected) valid[segment[0]][segment[1]] = false;
-    // The calibrations of the valid segments, not changed by the filling
-    const auto slope = fSlope, intercept = fIntercept;
+    const std::string filledWith = "; filled with ";
     int filled = 0;
     for (size_t r = 0; r < fRejected.size(); r++) {
         const int i = fRejected[r][0], j = fRejected[r][1];
+        // The valid neighbours (their calibrations are not changed here)
         double slopeSum = 0, interceptSum = 0;
         int neighbours = 0;
-        for (int a = std::max(i - 1, 0); a <= std::min(i + 1, nX - 1); a++) {
+        for (int a = std::max(i - 1, 0); fFillRejected && a <= std::min(i + 1, nX - 1); a++) {
             for (int b = std::max(j - 1, 0); b <= std::min(j + 1, nY - 1); b++) {
                 if (!valid[a][b]) continue;
-                slopeSum += slope[a][b];
-                interceptSum += intercept[a][b];
+                slopeSum += fSlope[a][b];
+                interceptSum += fIntercept[a][b];
                 neighbours++;
             }
         }
-        if (neighbours == 0) continue;
-        fSlope[i][j] = slopeSum / neighbours;
-        fIntercept[i][j] = interceptSum / neighbours;
-        if (r < fRejectionReasons.size())
-            fRejectionReasons[r] += TRestTools::Format("; filled with %d neighbours", neighbours);
-        filled++;
+        fSlope[i][j] = neighbours > 0 ? slopeSum / neighbours : fFullSlope;
+        fIntercept[i][j] = neighbours > 0 ? interceptSum / neighbours : fFullIntercept;
+        if (neighbours > 0) filled++;
+        if (r < fRejectionReasons.size()) {
+            // The filling of a previous call (before a refit) replaced
+            std::string& reason = fRejectionReasons[r];
+            reason = reason.substr(0, reason.find(filledWith));
+            if (neighbours > 0) reason += filledWith + std::to_string(neighbours) + " neighbours";
+        }
     }
-    RESTInfo << "TRestDataSetGainMap '" << fName << "': " << filled << " rejected segments filled with their "
-             << "valid neighbours" << RESTendl;
+    if (fFillRejected) {
+        RESTInfo << "TRestDataSetGainMap '" << fName << "': " << filled
+                 << " rejected segments filled with their valid neighbours" << RESTendl;
+    }
 }
 
 void TRestDataSetGainMap::Apply(TRestDataSet& dataSet) const {
@@ -661,7 +664,7 @@ void TRestDataSetGainMap::Refit(int x, int y, size_t peak, const std::pair<doubl
     EstimatePeak(*spectrum, range.first, range.second, FitName(peak), fPeakEstimator, fPeakModel,
                  fBackground);
     std::tie(fIntercept[x][y], fSlope[x][y]) = UpdateLinearFit(*spectrum, *graph);
-    // A refit giving a calibration line accepts a rejected segment; otherwise the whole readout
+    // A refit giving a calibration line accepts a rejected segment; otherwise it is rejected
     const auto found = std::find(fRejected.begin(), fRejected.end(), std::vector<int>{x, y});
     if (std::isfinite(fSlope[x][y]) && fSlope[x][y] > 0) {
         if (found != fRejected.end()) {
@@ -669,14 +672,12 @@ void TRestDataSetGainMap::Refit(int x, int y, size_t peak, const std::pair<doubl
             fRejected.erase(found);
             if (index < fRejectionReasons.size()) fRejectionReasons.erase(fRejectionReasons.begin() + index);
         }
-    } else {
-        if (found == fRejected.end()) {
-            fRejected.push_back({x, y});
-            fRejectionReasons.push_back("no calibration line after a refit");
-        }
-        fSlope[x][y] = fFullSlope;
-        fIntercept[x][y] = fFullIntercept;
+    } else if (found == fRejected.end()) {
+        fRejected.push_back({x, y});
+        fRejectionReasons.push_back("no calibration line after a refit");
     }
+    // The segment if it is rejected, and those filled with it
+    CalibrateRejected();
     UpdateYAMLFromParams<TRestDataSetGainMap>(fNode);
 }
 
@@ -703,6 +704,7 @@ void TRestDataSetGainMap::RefitFull(size_t peak, const std::pair<double, double>
     EstimatePeak(*fFullSpectrum, range.first, range.second, FitName(peak), fPeakEstimator, fPeakModel,
                  fBackground);
     std::tie(fFullIntercept, fFullSlope) = UpdateLinearFit(*fFullSpectrum, *fFullLinearFit);
+    CalibrateRejected();
     UpdateYAMLFromParams<TRestDataSetGainMap>(fNode);
 }
 
@@ -713,7 +715,7 @@ void TRestDataSetGainMap::DrawSegmentSpectrum(int x, int y, bool drawFits, int c
                   << RESTendl;
         return;
     }
-    // A rejected segment (calibrated with the whole readout): marked, its fits not drawn
+    // A rejected segment: marked, its fits not drawn
     const bool rejected = IsRejected(x, y);
     spectrum->SetTitle(TRestTools::Format("x=[%g, %g) y=[%g, %g)%s;%s;Counts", fSplitX[x], fSplitX[x + 1],
                                           fSplitY[y], fSplitY[y + 1], rejected ? " rejected" : "",
