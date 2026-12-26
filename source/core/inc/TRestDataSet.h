@@ -84,7 +84,7 @@ class TRestDataSet : public TRestMetadata {
     ROOT::RDF::RNode fDataFrame = ROOT::RDataFrame(0);  //!
 
     /// \brief Warning with the parameters that differ between the processings of the runs (fProcessings),
-    /// their values and runs
+    /// their values (the long lists shortened) and runs
     void WarnProcessingDifferences() const;
 
     /// \brief Reads the registered fields of fNode (and the columns)

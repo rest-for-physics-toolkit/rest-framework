@@ -289,13 +289,17 @@ TEST(DataSet, Errors) {
 
 TEST(DataSet, SetupsAndProcessings) {
     const fs::path dir = TestUtils::WorkDir();
-    // Runs 1 and 2 processed with the cut a, run 3 with the cut b: the same processes, other parameters
+    // Runs 1 and 2 processed with the cut a, run 3 with the cut b and 40 more: the same processes, other
+    // parameters
     const auto pipeline = [](const std::string& process) {
         const YAML::Node node = YAML::Load("class: TRestEventProcessManager\n" + process);
         return TRestEventProcessManager("pipeline", node);
     };
     TRestEventProcessManager cutA = pipeline("select: {class: TRestSelectionProcess, event: X, cuts: [a]}\n");
-    TRestEventProcessManager cutB = pipeline("select: {class: TRestSelectionProcess, event: X, cuts: [b]}\n");
+    std::string cutsB = "b";
+    for (int cut = 1; cut <= 40; cut++) cutsB += ", cut" + std::to_string(cut);
+    TRestEventProcessManager cutB =
+        pipeline("select: {class: TRestSelectionProcess, event: X, cuts: [" + cutsB + "]}\n");
     for (int number = 1; number <= 3; number++) {
         TestUtils::RunFile run;
         run.runNumber = number;
@@ -303,13 +307,21 @@ TEST(DataSet, SetupsAndProcessings) {
         TestUtils::WriteRunFile(dir / "runs", run, {number < 3 ? &cutA : &cutB});
     }
     TRestDataSet dataSet("dataSet", DataSetConfig(dir));
-    dataSet.Generate();  // a warning lists the parameters that differ
+    // A warning lists the parameters that differ, a long list shortened with its number of values
+    ::testing::internal::CaptureStdout();
+    dataSet.Generate();
+    const std::string log = ::testing::internal::GetCapturedStdout();
+    EXPECT_NE(log.find("pipeline.select.cuts: [a] (2 runs: "), std::string::npos) << log;
+    EXPECT_NE(log.find("[b, cut1, cut2, "), std::string::npos) << log;
+    EXPECT_NE(log.find("... (41 values) (1 runs: "), std::string::npos) << log;
+    EXPECT_EQ(log.find("cut40"), std::string::npos) << log;
     ASSERT_EQ(dataSet.GetProcessings().size(), 2u);
     ASSERT_EQ(dataSet.GetRuns().size(), 3u);
     EXPECT_EQ(dataSet.GetRuns()[1].processing, 0);
     EXPECT_EQ(dataSet.GetRuns()[2].processing, 1);
     EXPECT_EQ(dataSet.GetProcessing(0)["pipeline"]["select"]["cuts"][0].as<std::string>(), "a");
     EXPECT_EQ(dataSet.GetProcessing(2)["pipeline"]["select"]["cuts"][0].as<std::string>(), "b");
+    EXPECT_EQ(dataSet.GetProcessing(2)["pipeline"]["select"]["cuts"].size(), 41u);
     EXPECT_FALSE(dataSet.GetProcessing(2)["pipeline"]["verbose"].IsDefined());  // not a processing parameter
     EXPECT_THROW(dataSet.GetProcessing(3), std::runtime_error);
     // Written and opened: the processings and the processing of each run kept

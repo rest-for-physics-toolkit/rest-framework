@@ -16,6 +16,8 @@ requests.
   against the track of the other projection).
 - TRestDataSetTimeCorrection: a rejected block between two valid blocks with the same mean time takes the
   position of one of them (it was NaN).
+- TRestDataSet: the warning with the parameters that differ between the processings of the runs shortens the
+  long lists (e.g. the blocks of the time correction of each run), with their number of values.
 
 ## 3.4.1 (2026-12-24)
 

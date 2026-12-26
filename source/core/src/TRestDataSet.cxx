@@ -914,9 +914,14 @@ YAML::Node TRestDataSet::GetProcessing(size_t runIndex) const {
 
 void TRestDataSet::WarnProcessingDifferences() const {
     if (fProcessings.size() < 2) return;
+    // The long lists (e.g. the results of a dataset process, as the blocks of a time correction) are compared
+    // whole and written shortened, with their number of values: whole text -> text written
+    constexpr size_t kMaxListLength = 60;
+    std::map<std::string, std::string> shortened;
     // Each parameter (path of keys) of each processing, the sequences in a line
     std::function<void(const YAML::Node&, const std::string&, std::map<std::string, std::string>&)> flatten =
-        [&flatten](const YAML::Node& node, const std::string& path, std::map<std::string, std::string>& out) {
+        [&flatten, &shortened](const YAML::Node& node, const std::string& path,
+                               std::map<std::string, std::string>& out) {
             if (node.IsMap()) {
                 for (const auto& element : node) {
                     const std::string key = element.first.as<std::string>();
@@ -927,7 +932,12 @@ void TRestDataSet::WarnProcessingDifferences() const {
             } else {
                 YAML::Emitter emitter;
                 emitter << YAML::Flow << node;
-                out[path] = emitter.c_str();
+                const std::string list = emitter.c_str();
+                out[path] = list;
+                if (list.size() > kMaxListLength) {
+                    shortened[list] =
+                        list.substr(0, kMaxListLength) + "... (" + std::to_string(node.size()) + " values)";
+                }
             }
         };
     std::vector<std::map<std::string, std::string>> parameters(fProcessings.size());
@@ -956,7 +966,9 @@ void TRestDataSet::WarnProcessingDifferences() const {
         if (values.size() < 2) continue;
         std::string text = " - " + path + ":";
         for (const auto& [value, runList] : values) {
-            text += " " + value + " (" + std::to_string(runList.size()) + " runs: ";
+            const auto shortValue = shortened.find(value);
+            text += " " + (shortValue == shortened.end() ? value : shortValue->second) + " (" +
+                    std::to_string(runList.size()) + " runs: ";
             for (size_t r = 0; r < runList.size() && r < 3; r++) text += (r ? ", " : "") + runList[r];
             text += runList.size() > 3 ? ", ...)" : ")";
         }
